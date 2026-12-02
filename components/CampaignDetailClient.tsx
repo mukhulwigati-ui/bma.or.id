@@ -1,3 +1,4 @@
+
 'use client';
 
 import React, { useState, useEffect } from 'react';
@@ -330,6 +331,8 @@ function DonationFormFields({
   );
 
   const isQris = paymentMethod === 'qris';
+  const isBriSelected = !isQris && bankProvider === 'bri';
+  const isBsiSelected = !isQris && bankProvider === 'bsi';
 
   return (
     <div className="space-y-4 text-left">
@@ -389,10 +392,12 @@ function DonationFormFields({
         </label>
 
         <div className="grid grid-cols-3 gap-2">
+          {/* QRIS */}
           <button
             type="button"
+            aria-pressed={isQris}
             onClick={() => setPaymentMethod('qris')}
-            className={`rounded-xl border p-3 text-center transition ${
+            className={`cursor-pointer rounded-xl border p-3 text-center transition ${
               isQris
                 ? 'border-emerald-800 bg-emerald-50 text-emerald-900 ring-1 ring-emerald-800'
                 : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
@@ -404,11 +409,16 @@ function DonationFormFields({
             </span>
           </button>
 
+          {/* BRI */}
           <button
             type="button"
-            onClick={() => setPaymentMethod('ewallet')}
-            className={`rounded-xl border p-3 text-center transition ${
-              !isQris && bankProvider === 'bri'
+            aria-pressed={isBriSelected}
+            onClick={() => {
+              setBankProvider('bri');
+              setPaymentMethod('ewallet');
+            }}
+            className={`cursor-pointer rounded-xl border p-3 text-center transition ${
+              isBriSelected
                 ? 'border-emerald-800 bg-emerald-50 text-emerald-900 ring-1 ring-emerald-800'
                 : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
             }`}
@@ -419,11 +429,16 @@ function DonationFormFields({
             </span>
           </button>
 
+          {/* BSI */}
           <button
             type="button"
-            onClick={() => setPaymentMethod('ewallet')}
-            className={`rounded-xl border p-3 text-center transition ${
-              !isQris && bankProvider === 'bsi'
+            aria-pressed={isBsiSelected}
+            onClick={() => {
+              setBankProvider('bsi');
+              setPaymentMethod('ewallet');
+            }}
+            className={`cursor-pointer rounded-xl border p-3 text-center transition ${
+              isBsiSelected
                 ? 'border-emerald-800 bg-emerald-50 text-emerald-900 ring-1 ring-emerald-800'
                 : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
             }`}
@@ -787,7 +802,10 @@ export default function CampaignDetailClient({
       return;
     }
 
-    if (paymentMethod === 'ewallet' && !bankProvider) {
+    if (
+      paymentMethod === 'ewallet' &&
+      !['bri', 'bsi'].includes(bankProvider)
+    ) {
       alert('Silakan pilih bank tujuan transfer.');
       return;
     }
