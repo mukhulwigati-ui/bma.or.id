@@ -1,4 +1,3 @@
-
 'use client';
 
 import React, { useState, useEffect } from 'react';
@@ -33,6 +32,9 @@ const PRESET_AMOUNTS = [
   250000,
 ];
 
+type PaymentMethod = 'qris' | 'ewallet';
+type BankProvider = 'bri' | 'bsi';
+
 // ===================================================================
 // HELPER
 // ===================================================================
@@ -54,10 +56,17 @@ function parseAmount(value: unknown, fallback = 0): number {
 }
 
 function normalizeSlug(value: unknown) {
-  return decodeURIComponent(String(value || ''))
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, '');
+  try {
+    return decodeURIComponent(String(value || ''))
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '');
+  } catch {
+    return String(value || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '');
+  }
 }
 
 function cleanPhoneNumber(value: unknown) {
@@ -272,7 +281,7 @@ function EmbeddedZakatCalculator({
 }
 
 // ===================================================================
-// 3. FORM DONASI - QRIS DANA + CASAKU
+// 3. FORM DONASI
 // ===================================================================
 
 interface DonationFormFieldsProps {
@@ -280,6 +289,13 @@ interface DonationFormFieldsProps {
   setProfile: React.Dispatch<React.SetStateAction<any>>;
   amount: string;
   setAmount: (value: string) => void;
+
+  paymentMethod: PaymentMethod;
+  setPaymentMethod: (value: PaymentMethod) => void;
+
+  bankProvider: BankProvider;
+  setBankProvider: (value: BankProvider) => void;
+
   handleDonate: () => void;
   handleInlineSavePhone: () => void;
   submitting: boolean;
@@ -294,6 +310,10 @@ function DonationFormFields({
   setProfile,
   amount,
   setAmount,
+  paymentMethod,
+  setPaymentMethod,
+  bankProvider,
+  setBankProvider,
   handleDonate,
   handleInlineSavePhone,
   submitting,
@@ -308,6 +328,8 @@ function DonationFormFields({
   const hasPhone = Boolean(
     profile?.phone && String(profile.phone).trim().length >= 9
   );
+
+  const isQris = paymentMethod === 'qris';
 
   return (
     <div className="space-y-4 text-left">
@@ -360,35 +382,85 @@ function DonationFormFields({
         </div>
       </div>
 
-      {/* METODE PEMBAYARAN */}
+      {/* PILIH METODE PEMBAYARAN */}
       <div>
         <label className="mb-2 block text-xs font-extrabold text-slate-900 sm:text-sm">
-          Metode Pembayaran
+          Pilih Metode Pembayaran
         </label>
 
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-extrabold text-emerald-950">
-                QRIS
-              </p>
-              <p className="mt-0.5 text-[11px] text-emerald-800 sm:text-xs">
-                Pembayaran melalui QRIS DANA Bisnis
-              </p>
-            </div>
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => setPaymentMethod('qris')}
+            className={`rounded-xl border p-3 text-center transition ${
+              isQris
+                ? 'border-emerald-800 bg-emerald-50 text-emerald-900 ring-1 ring-emerald-800'
+                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            <span className="block text-sm font-extrabold">QRIS</span>
+            <span className="mt-1 block text-[10px]">
+              Scan QR
+            </span>
+          </button>
 
-            <div className="rounded-lg border border-emerald-200 bg-white px-3 py-2 text-xs font-extrabold text-emerald-900">
-              QRIS
-            </div>
-          </div>
+          <button
+            type="button"
+            onClick={() => setPaymentMethod('ewallet')}
+            className={`rounded-xl border p-3 text-center transition ${
+              !isQris && bankProvider === 'bri'
+                ? 'border-emerald-800 bg-emerald-50 text-emerald-900 ring-1 ring-emerald-800'
+                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            <span className="block text-sm font-extrabold">BRI</span>
+            <span className="mt-1 block text-[10px]">
+              Transfer bank
+            </span>
+          </button>
 
-          <div className="mt-3 border-t border-emerald-200 pt-3">
-            <p className="text-xs leading-relaxed text-slate-700">
-              Bayar menggunakan aplikasi DANA, GoPay, OVO, ShopeePay,
-              LinkAja, atau mobile banking yang mendukung QRIS.
+          <button
+            type="button"
+            onClick={() => setPaymentMethod('ewallet')}
+            className={`rounded-xl border p-3 text-center transition ${
+              !isQris && bankProvider === 'bsi'
+                ? 'border-emerald-800 bg-emerald-50 text-emerald-900 ring-1 ring-emerald-800'
+                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            <span className="block text-sm font-extrabold">BSI</span>
+            <span className="mt-1 block text-[10px]">
+              Transfer bank
+            </span>
+          </button>
+        </div>
+
+        {/* KETERANGAN QRIS */}
+        {isQris && (
+          <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5">
+            <p className="text-sm font-extrabold text-emerald-950">
+              Pembayaran QRIS
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-slate-700">
+              Scan kode QR menggunakan aplikasi DANA, GoPay, OVO,
+              ShopeePay, LinkAja, atau mobile banking yang mendukung QRIS.
             </p>
           </div>
-        </div>
+        )}
+
+        {/* KETERANGAN TRANSFER BANK */}
+        {!isQris && (
+          <div className="mt-3 rounded-xl border border-blue-200 bg-blue-50 p-3.5">
+            <p className="text-sm font-extrabold text-blue-950">
+              Transfer Bank {bankProvider.toUpperCase()}
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-slate-700">
+              Setelah melanjutkan, halaman pembayaran akan menampilkan
+              informasi rekening tujuan. Silakan transfer sesuai nominal
+              yang tertera pada halaman tersebut.
+            </p>
+          </div>
+        )}
       </div>
 
       <hr className="my-2 border-slate-100" />
@@ -495,12 +567,14 @@ function DonationFormFields({
         disabled={submitting}
         className="mt-3 flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#e91e63] py-4 text-sm font-extrabold uppercase tracking-wider text-white shadow-md transition hover:bg-pink-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-gray-300 sm:text-base"
       >
-        {submitting ? 'Memproses Tagihan QRIS...' : 'DONASI SEKARANG'}
+        {submitting
+          ? 'Memproses Pembayaran...'
+          : 'DONASI SEKARANG'}
       </button>
 
       <p className="text-center text-[10px] leading-relaxed text-slate-400">
-        Pembayaran diproses melalui QRIS. Pastikan nominal dan informasi
-        donasi sudah benar sebelum melanjutkan.
+        Pembayaran diproses melalui Casaku. Pastikan nominal dan
+        informasi donasi sudah benar sebelum melanjutkan.
       </p>
     </div>
   );
@@ -530,6 +604,12 @@ export default function CampaignDetailClient({
   const [inlinePhone, setInlinePhone] = useState('');
   const [savingPhone, setSavingPhone] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  const [paymentMethod, setPaymentMethod] =
+    useState<PaymentMethod>('qris');
+
+  const [bankProvider, setBankProvider] =
+    useState<BankProvider>('bri');
 
   const [isMobileFormOpen, setIsMobileFormOpen] = useState(false);
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
@@ -681,7 +761,7 @@ export default function CampaignDetailClient({
   };
 
   // =================================================================
-  // DONASI - QRIS DANA + CASAKU
+  // DONASI - CASAKU QRIS / TRANSFER BANK
   // =================================================================
 
   const handleDonate = async () => {
@@ -707,9 +787,29 @@ export default function CampaignDetailClient({
       return;
     }
 
+    if (paymentMethod === 'ewallet' && !bankProvider) {
+      alert('Silakan pilih bank tujuan transfer.');
+      return;
+    }
+
     setSubmitting(true);
 
     try {
+      const checkoutPayload: Record<string, any> = {
+        slug: program?.slug || slug,
+        donorName: profile?.name?.trim() || 'Hamba Allah',
+        donorPhone: cleanPhone,
+        amount: cleanAmount,
+        paymentMethod,
+        fundraiserPhone: referral || null,
+      };
+
+      // Untuk metode transfer, backend Casaku membutuhkan
+      // paymentMethod: ewallet dan bankProvider: bri / bsi.
+      if (paymentMethod === 'ewallet') {
+        checkoutPayload.bankProvider = bankProvider;
+      }
+
       const response = await fetch('/api/checkout', {
         method: 'POST',
         headers: {
@@ -717,18 +817,7 @@ export default function CampaignDetailClient({
           Accept: 'application/json',
         },
         cache: 'no-store',
-        body: JSON.stringify({
-          slug: program?.slug || slug,
-          donorName: profile?.name?.trim() || 'Hamba Allah',
-          donorPhone: cleanPhone,
-          amount: cleanAmount,
-
-          // Metode pembayaran dikunci ke QRIS.
-          // Tidak ada lagi pilihan Virtual Account.
-          paymentMethod: 'qris',
-
-          fundraiserPhone: referral || null,
-        }),
+        body: JSON.stringify(checkoutPayload),
       });
 
       let json: any;
@@ -736,14 +825,16 @@ export default function CampaignDetailClient({
       try {
         json = await response.json();
       } catch {
-        throw new Error('Respons server tidak valid. Silakan coba lagi.');
+        throw new Error(
+          'Respons server tidak valid. Silakan coba lagi.'
+        );
       }
 
       if (!response.ok || !json?.success) {
         throw new Error(
           json?.error ||
           json?.message ||
-          `Gagal membuat tagihan QRIS (HTTP ${response.status}).`
+          `Gagal membuat tagihan pembayaran (HTTP ${response.status}).`
         );
       }
 
@@ -758,21 +849,28 @@ export default function CampaignDetailClient({
         !json.paymentUrl.trim()
       ) {
         throw new Error(
-          'Server belum mengirimkan tautan pembayaran QRIS. Periksa konfigurasi Casaku pada server.'
+          'Server belum mengirimkan tautan pembayaran. Periksa konfigurasi Casaku pada server.'
         );
       }
 
-      // Pastikan URL pembayaran valid.
-      const paymentUrl = new URL(json.paymentUrl);
+      // Pastikan URL pembayaran berasal dari domain situs sendiri.
+      const paymentUrl = new URL(
+        json.paymentUrl,
+        window.location.origin
+      );
 
-      if (!['https:', 'http:'].includes(paymentUrl.protocol)) {
-        throw new Error('Tautan pembayaran tidak valid.');
+      if (
+        !['https:', 'http:'].includes(paymentUrl.protocol) ||
+        paymentUrl.origin !== window.location.origin
+      ) {
+        throw new Error(
+          'Tautan pembayaran tidak valid atau bukan berasal dari situs BMA.'
+        );
       }
 
-      // Arahkan donatur ke halaman pembayaran QRIS dari server.
       window.location.assign(paymentUrl.toString());
     } catch (error: any) {
-      console.error('Checkout QRIS error:', error);
+      console.error('Checkout Casaku error:', error);
 
       alert(
         error?.message ||
@@ -1263,7 +1361,7 @@ export default function CampaignDetailClient({
           <div className="relative z-10 max-h-[90vh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-2xl border border-gray-200 bg-white p-5 shadow-2xl sm:rounded-2xl">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
               <h3 className="text-sm font-extrabold uppercase tracking-wide text-slate-900 sm:text-base">
-                Pilih Nominal Donasi
+                Pilih Nominal dan Metode Donasi
               </h3>
 
               <button
@@ -1282,6 +1380,10 @@ export default function CampaignDetailClient({
               setProfile={setProfile}
               amount={amount}
               setAmount={setAmount}
+              paymentMethod={paymentMethod}
+              setPaymentMethod={setPaymentMethod}
+              bankProvider={bankProvider}
+              setBankProvider={setBankProvider}
               handleDonate={handleDonate}
               handleInlineSavePhone={handleInlineSavePhone}
               submitting={submitting}
