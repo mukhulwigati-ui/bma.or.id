@@ -1,19 +1,34 @@
-// app/api/checkout/route.ts
 
 import { NextResponse } from 'next/server';
 import { createClient } from '@sanity/client';
+import { Casaku } from 'casaku';
+import { randomBytes } from 'node:crypto';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
+export const runtime = 'nodejs';
 
 // ============================================================
-// CONFIG
+// CONFIGURATION
 // ============================================================
 
 const SITE_URL = (
   process.env.NEXT_PUBLIC_SITE_URL ||
   'https://www.bma.or.id'
 ).replace(/\/$/, '');
+
+const CASAKU_LICENSE_KEY =
+  process.env.CASAKU_LICENSE_KEY || '';
+
+const CASAKU_QRIS_ID =
+  process.env.CASAKU_QRIS_ID || '';
+
+const CASAKU_PACKAGE_IDS = (
+  process.env.CASAKU_PACKAGE_IDS || 'id.dana'
+)
+  .split(',')
+  .map((item) => item.trim())
+  .filter(Boolean);
 
 const sanityProjectId =
   process.env.NEXT_PUBLIC_SANITY_PROJECT_ID ||
@@ -24,7 +39,7 @@ const sanityDataset =
   'production';
 
 const sanityWriteToken =
-  process.env.SANITY_API_WRITE_TOKEN;
+  process.env.SANITY_API_WRITE_TOKEN || '';
 
 const sanityClient = createClient({
   projectId: sanityProjectId,
@@ -33,6 +48,13 @@ const sanityClient = createClient({
   useCdn: false,
   token: sanityWriteToken,
 });
+
+// Inisialisasi SDK Casaku
+const casaku = CASAKU_LICENSE_KEY
+  ? new Casaku({
+      licenseKey: CASAKU_LICENSE_KEY,
+    })
+  : null;
 
 // ============================================================
 // HELPERS
@@ -45,7 +67,7 @@ function cleanNumber(value: unknown): number {
       : 0;
   }
 
-  const result = String(value || '').replace(
+  const result = String(value ?? '').replace(
     /[^0-9]/g,
     ''
   );
@@ -61,701 +83,576 @@ function cleanString(
     return fallback;
   }
 
-  const result = value.trim();
-
-  return result || fallback;
+  return value.trim() || fallback;
 }
 
-function cleanPhoneNumber(
-  value: unknown
-): string {
-  return String(value || '').replace(
-    /[^0-9]/g,
-    ''
-  );
+function cleanPhoneNumber(value: unknown): string {
+  return String(value ?? '').replace(/[^0-9]/g, '');
 }
 
-// ============================================================
-// PAYMENT METHOD
-//
-// Frontend BMA masih mengirim pilihan metode.
-// Kita simpan pilihan tersebut sebagai preferredPaymentMethod.
-//
-// Untuk API Pakasir v2 checkout menggunakan payment_link,
-// karena metode inilah yang mengembalikan URL pembayaran.
-// ============================================================
-
-function normalizePaymentMethod(
-  value: unknown
-): string {
-  const method = String(
-    value || 'qris'
-  )
-    .toLowerCase()
-    .trim();
-
-  const allowedMethods = [
-    'qris',
-    'bri_va',
-    'bni_va',
-    'cimb_niaga_va',
-    'permata_va',
-    'maybank_va',
-    'bnc_va',
-    'artha_graha_va',
-    'sampoerna_va',
-    'payment_link',
-  ];
-
-  return allowedMethods.includes(method)
-    ? method
-    : 'qris';
-}
-
-// ============================================================
-// INVOICE PREFIX
-// ============================================================
-
-function buildInvoicePrefix(
-  slug: string
-): string {
+function buildInvoicePrefix(slug: string): string {
   const normalized = slug
     .toUpperCase()
     .replace(/[^A-Z0-9]+/g, '-');
 
-  if (normalized.includes('BERAS')) {
-    return 'BERAS';
-  }
+  const prefixes = [
+    'BERAS',
+    'ZAKAT',
+    'YATIM',
+    'DHUAFA',
+    'WAKAF',
+    'SUBUH',
+    'FIDYAH',
+    'MUALAF',
+  ];
 
-  if (normalized.includes('ZAKAT')) {
-    return 'ZAKAT';
-  }
-
-  if (normalized.includes('YATIM')) {
-    return 'YATIM';
-  }
-
-  if (normalized.includes('DHUAFA')) {
-    return 'DHUAFA';
-  }
-
-  if (normalized.includes('WAKAF')) {
-    return 'WAKAF';
-  }
-
-  if (normalized.includes('SUBUH')) {
-    return 'SUBUH';
-  }
-
-  if (normalized.includes('FIDYAH')) {
-    return 'FIDYAH';
-  }
-
-  if (normalized.includes('MUALAF')) {
-    return 'MUALAF';
+  for (const prefix of prefixes) {
+    if (normalized.includes(prefix)) {
+      return prefix;
+    }
   }
 
   return 'DONASI';
 }
 
-// ============================================================
-// ORDER ID
-// ============================================================
+function generateOrderId(slug: string): string {
+  const prefix = buildInvoicePrefix(slug);
+  const timestamp = Date.now();
+  const random = randomBytes(5).toString('hex').toUpperCase();
 
-function generateOrderId(
-  slug: string
-): string {
-  const prefix =
-    buildInvoicePrefix(slug);
+  return `INV-BMA-${prefix}-${timestamp}-${random}`;
+}
 
-  const timestamp =
-    Date.now();
+function jsonResponse(
+  data: Record<string, unknown>,
+  status = 200
+) {
+  return NextResponse.json(data, {
+    status,
+    headers: {
+      'Cache-Control': 'no-store, no-cache, must-revalidate',
+    },
+  });
+}
 
-  const random =
-    Math.random()
-      .toString(36)
-      .substring(2, 7)
-      .toUpperCase();
+function getErrorMessage(error: unknown): string {
+  if (
+    error &&
+    typeof error === 'object' &&
+    'message' in error &&
+    typeof error.message === 'string'
+  ) {
+    return error.message;
+  }
 
-  return (
-    `INV-BMA-${prefix}-` +
-    `${timestamp}-${random}`
-  );
+  return 'Terjadi kesalahan pada layanan pembayaran.';
 }
 
 // ============================================================
 // POST CHECKOUT
 // ============================================================
 
-export async function POST(
-  request: Request
-) {
+export async function POST(request: Request) {
   try {
     // ========================================================
-    // 1. ENVIRONMENT
+    // 1. VALIDASI KONFIGURASI
     // ========================================================
 
     if (!sanityWriteToken) {
-      console.error(
-        'SANITY_API_WRITE_TOKEN tidak tersedia.'
-      );
+      console.error('SANITY_API_WRITE_TOKEN belum tersedia.');
 
-      return NextResponse.json(
+      return jsonResponse(
         {
           success: false,
-          error:
-            'Konfigurasi server Sanity belum lengkap.',
+          error: 'Konfigurasi database belum lengkap.',
         },
-        { status: 500 }
+        500
       );
     }
 
-    const projectSlug =
-      process.env.PAKASIR_PROJECT_SLUG ||
-      '';
+    if (!casaku || !CASAKU_LICENSE_KEY) {
+      console.error('CASAKU_LICENSE_KEY belum tersedia.');
 
-    const pakasirApiKey =
-      process.env.PAKASIR_API_KEY ||
-      '';
-
-    if (!projectSlug) {
-      console.error(
-        'PAKASIR_PROJECT_SLUG belum tersedia.'
-      );
-
-      return NextResponse.json(
+      return jsonResponse(
         {
           success: false,
-          error:
-            'Konfigurasi project Pakasir belum lengkap.',
+          error: 'Konfigurasi pembayaran belum lengkap.',
         },
-        { status: 500 }
+        500
       );
     }
 
-    if (!pakasirApiKey) {
-      console.error(
-        'PAKASIR_API_KEY belum tersedia.'
-      );
+    if (!CASAKU_QRIS_ID) {
+      console.error('CASAKU_QRIS_ID belum tersedia.');
 
-      return NextResponse.json(
+      return jsonResponse(
         {
           success: false,
-          error:
-            'API Key Pakasir belum tersedia.',
+          error: 'ID QRIS DANA belum dikonfigurasi.',
         },
-        { status: 500 }
+        500
+      );
+    }
+
+    if (!CASAKU_PACKAGE_IDS.length) {
+      return jsonResponse(
+        {
+          success: false,
+          error: 'Package ID Casaku belum dikonfigurasi.',
+        },
+        500
       );
     }
 
     // ========================================================
-    // 2. BODY
+    // 2. BACA REQUEST
     // ========================================================
 
-    let body: Record<string, any>;
+    let body: Record<string, unknown>;
 
     try {
-      body = await request.json();
+      const parsed = await request.json();
+
+      if (
+        !parsed ||
+        typeof parsed !== 'object' ||
+        Array.isArray(parsed)
+      ) {
+        return jsonResponse(
+          {
+            success: false,
+            error: 'Format request checkout tidak valid.',
+          },
+          400
+        );
+      }
+
+      body = parsed as Record<string, unknown>;
     } catch {
-      return NextResponse.json(
+      return jsonResponse(
         {
           success: false,
-          error:
-            'Request checkout tidak valid.',
+          error: 'Request checkout tidak valid.',
         },
-        { status: 400 }
+        400
       );
     }
 
     // ========================================================
-    // 3. NORMALISASI
+    // 3. NORMALISASI DATA DONATUR
     // ========================================================
 
-    const slug =
-      cleanString(body.slug);
+    const slug = cleanString(body.slug);
 
-    const donorName =
-      cleanString(
-        body.donorName || body.name,
-        'Hamba Allah'
-      );
+    const donorName = cleanString(
+      body.donorName || body.name,
+      'Hamba Allah'
+    ).slice(0, 120);
 
-    const donorPhone =
-      cleanPhoneNumber(
-        body.donorPhone ||
-          body.phone ||
-          body.whatsapp
-      );
+    const donorPhone = cleanPhoneNumber(
+      body.donorPhone ||
+      body.phone ||
+      body.whatsapp
+    );
 
-    const fundraiserPhone =
-      cleanPhoneNumber(
-        body.fundraiserPhone ||
-          body.referral
-      );
+    const fundraiserPhone = cleanPhoneNumber(
+      body.fundraiserPhone ||
+      body.referral
+    );
 
-    const preferredPaymentMethod =
-      normalizePaymentMethod(
-        body.paymentMethod
-      );
+    const amount = cleanNumber(
+      body.amount || body.nominal
+    );
 
-    const amount =
-      cleanNumber(
-        body.amount ||
-          body.nominal
-      );
+    // BMA hanya menggunakan QRIS.
+    // Pilihan gateway dari browser tidak digunakan.
+    const paymentMethod = 'qris';
 
     // ========================================================
-    // 4. VALIDASI
+    // 4. VALIDASI INPUT
     // ========================================================
 
     if (!slug) {
-      return NextResponse.json(
+      return jsonResponse(
         {
           success: false,
-          error:
-            'Program donasi tidak ditemukan.',
+          error: 'Program donasi tidak ditemukan.',
         },
-        { status: 400 }
+        400
+      );
+    }
+
+    if (!/^[a-zA-Z0-9_-]+$/.test(slug)) {
+      return jsonResponse(
+        {
+          success: false,
+          error: 'Identitas program tidak valid.',
+        },
+        400
       );
     }
 
     if (!amount || amount < 1000) {
-      return NextResponse.json(
+      return jsonResponse(
         {
           success: false,
-          error:
-            'Minimal donasi adalah Rp 1.000.',
+          error: 'Minimal donasi adalah Rp 1.000.',
         },
-        { status: 400 }
+        400
       );
     }
 
-    if (
-      donorPhone &&
-      donorPhone.length < 9
-    ) {
-      return NextResponse.json(
+    if (amount > 1000000000) {
+      return jsonResponse(
         {
           success: false,
-          error:
-            'Nomor WhatsApp donatur tidak valid.',
+          error: 'Nominal donasi melebihi batas transaksi.',
         },
-        { status: 400 }
+        400
+      );
+    }
+
+    if (!donorPhone || donorPhone.length < 9) {
+      return jsonResponse(
+        {
+          success: false,
+          error: 'Nomor WhatsApp donatur tidak valid.',
+        },
+        400
       );
     }
 
     // ========================================================
-    // 5. ORDER ID
+    // 5. BUAT ORDER ID INTERNAL BMA
     // ========================================================
 
-    const orderId =
-      generateOrderId(slug);
+    const orderId = generateOrderId(slug);
 
     // ========================================================
-    // 6. PAKASIR API V2
+    // 6. GENERATE QRIS MELALUI SDK CASAKU
     //
-    // API:
-    // POST /api/v2/create-transaction/{slug}/{order_id}
+    // SDK:
+    // npm install casaku
     //
-    // Header:
-    // X-Api-Key
+    // QRIS DANA Bisnis:
+    // CASAKU_QRIS_ID
     //
-    // Kita menggunakan payment_link agar frontend BMA
-    // tetap bisa redirect langsung tanpa harus membuat
-    // renderer QR / Virtual Account sendiri.
+    // Package:
+    // id.dana
     // ========================================================
 
-    const pakasirEndpoint =
-      `https://app.pakasir.com` +
-      `/api/v2/create-transaction/` +
-      `${encodeURIComponent(projectSlug)}/` +
-      `${encodeURIComponent(orderId)}`;
-
-    const pakasirResponse =
-      await fetch(
-        pakasirEndpoint,
-        {
-          method: 'POST',
-
-          headers: {
-            'Content-Type':
-              'application/json',
-
-            'Accept':
-              'application/json',
-
-            'X-Api-Key':
-              pakasirApiKey,
-          },
-
-          body: JSON.stringify({
-            method:
-              'payment_link',
-
-            amount:
-              amount,
-          }),
-
-          cache:
-            'no-store',
-        }
-      );
-
-    // ========================================================
-    // 7. PARSE RESPONSE PAKASIR
-    // ========================================================
-
-    let pakasirData: any = null;
+    let casakuResult: Awaited<
+      ReturnType<typeof casaku.generateQRISv2>
+    >;
 
     try {
-      pakasirData =
-        await pakasirResponse.json();
-    } catch {
-      const raw =
-        await pakasirResponse
-          .text()
-          .catch(() => '');
-
-      console.error(
-        'Response Pakasir bukan JSON:',
-        raw
-      );
-    }
-
-    if (
-      !pakasirResponse.ok ||
-      !pakasirData
-    ) {
-      console.error(
-        'Pakasir API v2 error:',
-        {
-          status:
-            pakasirResponse.status,
-
-          data:
-            pakasirData,
-        }
-      );
-
-      return NextResponse.json(
-        {
-          success: false,
-
-          error:
-            pakasirData?.message ||
-            pakasirData?.error ||
-            'Gagal membuat transaksi Pakasir.',
-        },
-        {
-          status:
-            pakasirResponse.status >= 400 &&
-            pakasirResponse.status < 500
-              ? 400
-              : 502,
-        }
-      );
-    }
-
-    const txnId =
-      cleanString(
-        pakasirData.txn_id
-      );
-
-    const paymentUrl =
-      cleanString(
-        pakasirData.payment_link
-      );
-
-    if (!txnId || !paymentUrl) {
-      console.error(
-        'Response Pakasir v2 tidak lengkap:',
-        pakasirData
-      );
-
-      return NextResponse.json(
-        {
-          success: false,
-          error:
-            'Pakasir tidak memberikan link pembayaran.',
-        },
-        { status: 502 }
-      );
-    }
-
-    // ========================================================
-    // 8. RETURN URL BMA
-    //
-    // Disimpan untuk kebutuhan aplikasi.
-    // API payment_link v2 memberikan URL Pakasir sendiri.
-    // ========================================================
-
-    const returnUrl =
-      `${SITE_URL}/thank-you` +
-      `?order_id=${encodeURIComponent(
-        orderId
-      )}`;
-
-    // ========================================================
-    // 9. SIMPAN PENDING KE SANITY
-    // ========================================================
-
-    let transactionDocument: any;
-
-    try {
-      transactionDocument =
-        await sanityClient.create({
-          _type:
-            'donationTransaction',
-
-          orderId,
-
-          pakasirTxnId:
-            txnId,
-
-          donorName,
-
-          donorPhone,
-
-          amount,
-
-          totalAmount:
-            amount,
-
-          status:
-            'pending',
-
-          slug,
-
-          programSlug:
-            slug,
-
-          // Pilihan yang dipilih user di form BMA.
-          paymentMethod:
-            preferredPaymentMethod,
-
-          // Gateway dibuat via payment_link v2.
-          gatewayPaymentMethod:
-            'payment_link',
-
-          paymentUrl,
-
-          returnUrl,
-
-          fundraiserPhone,
-
-          source:
-            'bma.or.id',
-
-          gateway:
-            'pakasir-v2',
-
-          createdAt:
-            new Date()
-              .toISOString(),
-        });
-    } catch (sanityError) {
-      console.error(
-        'Gagal menyimpan transaksi ke Sanity:',
-        sanityError
-      );
-
-      /*
-       * Transaksi Pakasir sudah berhasil dibuat.
-       * Jangan mengarahkan user ke pembayaran jika record
-       * internal gagal dibuat, karena webhook nanti tidak
-       * mempunyai transaksi untuk dicocokkan.
-       */
-
-      return NextResponse.json(
-        {
-          success: false,
-          error:
-            'Transaksi pembayaran berhasil dibuat tetapi pencatatan internal gagal. Silakan coba kembali.',
-        },
-        { status: 500 }
-      );
-    }
-
-    console.log(
-      'TRANSAKSI BMA PAKASIR V2:',
-      {
-        sanityId:
-          transactionDocument?._id,
-
-        txnId,
-
-        orderId,
-
-        slug,
-
+      casakuResult = await casaku.generateQRISv2({
+        qr_id: CASAKU_QRIS_ID,
         amount,
+        packageIds: CASAKU_PACKAGE_IDS,
+        qrType: 'dynamic',
+        paymentMethod: 'qris',
+        useQris: true,
 
-        preferredPaymentMethod,
+        // Nominal pembayaran sama dengan nominal donasi.
+        // Tidak menggunakan kode unik.
+        useUniqueCode: false,
+      });
+    } catch (casakuError) {
+      console.error('CASAKU SDK GENERATE ERROR:', {
+        message: getErrorMessage(casakuError),
+        orderId,
+        amount,
+      });
 
-        fundraiser:
-          fundraiserPhone ||
-          'non-afiliasi',
-      }
+      return jsonResponse(
+        {
+          success: false,
+          error:
+            'Casaku gagal membuat QRIS. Silakan coba kembali beberapa saat lagi.',
+        },
+        502
+      );
+    }
+
+    // ========================================================
+    // 7. VALIDASI RESPONSE CASAKU
+    // ========================================================
+
+    const casakuData = casakuResult?.data;
+
+    const casakuTransactionId = cleanString(
+      casakuData?.transactionId
     );
 
+    const qrString = cleanString(
+      casakuData?.qr_string
+    );
+
+    const totalAmount = cleanNumber(
+      casakuData?.totalAmount
+    );
+
+    // Beberapa versi response mungkin menyediakan
+    // informasi waktu kedaluwarsa.
+    const responseData = casakuData as
+      | (typeof casakuData & {
+          expiredAt?: string;
+          expired_at?: string;
+        })
+      | undefined;
+
+    const expiredAt = cleanString(
+      responseData?.expiredAt ||
+      responseData?.expired_at
+    );
+
+    if (!casakuTransactionId || !qrString) {
+      console.error('RESPONSE CASAKU TIDAK LENGKAP:', {
+        hasTransactionId: Boolean(casakuTransactionId),
+        hasQrString: Boolean(qrString),
+        orderId,
+      });
+
+      return jsonResponse(
+        {
+          success: false,
+          error:
+            'Casaku tidak memberikan ID transaksi atau QRIS. Silakan coba kembali.',
+        },
+        502
+      );
+    }
+
+    if (!totalAmount || totalAmount < amount) {
+      console.error('NOMINAL RESPONSE CASAKU TIDAK VALID:', {
+        amount,
+        totalAmount,
+        casakuTransactionId,
+      });
+
+      return jsonResponse(
+        {
+          success: false,
+          error: 'Nominal pembayaran dari Casaku tidak valid.',
+        },
+        502
+      );
+    }
+
     // ========================================================
-    // 10. GOOGLE SHEET
+    // 8. URL PEMBAYARAN INTERNAL BMA
+    //
+    // Halaman pembayaran:
+    // app/payment/page.tsx
+    //
+    // Halaman mengambil data transaksi dari Sanity
+    // berdasarkan order_id.
+    // ========================================================
+
+    const paymentUrl =
+      `${SITE_URL}/payment?order_id=${encodeURIComponent(orderId)}`;
+
+    const returnUrl =
+      `${SITE_URL}/thank-you?order_id=${encodeURIComponent(orderId)}`;
+
+    const createdAt = new Date().toISOString();
+
+    // ========================================================
+    // 9. SIMPAN TRANSAKSI PENDING KE SANITY
+    // ========================================================
+
+    let transactionDocument: { _id: string };
+
+    try {
+      transactionDocument = await sanityClient.create({
+        _type: 'donationTransaction',
+
+        // Identitas internal BMA.
+        orderId,
+
+        // Identitas transaksi Casaku.
+        casakuTransactionId,
+
+        // Data donatur.
+        donorName,
+        donorPhone,
+
+        // Nominal.
+        amount,
+        totalAmount,
+
+        // Pembayaran.
+        paymentMethod,
+        gatewayPaymentMethod: 'qris',
+        qrString,
+        expiredAt,
+
+        // Status awal.
+        status: 'pending',
+
+        // Program.
+        slug,
+        programSlug: slug,
+
+        // Referral fundraiser.
+        fundraiserPhone,
+
+        // URL.
+        paymentUrl,
+        returnUrl,
+
+        // Gateway.
+        source: 'bma.or.id',
+        gateway: 'casaku',
+
+        createdAt,
+      });
+    } catch (sanityError) {
+      console.error('GAGAL MENYIMPAN TRANSAKSI SANITY:', {
+        message: getErrorMessage(sanityError),
+        orderId,
+        casakuTransactionId,
+      });
+
+      // QRIS mungkin sudah terbentuk di Casaku.
+      // Jangan arahkan donatur ke pembayaran jika
+      // transaksi internal BMA gagal disimpan.
+      return jsonResponse(
+        {
+          success: false,
+          error:
+            'QRIS berhasil dibuat, tetapi pencatatan transaksi gagal. Silakan hubungi admin sebelum mencoba kembali.',
+        },
+        500
+      );
+    }
+
+    // ========================================================
+    // 10. GOOGLE SHEETS (OPSIONAL)
     // ========================================================
 
     const googleSheetScriptUrl =
-      process.env
-        .GOOGLE_SHEET_WEBHOOK_URL ||
-      '';
+      process.env.GOOGLE_SHEET_WEBHOOK_URL || '';
 
-    if (
-      googleSheetScriptUrl.trim()
-    ) {
+    if (googleSheetScriptUrl.trim()) {
       try {
-        const sheetResponse =
-          await fetch(
-            googleSheetScriptUrl.trim(),
-            {
-              method: 'POST',
+        const sheetResponse = await fetch(
+          googleSheetScriptUrl.trim(),
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              orderId,
+              txnId: casakuTransactionId,
 
-              headers: {
-                'Content-Type':
-                  'application/json',
-              },
+              donorName,
+              donorPhone: `'${donorPhone}`,
 
-              body:
-                JSON.stringify({
-                  orderId,
+              amount,
+              totalAmount,
 
-                  txnId,
+              programSlug: slug,
 
-                  donorName,
+              paymentMethod: 'qris',
+              gatewayPaymentMethod: 'qris',
 
-                  donorPhone:
-                    donorPhone
-                      ? `'${donorPhone}`
-                      : '',
+              fundraiserPhone: fundraiserPhone
+                ? `'${fundraiserPhone}`
+                : '-',
 
-                  amount,
+              status: 'pending',
 
-                  programSlug:
-                    slug,
+              source: 'bma.or.id',
+              gateway: 'casaku',
 
-                  paymentMethod:
-                    preferredPaymentMethod,
-
-                  gatewayPaymentMethod:
-                    'payment_link',
-
-                  fundraiserPhone:
-                    fundraiserPhone
-                      ? `'${fundraiserPhone}`
-                      : '-',
-
-                  status:
-                    'pending',
-
-                  source:
-                    'bma.or.id',
-
-                  gateway:
-                    'pakasir-v2',
-
-                  createdAt:
-                    new Date()
-                      .toLocaleString(
-                        'id-ID',
-                        {
-                          timeZone:
-                            'Asia/Jakarta',
-                        }
-                      ),
-                }),
-            }
-          );
+              createdAt: new Date().toLocaleString(
+                'id-ID',
+                {
+                  timeZone: 'Asia/Jakarta',
+                }
+              ),
+            }),
+            cache: 'no-store',
+            signal: AbortSignal.timeout(10000),
+          }
+        );
 
         if (!sheetResponse.ok) {
           console.warn(
             'Google Sheet merespons:',
             sheetResponse.status
           );
-        } else {
-          console.log(
-            'GOOGLE SHEET SYNC:',
-            orderId
-          );
         }
       } catch (sheetError) {
+        // Google Sheets tidak boleh menggagalkan checkout.
         console.error(
-          'Google Sheet sync gagal:',
-          sheetError
+          'GOOGLE SHEET SYNC GAGAL:',
+          getErrorMessage(sheetError)
         );
       }
     }
 
     // ========================================================
-    // 11. RESPONSE KE FRONTEND
+    // 11. LOG TRANSAKSI
     // ========================================================
 
-    return NextResponse.json(
-      {
-        success: true,
+    console.log('BMA CASAKU CHECKOUT BERHASIL:', {
+      sanityId: transactionDocument._id,
+      orderId,
+      casakuTransactionId,
+      slug,
+      amount,
+      totalAmount,
+      paymentMethod,
+      fundraiser: fundraiserPhone || 'non-afiliasi',
+    });
 
-        orderId,
+    // ========================================================
+    // 12. RESPONSE KE FRONTEND
+    //
+    // Kompatibel dengan CampaignDetailClient.tsx:
+    // success, orderId, paymentUrl.
+    // ========================================================
 
-        txnId,
+    return jsonResponse({
+      success: true,
 
-        amount,
+      orderId,
 
-        totalPayment:
-          amount,
+      txnId: casakuTransactionId,
+      casakuTransactionId,
 
-        paymentMethod:
-          preferredPaymentMethod,
+      amount,
+      totalAmount,
 
-        paymentNumber:
-          '',
+      paymentMethod: 'qris',
 
-        expiredAt:
-          '',
+      qrString,
 
-        returnUrl,
+      expiredAt,
 
-        paymentUrl,
+      paymentUrl,
+      returnUrl,
 
-        programSlug:
-          slug,
-      },
-      {
-        status: 200,
+      programSlug: slug,
 
-        headers: {
-          'Cache-Control':
-            'no-store, no-cache, must-revalidate',
-        },
-      }
-    );
-  } catch (error: any) {
-    console.error(
-      'BMA CHECKOUT ERROR:',
-      error
-    );
+      gateway: 'casaku',
+    });
+  } catch (error) {
+    console.error('BMA CASAKU CHECKOUT ERROR:', {
+      message: getErrorMessage(error),
+    });
 
-    return NextResponse.json(
+    return jsonResponse(
       {
         success: false,
-
         error:
-          error?.message ||
-          'Terjadi kesalahan saat membuat transaksi.',
+          'Terjadi kesalahan saat membuat transaksi pembayaran.',
       },
-      {
-        status: 500,
-
-        headers: {
-          'Cache-Control':
-            'no-store, no-cache, must-revalidate',
-        },
-      }
+      500
     );
   }
 }
