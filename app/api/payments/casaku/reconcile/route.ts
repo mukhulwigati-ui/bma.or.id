@@ -1,121 +1,393 @@
-import { NextResponse } from 'next/server';
-import { createClient } from '@sanity/client';
+// app/api/payments/casaku/reconcile/route.ts
 
-export const dynamic = 'force-dynamic';
-export const runtime = 'nodejs';
+import { NextResponse } from "next/server";
 
-const CASAKU_STATUS_URL = 'https://api.casaku.id/api/generate/check-status';
+import {
+  paymentSanityClient,
+  reconcileDonation,
+  type DonationTransaction,
+} from "@/lib/payments/casaku-settlement";
 
-const sanity = createClient({
-  projectId: process.env.NEXT_PUBLIC_SANITY_PROJECT_ID || 'im4qx3kd',
-  dataset: process.env.NEXT_PUBLIC_SANITY_DATASET || 'production',
-  apiVersion: '2026-09-24',
-  useCdn: false,
-  token: process.env.SANITY_API_WRITE_TOKEN || '',
-});
+// ============================================================================
+// NEXT CONFIG
+// ============================================================================
 
-function cleanString(value: unknown, fallback = ''): string {
-  return typeof value === 'string' ? value.trim() : fallback;
-}
+export const dynamic =
+  "force-dynamic";
 
-function isAuthorized(request: Request): boolean {
-  const secret = process.env.CRON_SECRET?.trim();
+export const runtime =
+  "nodejs";
+
+// ============================================================================
+// CONSTANTS
+// ============================================================================
+
+const MAX_TRANSACTIONS_PER_RUN =
+  40;
+
+// ============================================================================
+// AUTH CRON
+// ============================================================================
+
+function isAuthorized(
+  request: Request
+): boolean {
+  const secret =
+    process.env.CRON_SECRET?.trim();
+
+  // --------------------------------------------------------------------------
+  // Di production WAJIB ada CRON_SECRET.
+  // --------------------------------------------------------------------------
 
   if (!secret) {
-    return process.env.NODE_ENV !== 'production';
+    return (
+      process.env.NODE_ENV !==
+      "production"
+    );
   }
 
-  const auth = request.headers.get('authorization');
-  if (auth === `Bearer ${secret}`) return true;
-
-  const custom = request.headers.get('x-cron-secret');
-  return custom === secret;
-}
-
-export async function GET(request: Request) {
-  if (!isAuthorized(request)) {
-    return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
-  }
-
-  const licenseKey = process.env.CASAKU_LICENSE_KEY?.trim();
-  if (!licenseKey) {
-    return NextResponse.json({ success: false, error: 'License key missing' }, { status: 500 });
-  }
-
-  try {
-    const transactions = await sanity.fetch<Array<{
-      _id: string;
-      casakuTransactionId?: string;
-      status?: string;
-      orderId?: string;
-      totalAmount?: number;
-      amount?: number;
-    }>>(
-      `*[_type == "donationTransaction" && status == "pending" && defined(casakuTransactionId)]
-       | order(_createdAt desc)[0...30]{
-         _id,
-         casakuTransactionId,
-         status,
-         orderId,
-         totalAmount,
-         amount
-       }`
+  const authorization =
+    request.headers.get(
+      "authorization"
     );
 
-    let checked = 0;
-    let updated = 0;
-    const errors: string[] = [];
+  if (
+    authorization ===
+    `Bearer ${secret}`
+  ) {
+    return true;
+  }
 
-    for (const trx of transactions) {
-      if (!trx.casakuTransactionId) continue;
+  const customSecret =
+    request.headers.get(
+      "x-cron-secret"
+    );
 
-      checked++;
+  return (
+    customSecret ===
+    secret
+  );
+}
 
-      try {
-        const res = await fetch(CASAKU_STATUS_URL, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-license-key': licenseKey,
-          },
-          body: JSON.stringify({ transactionId: trx.casakuTransactionId }),
-          cache: 'no-store',
-          signal: AbortSignal.timeout(12000),
-        });
+// ============================================================================
+// GET
+//
+// Vercel Cron menggunakan GET.
+// ============================================================================
 
-        const json = await res.json().catch(() => null);
-        if (!res.ok || !json) continue;
+export async function GET(
+  request: Request
+) {
+  const startedAt =
+    Date.now();
 
-        const data = json.data || json;
-        const casakuStatus = cleanString(data.status).toLowerCase();
+  try {
+    // =========================================================================
+    // 1. SECURITY
+    // =========================================================================
 
-        if (casakuStatus === 'paid') {
-          await sanity
-            .patch(trx._id)
-            .set({
-              status: 'success',
-              paidAt: data.paidAt || new Date().toISOString(),
-              webhookProcessedAt: new Date().toISOString(),
-              gateway: 'casaku',
-            })
-            .commit();
+    if (
+      !isAuthorized(
+        request
+      )
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
 
-          updated++;
-          console.log('[Reconcile] Updated:', trx.orderId);
+          message:
+            "Unauthorized.",
+        },
+        {
+          status: 401,
         }
-      } catch (err) {
-        errors.push(`${trx.orderId}: ${err instanceof Error ? err.message : 'error'}`);
+      );
+    }
+
+    // =========================================================================
+    // 2. AMBIL TRANSAKSI YANG PERLU DIPERIKSA
+    //
+    // Yang diproses:
+    //
+    // A. pending Casaku
+    //
+    // B. sudah success tetapi program belum dikredit
+    //
+    // C. success + ada fundraiser tetapi fundraiser belum dikredit
+    //
+    // Batasi transaksi Casaku saja.
+    // =========================================================================
+
+    const transactions =
+      await paymentSanityClient.fetch<
+        DonationTransaction[]
+      >(
+        `*[
+          _type == "donationTransaction"
+
+          && (
+            paymentProvider == "casaku"
+
+            ||
+
+            transactionId match "ISLAMI-*"
+
+            ||
+
+            transactionId match "CSK-*"
+          )
+
+          && (
+            status == "pending"
+
+            ||
+
+            (
+              status == "success"
+
+              && (
+                !defined(
+                  programCreditedAt
+                )
+
+                ||
+
+                (
+                  defined(
+                    fundraiserPhone
+                  )
+
+                  &&
+
+                  fundraiserPhone != ""
+
+                  &&
+
+                  !defined(
+                    fundraiserCreditedAt
+                  )
+                )
+              )
+            )
+          )
+        ]
+        | order(
+            _updatedAt desc
+          )
+        [0...$limit]{
+          _id,
+          _rev,
+
+          orderId,
+          transactionId,
+
+          donorName,
+          donorPhone,
+          donorEmail,
+
+          amount,
+          paymentAmount,
+          paidAmount,
+
+          status,
+
+          paymentProvider,
+          paymentMethod,
+          paymentVerified,
+
+          paidAt,
+          expiresAt,
+
+          fundraiserPhone,
+
+          campaignSlug,
+
+          programCreditedAt,
+          fundraiserCreditedAt,
+
+          "programId":
+            programName->_id,
+
+          "programTitle":
+            programName->title
+        }`,
+        {
+          limit:
+            MAX_TRANSACTIONS_PER_RUN,
+        }
+      );
+
+    // =========================================================================
+    // 3. PROCESS SEQUENTIAL
+    //
+    // Jangan Promise.all() puluhan request sekaligus.
+    // Kita jaga tekanan ke API Casaku tetap ringan.
+    // =========================================================================
+
+    let checked =
+      0;
+
+    let paid =
+      0;
+
+    let pending =
+      0;
+
+    let failed =
+      0;
+
+    let recoveredPrograms =
+      0;
+
+    let recoveredFundraisers =
+      0;
+
+    const errors: Array<{
+      orderId?: string;
+
+      transactionId?: string;
+
+      message: string;
+    }> = [];
+
+    for (
+      const transaction of
+        transactions
+    ) {
+      try {
+        checked +=
+          1;
+
+        const result =
+          await reconcileDonation(
+            transaction
+          );
+
+        if (
+          result.status ===
+          "success"
+        ) {
+          paid +=
+            1;
+        } else if (
+          result.status ===
+          "failed"
+        ) {
+          failed +=
+            1;
+        } else {
+          pending +=
+            1;
+        }
+
+        if (
+          result.credits
+            ?.program
+            ?.credited
+        ) {
+          recoveredPrograms +=
+            1;
+        }
+
+        if (
+          result.credits
+            ?.fundraiser
+            ?.credited
+        ) {
+          recoveredFundraisers +=
+            1;
+        }
+      } catch (error) {
+        console.error(
+          "[CASAKU RECONCILE] Gagal:",
+          {
+            orderId:
+              transaction.orderId,
+
+            transactionId:
+              transaction.transactionId,
+
+            error,
+          }
+        );
+
+        errors.push({
+          orderId:
+            transaction.orderId,
+
+          transactionId:
+            transaction.transactionId,
+
+          message:
+            error instanceof
+            Error
+              ? error.message
+              : "Unknown error",
+        });
       }
     }
 
-    return NextResponse.json({
-      success: true,
-      checked,
-      updated,
-      errors: errors.slice(0, 5),
-    });
+    // =========================================================================
+    // 4. RESULT
+    // =========================================================================
+
+    return NextResponse.json(
+      {
+        success: true,
+
+        checked,
+
+        paid,
+
+        pending,
+
+        failed,
+
+        recoveredPrograms,
+
+        recoveredFundraisers,
+
+        errors:
+          errors.slice(
+            0,
+            10
+          ),
+
+        durationMs:
+          Date.now() -
+          startedAt,
+      },
+      {
+        status: 200,
+
+        headers: {
+          "Cache-Control":
+            "no-store, max-age=0",
+        },
+      }
+    );
   } catch (error) {
-    console.error('[Reconcile] Fatal:', error);
-    return NextResponse.json({ success: false, error: 'Internal error' }, { status: 500 });
+    console.error(
+      "[CASAKU RECONCILE] Fatal:",
+      error
+    );
+
+    return NextResponse.json(
+      {
+        success: false,
+
+        message:
+          error instanceof Error
+            ? error.message
+            : "Terjadi kesalahan sistem.",
+
+        durationMs:
+          Date.now() -
+          startedAt,
+      },
+      {
+        status: 500,
+      }
+    );
   }
 }

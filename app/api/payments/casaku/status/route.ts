@@ -1,166 +1,728 @@
-import { NextResponse } from 'next/server';
-import { createClient } from '@sanity/client';
+// app/api/payments/casaku/status/route.ts
 
-export const dynamic = 'force-dynamic';
-export const runtime = 'nodejs';
+import { NextResponse } from "next/server";
+import { createClient } from "@sanity/client";
+import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 
-const CASAKU_STATUS_URL = 'https://api.casaku.id/api/generate/check-status';
+// ============================================================================
+// NEXT CONFIG
+// ============================================================================
 
-const sanity = createClient({
-  projectId: process.env.NEXT_PUBLIC_SANITY_PROJECT_ID || 'im4qx3kd',
-  dataset: process.env.NEXT_PUBLIC_SANITY_DATASET || 'production',
-  apiVersion: '2026-09-24',
+export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+
+// ============================================================================
+// CONSTANTS
+// ============================================================================
+
+const CASAKU_API_BASE_URL = "https://api.casaku.id";
+
+const CASAKU_CHECK_STATUS_ENDPOINT =
+  `${CASAKU_API_BASE_URL}/api/generate/check-status`;
+
+// ============================================================================
+// SANITY
+// ============================================================================
+
+const sanityClient = createClient({
+  projectId:
+    process.env.NEXT_PUBLIC_SANITY_PROJECT_ID ||
+    "xqggeww8",
+
+  dataset:
+    process.env.NEXT_PUBLIC_SANITY_DATASET ||
+    "production",
+
+  apiVersion: "2024-01-01",
+
   useCdn: false,
-  token: process.env.SANITY_API_WRITE_TOKEN || '',
+
+  token: process.env.SANITY_API_TOKEN,
 });
 
-function cleanString(value: unknown, fallback = ''): string {
-  return typeof value === 'string' ? value.trim() : fallback;
+// ============================================================================
+// TYPES
+// ============================================================================
+
+type CasakuStatus =
+  | "pending"
+  | "paid"
+  | "cancel"
+  | "expired";
+
+interface StatusRequestBody {
+  transactionId?: string;
 }
 
-function cleanAmount(value: unknown): number {
-  const num = Number(value);
-  return Number.isFinite(num) ? Math.floor(num) : 0;
+interface CasakuStatusData {
+  transactionId?: string;
+
+  status?: string;
+
+  amount?: number;
+  totalAmount?: number;
+
+  packageName?: string;
+  appName?: string;
+
+  paidAt?: string | null;
+  expiredAt?: string | null;
+
+  [key: string]: unknown;
 }
 
-export async function POST(request: Request) {
+interface CasakuStatusResponse {
+  status?: number | string;
+
+  success?: boolean;
+
+  message?: string;
+
+  data?: CasakuStatusData;
+
+  transactionId?: string;
+
+  amount?: number;
+
+  totalAmount?: number;
+
+  paidAt?: string | null;
+
+  expiredAt?: string | null;
+
+  [key: string]: unknown;
+}
+
+interface SanityDonationTransaction {
+  _id: string;
+
+  orderId?: string;
+
+  transactionId?: string;
+
+  status?: string;
+
+  amount?: number;
+
+  paymentAmount?: number;
+
+  paidAt?: string;
+
+  expiresAt?: string;
+
+  paymentProvider?: string;
+}
+
+// ============================================================================
+// HELPERS
+// ============================================================================
+
+function cleanText(
+  value: unknown,
+  maxLength = 500
+): string {
+  return String(value ?? "")
+    .trim()
+    .slice(0, maxLength);
+}
+
+function normalizeCasakuStatus(
+  value: unknown
+): CasakuStatus {
+  const status = cleanText(
+    value,
+    30
+  ).toLowerCase();
+
+  if (status === "paid") {
+    return "paid";
+  }
+
+  if (status === "cancel") {
+    return "cancel";
+  }
+
+  if (status === "expired") {
+    return "expired";
+  }
+
+  return "pending";
+}
+
+function mapCasakuToInternalStatus(
+  status: CasakuStatus
+): "pending" | "success" | "failed" {
+  if (status === "paid") {
+    return "success";
+  }
+
+  if (
+    status === "cancel" ||
+    status === "expired"
+  ) {
+    return "failed";
+  }
+
+  return "pending";
+}
+
+function getLicenseKey(): string {
+  const licenseKey =
+    process.env.CASAKU_LICENSE_KEY?.trim();
+
+  if (!licenseKey) {
+    throw new Error(
+      "CASAKU_LICENSE_KEY belum dikonfigurasi."
+    );
+  }
+
+  return licenseKey;
+}
+
+function getSanityToken(): string {
+  const token =
+    process.env.SANITY_API_TOKEN?.trim();
+
+  if (!token) {
+    throw new Error(
+      "SANITY_API_TOKEN belum dikonfigurasi."
+    );
+  }
+
+  return token;
+}
+
+// ============================================================================
+// OPTIONAL SUPABASE SYNC
+// ============================================================================
+
+async function syncSupabaseStatus({
+  orderId,
+  status,
+}: {
+  orderId?: string;
+  status: "pending" | "success" | "failed";
+}) {
+  if (!orderId) {
+    return;
+  }
+
+  const supabaseUrl =
+    process.env.NEXT_PUBLIC_SUPABASE_URL;
+
+  const serviceRoleKey =
+    process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (
+    !supabaseUrl ||
+    !serviceRoleKey
+  ) {
+    return;
+  }
+
   try {
-    const licenseKey = process.env.CASAKU_LICENSE_KEY?.trim();
+    const supabaseAdmin =
+      createSupabaseClient(
+        supabaseUrl,
+        serviceRoleKey,
+        {
+          auth: {
+            autoRefreshToken: false,
+            persistSession: false,
+          },
+        }
+      );
 
-    if (!licenseKey) {
+    const { error } =
+      await supabaseAdmin
+        .from("donations")
+        .update({
+          status,
+        })
+        .eq(
+          "invoice_id",
+          orderId
+        );
+
+    if (error) {
+      console.warn(
+        "⚠️ Sinkronisasi status Supabase gagal:",
+        error.message
+      );
+    }
+  } catch (error) {
+    console.warn(
+      "⚠️ Sinkronisasi Supabase dilewati:",
+      error
+    );
+  }
+}
+
+// ============================================================================
+// UPDATE SANITY
+// ============================================================================
+
+async function updateSanityTransaction({
+  transaction,
+  casakuStatus,
+  paidAt,
+  expiredAt,
+}: {
+  transaction: SanityDonationTransaction;
+
+  casakuStatus: CasakuStatus;
+
+  paidAt?: string | null;
+
+  expiredAt?: string | null;
+}) {
+  const internalStatus =
+    mapCasakuToInternalStatus(
+      casakuStatus
+    );
+
+  // Hindari mutation Sanity setiap polling 3 detik
+  // apabila status belum berubah.
+  if (
+    transaction.status ===
+      internalStatus &&
+    !(
+      internalStatus === "success" &&
+      paidAt &&
+      !transaction.paidAt
+    )
+  ) {
+    return;
+  }
+
+  const patch: Record<
+    string,
+    unknown
+  > = {
+    status:
+      internalStatus,
+
+    paymentProvider:
+      "casaku",
+
+    updatedAt:
+      new Date().toISOString(),
+  };
+
+  if (
+    internalStatus ===
+    "success"
+  ) {
+    patch.paidAt =
+      paidAt ||
+      new Date().toISOString();
+
+    patch.paymentVerified =
+      true;
+  }
+
+  if (
+    casakuStatus ===
+      "expired" &&
+    expiredAt
+  ) {
+    patch.expiresAt =
+      expiredAt;
+  }
+
+  await sanityClient
+    .patch(
+      transaction._id
+    )
+    .set(patch)
+    .commit();
+
+  await syncSupabaseStatus({
+    orderId:
+      transaction.orderId,
+
+    status:
+      internalStatus,
+  });
+}
+
+// ============================================================================
+// POST
+// ============================================================================
+
+export async function POST(
+  request: Request
+) {
+  try {
+    getSanityToken();
+
+    const licenseKey =
+      getLicenseKey();
+
+    // ------------------------------------------------------------------------
+    // 1. VALIDASI REQUEST
+    // ------------------------------------------------------------------------
+
+    let body:
+      | StatusRequestBody
+      | null = null;
+
+    try {
+      body =
+        (await request.json()) as StatusRequestBody;
+    } catch {
       return NextResponse.json(
-        { success: false, error: 'CASAKU_LICENSE_KEY belum dikonfigurasi.' },
-        { status: 500 }
+        {
+          success: false,
+
+          message:
+            "Payload tidak valid.",
+        },
+        {
+          status: 400,
+        }
       );
     }
 
-    const body = await request.json().catch(() => null);
+    const transactionId =
+      cleanText(
+        body?.transactionId,
+        250
+      );
 
-    const casakuTransactionId = cleanString(
-      body?.transactionId || body?.casakuTransactionId
-    );
-
-    if (!casakuTransactionId) {
+    if (!transactionId) {
       return NextResponse.json(
-        { success: false, error: 'transactionId atau casakuTransactionId wajib diisi.' },
-        { status: 400 }
+        {
+          success: false,
+
+          message:
+            "transactionId wajib diisi.",
+        },
+        {
+          status: 400,
+        }
       );
     }
 
-    // Ambil transaksi dari Sanity
-    const transaction = await sanity.fetch<{
-      _id: string;
-      _rev?: string;
-      status?: string;
-      totalAmount?: number;
-      amount?: number;
-      orderId?: string;
-      casakuTransactionId?: string;
-    } | null>(
-      `*[_type == "donationTransaction" && casakuTransactionId == $id][0]{
-        _id,
-        _rev,
-        status,
-        totalAmount,
-        amount,
-        orderId,
-        casakuTransactionId
-      }`,
-      { id: casakuTransactionId }
-    );
+    // ------------------------------------------------------------------------
+    // 2. PASTIKAN TRANSAKSI MEMANG MILIK WEBSITE KITA
+    // ------------------------------------------------------------------------
+
+    const transaction =
+      await sanityClient.fetch<SanityDonationTransaction | null>(
+        `*[
+          _type == "donationTransaction" &&
+          transactionId == $transactionId
+        ][0]{
+          _id,
+          orderId,
+          transactionId,
+          status,
+          amount,
+          paymentAmount,
+          paidAt,
+          expiresAt,
+          paymentProvider
+        }`,
+        {
+          transactionId,
+        }
+      );
 
     if (!transaction) {
       return NextResponse.json(
-        { success: false, error: 'Transaksi tidak ditemukan di Sanity.' },
-        { status: 404 }
+        {
+          success: false,
+
+          message:
+            "Transaksi tidak ditemukan.",
+        },
+        {
+          status: 404,
+        }
       );
     }
 
-    // Cek status ke Casaku
-    const casakuResponse = await fetch(CASAKU_STATUS_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        'x-license-key': licenseKey,
-      },
-      body: JSON.stringify({ transactionId: casakuTransactionId }),
-      cache: 'no-store',
-      signal: AbortSignal.timeout(15000),
-    });
+    // ------------------------------------------------------------------------
+    // 3. CEK LANGSUNG KE CASAKU
+    // ------------------------------------------------------------------------
 
-    const casakuJson = await casakuResponse.json().catch(() => null);
+    const controller =
+      new AbortController();
 
-    if (!casakuResponse.ok || !casakuJson) {
-      console.error('[Casaku Status] Gagal cek status:', {
-        status: casakuResponse.status,
-        body: casakuJson,
-      });
+    const timeout =
+      setTimeout(
+        () => {
+          controller.abort();
+        },
+        15_000
+      );
+
+    let response: Response;
+
+    try {
+      response =
+        await fetch(
+          CASAKU_CHECK_STATUS_ENDPOINT,
+          {
+            method: "POST",
+
+            headers: {
+              "Content-Type":
+                "application/json",
+
+              Accept:
+                "application/json",
+
+              "x-license-key":
+                licenseKey,
+            },
+
+            body:
+              JSON.stringify({
+                transactionId,
+              }),
+
+            cache:
+              "no-store",
+
+            signal:
+              controller.signal,
+          }
+        );
+    } finally {
+      clearTimeout(
+        timeout
+      );
+    }
+
+    const rawText =
+      await response.text();
+
+    let casakuJson:
+      | CasakuStatusResponse
+      | null = null;
+
+    try {
+      casakuJson =
+        rawText
+          ? JSON.parse(
+              rawText
+            )
+          : null;
+    } catch {
+      casakuJson =
+        null;
+    }
+
+    if (
+      !response.ok ||
+      !casakuJson
+    ) {
+      console.error(
+        "❌ Casaku check-status gagal:",
+        {
+          httpStatus:
+            response.status,
+
+          response:
+            rawText,
+        }
+      );
 
       return NextResponse.json(
-        { success: false, error: 'Gagal memeriksa status di Casaku.' },
-        { status: 502 }
+        {
+          success: false,
+
+          message:
+            casakuJson?.message ||
+            "Gagal memeriksa status pembayaran.",
+        },
+        {
+          status:
+            response.status >=
+              400 &&
+            response.status <
+              600
+              ? response.status
+              : 502,
+        }
       );
     }
 
-    const data = casakuJson.data || casakuJson;
-    const casakuStatus = cleanString(data.status).toLowerCase();
+    // ------------------------------------------------------------------------
+    // 4. NORMALISASI RESPONS CASAKU
+    // ------------------------------------------------------------------------
 
-    const returnedAmount = cleanAmount(data.totalAmount ?? data.amount);
-    const expectedAmount = cleanAmount(transaction.totalAmount ?? transaction.amount);
+    const data =
+      casakuJson.data &&
+      typeof casakuJson.data ===
+        "object"
+        ? casakuJson.data
+        : casakuJson;
 
-    // Validasi nominal (opsional tapi aman)
+    const casakuStatus =
+      normalizeCasakuStatus(
+        data.status
+      );
+
+    const responseTransactionId =
+      cleanText(
+        data.transactionId ||
+          transactionId,
+        250
+      );
+
     if (
-      returnedAmount > 0 &&
-      expectedAmount > 0 &&
-      returnedAmount !== expectedAmount
+      responseTransactionId !==
+      transactionId
     ) {
-      console.error('[Casaku Status] Nominal tidak cocok:', {
-        expected: expectedAmount,
-        received: returnedAmount,
-      });
+      console.error(
+        "❌ transactionId Casaku tidak cocok."
+      );
 
       return NextResponse.json(
-        { success: false, error: 'Nominal pembayaran tidak cocok.' },
-        { status: 409 }
+        {
+          success: false,
+
+          message:
+            "Identitas transaksi tidak cocok.",
+        },
+        {
+          status: 409,
+        }
       );
     }
 
-    // Jika Casaku sudah paid dan Sanity masih pending → update
-    if (
-      casakuStatus === 'paid' &&
-      !['success', 'paid', 'completed'].includes(cleanString(transaction.status).toLowerCase())
-    ) {
-      await sanity
-        .patch(transaction._id)
-        .set({
-          status: 'success',
-          paidAt: data.paidAt || new Date().toISOString(),
-          webhookProcessedAt: new Date().toISOString(),
-          gateway: 'casaku',
-        })
-        .commit();
+    // ------------------------------------------------------------------------
+    // 5. JIKA CASAKU MENGEMBALIKAN NOMINAL, VERIFIKASI
+    // ------------------------------------------------------------------------
 
-      console.log('[Casaku Status] Transaksi diupdate menjadi success:', {
-        orderId: transaction.orderId,
-        casakuTransactionId,
-      });
+    const returnedAmount =
+      Number(
+        data.totalAmount ??
+          data.amount ??
+          0
+      );
+
+    const expectedAmount =
+      Number(
+        transaction.paymentAmount ??
+          transaction.amount ??
+          0
+      );
+
+    if (
+      returnedAmount >
+        0 &&
+      expectedAmount >
+        0 &&
+      returnedAmount !==
+        expectedAmount
+    ) {
+      console.error(
+        "❌ Nominal transaksi tidak cocok:",
+        {
+          transactionId,
+
+          expectedAmount,
+
+          returnedAmount,
+        }
+      );
+
+      return NextResponse.json(
+        {
+          success: false,
+
+          message:
+            "Nominal pembayaran tidak cocok.",
+        },
+        {
+          status: 409,
+        }
+      );
     }
 
-    return NextResponse.json({
-      success: true,
-      status: casakuStatus,
-      orderId: transaction.orderId || null,
-      casakuTransactionId,
-      totalAmount: expectedAmount || returnedAmount || null,
-      paidAt: data.paidAt || null,
+    // ------------------------------------------------------------------------
+    // 6. SINKRONKAN KE SANITY
+    // ------------------------------------------------------------------------
+
+    const paidAt =
+      cleanText(
+        data.paidAt,
+        100
+      ) || null;
+
+    const expiredAt =
+      cleanText(
+        data.expiredAt,
+        100
+      ) || null;
+
+    await updateSanityTransaction({
+      transaction,
+
+      casakuStatus,
+
+      paidAt,
+
+      expiredAt,
     });
-  } catch (error) {
-    console.error('[Casaku Status] Error:', error);
+
+    // ------------------------------------------------------------------------
+    // 7. RESPONSE KE FRONTEND
+    // ------------------------------------------------------------------------
 
     return NextResponse.json(
-      { success: false, error: 'Terjadi kesalahan internal.' },
-      { status: 500 }
+      {
+        success: true,
+
+        transactionId,
+
+        orderId:
+          transaction.orderId ||
+          null,
+
+        status:
+          casakuStatus,
+
+        paidAt,
+
+        expiredAt,
+
+        amount:
+          expectedAmount ||
+          returnedAmount ||
+          null,
+      },
+      {
+        status: 200,
+      }
+    );
+  } catch (error) {
+    console.error(
+      "🔥 Casaku status error:",
+      error
+    );
+
+    const message =
+      error instanceof Error
+        ? error.name ===
+          "AbortError"
+          ? "Koneksi ke Casaku timeout."
+          : error.message
+        : "Terjadi kesalahan sistem.";
+
+    return NextResponse.json(
+      {
+        success: false,
+
+        message,
+      },
+      {
+        status: 500,
+      }
     );
   }
 }
