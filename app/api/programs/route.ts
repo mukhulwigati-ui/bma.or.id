@@ -1,4 +1,3 @@
-// app/api/programs/route.ts
 
 import { NextResponse } from 'next/server';
 import { clientPublik as client } from '@/lib/sanity';
@@ -11,10 +10,65 @@ export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
 // ============================================================
+// TYPES
+// ============================================================
+
+type AnyRecord = Record<string, any>;
+
+type ProgramDonor = {
+  _key?: string;
+  id?: string;
+  orderId?: string;
+  name?: string;
+  donorName?: string;
+  amount?: number;
+  date?: string;
+  phone?: string;
+  donorPhone?: string;
+  [key: string]: unknown;
+};
+
+type DonationTransaction = {
+  _id?: string;
+  orderId?: string;
+  amount?: number;
+  totalAmount?: number;
+  donorName?: string;
+  donorPhone?: string;
+  _createdAt?: string;
+  paidAt?: string;
+  programId?: string | { _ref?: string };
+  programName?: string;
+  programSlug?: string;
+  slug?: string | { current?: string };
+  status?: string;
+};
+
+type SanityProgram = {
+  id?: string;
+  _id?: string;
+  _createdAt?: string;
+  _updatedAt?: string;
+  slug?: string;
+  title?: string;
+  category?: string;
+  sectionType?: string;
+  image?: string;
+  collectedAmount?: number;
+  collectedRaw?: number;
+  collected?: number;
+  targetAmount?: number;
+  daysLeft?: number | null;
+  description?: unknown;
+  donors?: ProgramDonor[];
+  reports?: unknown[];
+};
+
+// ============================================================
 // HELPERS
 // ============================================================
 
-function toNumber(value: any, fallback = 0): number {
+function toNumber(value: unknown, fallback = 0): number {
   const number = Number(value);
 
   return Number.isFinite(number)
@@ -22,7 +76,7 @@ function toNumber(value: any, fallback = 0): number {
     : fallback;
 }
 
-function normalizeSlug(value: any): string {
+function normalizeSlug(value: unknown): string {
   if (typeof value === 'string') {
     return value.trim();
   }
@@ -30,16 +84,16 @@ function normalizeSlug(value: any): string {
   if (
     value &&
     typeof value === 'object' &&
-    typeof value.current === 'string'
+    typeof (value as AnyRecord).current === 'string'
   ) {
-    return value.current.trim();
+    return (value as AnyRecord).current.trim();
   }
 
   return '';
 }
 
 function normalizeString(
-  value: any,
+  value: unknown,
   fallback = ''
 ): string {
   if (typeof value === 'string') {
@@ -49,6 +103,124 @@ function normalizeString(
   }
 
   return fallback;
+}
+
+function normalizeReference(value: unknown): string {
+  if (typeof value === 'string') {
+    return value.trim();
+  }
+
+  if (
+    value &&
+    typeof value === 'object' &&
+    typeof (value as AnyRecord)._ref === 'string'
+  ) {
+    return (value as AnyRecord)._ref.trim();
+  }
+
+  return '';
+}
+
+function normalizeOrderId(value: unknown): string {
+  return normalizeString(value).toUpperCase();
+}
+
+function formatDate(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim()) {
+    return 'Baru Saja';
+  }
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return 'Baru Saja';
+  }
+
+  return date.toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'Asia/Jakarta',
+  });
+}
+
+// ============================================================
+// DONOR NORMALIZATION
+// ============================================================
+
+function normalizeManualDonor(
+  donor: ProgramDonor,
+  index: number
+): ProgramDonor {
+  return {
+    ...donor,
+
+    id:
+      normalizeString(
+        donor?.id || donor?._key,
+        `manual-${index}`
+      ),
+
+    orderId:
+      normalizeString(donor?.orderId),
+
+    name:
+      normalizeString(
+        donor?.name || donor?.donorName,
+        'Hamba Allah'
+      ),
+
+    amount:
+      Math.max(
+        0,
+        toNumber(donor?.amount, 0)
+      ),
+
+    date:
+      normalizeString(
+        donor?.date,
+        'Baru Saja'
+      ),
+  };
+}
+
+function normalizeTransactionDonor(
+  transaction: DonationTransaction
+): ProgramDonor {
+  const orderId = normalizeString(
+    transaction?.orderId
+  );
+
+  return {
+    id:
+      normalizeString(
+        transaction?._id,
+        orderId || `transaction-${Date.now()}`
+      ),
+
+    orderId,
+
+    name:
+      normalizeString(
+        transaction?.donorName,
+        'Hamba Allah'
+      ),
+
+    amount:
+      Math.max(
+        0,
+        toNumber(
+          transaction?.amount,
+          0
+        )
+      ),
+
+    date:
+      formatDate(
+        transaction?.paidAt ||
+        transaction?._createdAt
+      ),
+  };
 }
 
 // ============================================================
@@ -112,10 +284,15 @@ export async function GET() {
             _type == "donationTransaction" &&
             status == "success"
           ]
+          | order(_createdAt desc)
           {
             _id,
 
+            orderId,
+
             amount,
+
+            totalAmount,
 
             donorName,
 
@@ -123,11 +300,15 @@ export async function GET() {
 
             _createdAt,
 
+            paidAt,
+
             programId,
 
             programName,
 
             slug,
+
+            programSlug,
 
             status
           }
@@ -135,7 +316,7 @@ export async function GET() {
     `;
 
     // ========================================================
-    // FETCH
+    // FETCH SANITY
     // ========================================================
 
     const result = await client.fetch(
@@ -146,12 +327,12 @@ export async function GET() {
       }
     );
 
-    const sanityPrograms =
+    const sanityPrograms: SanityProgram[] =
       Array.isArray(result?.programs)
         ? result.programs
         : [];
 
-    const successTransactions =
+    const successTransactions: DonationTransaction[] =
       Array.isArray(result?.transactions)
         ? result.transactions
         : [];
@@ -160,293 +341,304 @@ export async function GET() {
     // FORMAT PROGRAMS
     // ========================================================
 
-    const formattedData =
-      sanityPrograms.map(
-        (program: any) => {
-          const programId =
-            normalizeString(
-              program?.id ||
-                program?._id
+    const formattedData = sanityPrograms.map(
+      (program) => {
+        const programId = normalizeString(
+          program?.id || program?._id
+        );
+
+        const programSlug = normalizeSlug(
+          program?.slug
+        );
+
+        const programTitle = normalizeString(
+          program?.title,
+          'Program Kebaikan'
+        );
+
+        // ====================================================
+        // TRANSAKSI YANG SESUAI DENGAN PROGRAM
+        // ====================================================
+
+        const matchingTransactions =
+          successTransactions.filter((tx) => {
+            const txProgramId = normalizeReference(
+              tx?.programId
             );
 
-          const programSlug =
-            normalizeSlug(
-              program?.slug
+            const txProgramSlug = normalizeSlug(
+              tx?.programSlug || tx?.slug
             );
 
-          const programTitle =
-            normalizeString(
-              program?.title,
-              'Program Kebaikan'
+            const txProgramName = normalizeString(
+              tx?.programName
             );
 
-          // ==================================================
-          // TRANSAKSI YANG SESUAI PROGRAM
-          // ==================================================
+            const matchById =
+              Boolean(txProgramId) &&
+              txProgramId === programId;
 
-          const matchingTransactions =
-            successTransactions.filter(
-              (tx: any) => {
-                const txProgramId =
-                  typeof tx?.programId === 'string'
-                    ? tx.programId
-                    : tx?.programId?._ref || '';
+            const matchBySlug =
+              Boolean(txProgramSlug) &&
+              Boolean(programSlug) &&
+              txProgramSlug === programSlug;
 
-                const txProgramName =
-                  typeof tx?.programName === 'string'
-                    ? tx.programName
-                    : '';
+            const matchByName =
+              Boolean(txProgramName) &&
+              txProgramName.toLowerCase() ===
+                programTitle.toLowerCase();
 
-                const txSlug =
-                  normalizeSlug(
-                    tx?.slug
-                  );
-
-                return (
-                  txProgramId ===
-                    programId ||
-
-                  (
-                    txSlug &&
-                    txSlug ===
-                      programSlug
-                  ) ||
-
-                  (
-                    txProgramName &&
-                    txProgramName ===
-                      programTitle
-                  )
-                );
-              }
+            return (
+              matchById ||
+              matchBySlug ||
+              matchByName
             );
+          });
 
-          // ==================================================
-          // TRANSAKSI → DONATUR
-          // ==================================================
+        // ====================================================
+        // TRANSAKSI MENJADI DATA DONATUR
+        // ====================================================
 
-          const formattedTxDonors =
-            matchingTransactions.map(
-              (tx: any) => ({
-                id:
-                  tx?._id || '',
+        const formattedTxDonors =
+          matchingTransactions.map(
+            normalizeTransactionDonor
+          );
 
-                name:
-                  normalizeString(
-                    tx?.donorName,
-                    'Hamba Allah'
-                  ),
+        // ====================================================
+        // DONATUR MANUAL DARI SANITY
+        // ====================================================
 
-                amount:
-                  toNumber(
-                    tx?.amount,
-                    0
-                  ),
+        const manualDonors: ProgramDonor[] =
+          Array.isArray(program?.donors)
+            ? program.donors.map(
+                normalizeManualDonor
+              )
+            : [];
 
-                date:
-                  tx?._createdAt
-                    ? new Date(
-                        tx._createdAt
-                      ).toLocaleDateString(
-                        'id-ID',
-                        {
-                          day: 'numeric',
-                          month: 'short',
-                          year: 'numeric',
-                        }
-                      )
-                    : 'Baru Saja',
-              })
-            );
+        // ====================================================
+        // DEDUPLIKASI BERDASARKAN ORDER ID
+        //
+        // Webhook menyimpan donatur ke:
+        // 1. program.donors
+        // 2. donationTransaction
+        //
+        // Karena itu transaksi dengan orderId yang
+        // sudah ada pada donors manual tidak ditambahkan
+        // lagi.
+        // ====================================================
 
-          // ==================================================
-          // DONATUR MANUAL
-          // ==================================================
-
-          const manualDonors =
-            Array.isArray(
-              program?.donors
+        const manualOrderIds = new Set(
+          manualDonors
+            .map((donor) =>
+              normalizeOrderId(donor?.orderId)
             )
-              ? program.donors
-              : [];
+            .filter(Boolean)
+        );
 
-          // ==================================================
-          // GABUNG DONATUR
-          // ==================================================
-
-          const combinedDonors = [
-            ...manualDonors,
-            ...formattedTxDonors,
-          ];
-
-          // ==================================================
-          // AMOUNT
-          // ==================================================
-
-          const rawAmount =
-            Math.max(
-              0,
-              toNumber(
-                program?.collectedAmount ??
-                  program?.collectedRaw ??
-                  program?.collected ??
-                  0,
-                0
-              )
+        const uniqueTransactionDonors =
+          formattedTxDonors.filter((donor) => {
+            const orderId = normalizeOrderId(
+              donor?.orderId
             );
 
-          const targetAmount =
-            Math.max(
-              1,
-              toNumber(
-                program?.targetAmount,
-                50000000
-              )
+            // Jika transaksi tidak memiliki orderId,
+            // gunakan ID transaksi untuk identifikasi.
+            if (!orderId) {
+              return true;
+            }
+
+            return !manualOrderIds.has(orderId);
+          });
+
+        // ====================================================
+        // GABUNG DONATUR
+        // ====================================================
+
+        const combinedDonors = [
+          ...manualDonors,
+          ...uniqueTransactionDonors,
+        ];
+
+        // ====================================================
+        // DEDUPLIKASI TAMBAHAN
+        //
+        // Menghindari transaksi yang sama muncul dua kali
+        // akibat data lama atau pencatatan ganda.
+        // ====================================================
+
+        const seenDonorIds = new Set<string>();
+
+        const uniqueDonors = combinedDonors.filter(
+          (donor, index) => {
+            const orderId = normalizeOrderId(
+              donor?.orderId
             );
 
-          // ==================================================
-          // DONORS COUNT
-          // ==================================================
+            const donorId = normalizeString(
+              donor?.id || donor?._key
+            );
 
-          let totalDonorsCount =
-            combinedDonors.length;
+            const uniqueKey = orderId
+              ? `order:${orderId}`
+              : donorId
+                ? `id:${donorId}`
+                : `index:${index}`;
 
-          if (
-            totalDonorsCount === 0 &&
-            rawAmount > 0
-          ) {
-            totalDonorsCount =
-              Math.max(
-                1,
-                Math.floor(
-                  rawAmount /
-                    50000
-                )
-              );
+            if (seenDonorIds.has(uniqueKey)) {
+              return false;
+            }
+
+            seenDonorIds.add(uniqueKey);
+
+            return true;
           }
+        );
 
-          // ==================================================
-          // UPDATED AT
-          //
-          // Ini penting untuk cache busting WhatsApp.
-          // ==================================================
+        // ====================================================
+        // NOMINAL TERKUMPUL
+        //
+        // Jangan menggunakan totalAmount transaksi.
+        // totalAmount bisa mengandung kode unik transfer.
+        //
+        // Akumulasi program menggunakan amount.
+        // ====================================================
 
-          const updatedAt =
-            normalizeString(
-              program?._updatedAt,
-              program?._createdAt ||
-                new Date(0).toISOString()
-            );
+        const rawAmount = Math.max(
+          0,
+          toNumber(
+            program?.collectedAmount ??
+              program?.collectedRaw ??
+              program?.collected ??
+              0,
+            0
+          )
+        );
 
-          // ==================================================
-          // SHARE VERSION
-          //
-          // Buang karakter aneh agar aman dimasukkan ke URL.
-          // ==================================================
+        // ====================================================
+        // TARGET PROGRAM
+        // ====================================================
 
-          const shareVersion =
-            updatedAt
-              .replace(
-                /[^0-9A-Za-z]/g,
-                ''
-              )
-              .slice(0, 30) ||
-            '1';
+        const targetAmount = Math.max(
+          1,
+          toNumber(
+            program?.targetAmount,
+            50000000
+          )
+        );
 
-          // ==================================================
-          // FINAL
-          // ==================================================
+        // ====================================================
+        // JUMLAH DONATUR
+        // ====================================================
 
-          return {
-            id:
-              programId,
+        let totalDonorsCount = uniqueDonors.length;
 
-            _id:
-              programId,
-
-            slug:
-              programSlug,
-
-            title:
-              programTitle,
-
-            category:
-              program?.category ||
-              'Kemanusiaan',
-
-            sectionType:
-              normalizeString(
-                program?.sectionType,
-                'pilihan'
-              ),
-
-            // ================================================
-            // Gambar yang sama dipakai homepage dan detail.
-            // ================================================
-
-            image:
-              normalizeString(
-                program?.image,
-                '/images/banner.png'
-              ),
-
-            // ================================================
-            // VERSIONING UNTUK SHARE
-            // ================================================
-
-            updatedAt,
-
-            shareVersion,
-
-            // ================================================
-            // NOMINAL
-            // ================================================
-
-            collected:
-              `Rp ${rawAmount.toLocaleString(
-                'id-ID'
-              )}`,
-
-            collectedRaw:
-              rawAmount,
-
-            collectedAmount:
-              rawAmount,
-
-            target:
-              `Rp ${targetAmount.toLocaleString(
-                'id-ID'
-              )}`,
-
-            targetAmount,
-
-            // ================================================
-            // LAINNYA
-            // ================================================
-
-            daysLeft:
-              program?.daysLeft ??
-              null,
-
-            description:
-              program?.description ??
-              null,
-
-            donors:
-              combinedDonors,
-
-            donorsCount:
-              totalDonorsCount,
-
-            reports:
-              Array.isArray(
-                program?.reports
-              )
-                ? program.reports
-                : [],
-          };
+        // Perkiraan lama tetap dipertahankan sebagai
+        // fallback jika program punya akumulasi dana
+        // tetapi belum mempunyai data donatur.
+        if (
+          totalDonorsCount === 0 &&
+          rawAmount > 0
+        ) {
+          totalDonorsCount = Math.max(
+            1,
+            Math.floor(rawAmount / 50000)
+          );
         }
-      );
+
+        // ====================================================
+        // UPDATED AT
+        // ====================================================
+
+        const updatedAt = normalizeString(
+          program?._updatedAt,
+          program?._createdAt ||
+            new Date(0).toISOString()
+        );
+
+        // ====================================================
+        // SHARE VERSION
+        // ====================================================
+
+        const shareVersion = updatedAt
+          .replace(/[^0-9A-Za-z]/g, '')
+          .slice(0, 30) || '1';
+
+        // ====================================================
+        // FINAL PROGRAM
+        // ====================================================
+
+        return {
+          id: programId,
+
+          _id: programId,
+
+          slug: programSlug,
+
+          title: programTitle,
+
+          category:
+            normalizeString(
+              program?.category,
+              'Kemanusiaan'
+            ),
+
+          sectionType:
+            normalizeString(
+              program?.sectionType,
+              'pilihan'
+            ),
+
+          image:
+            normalizeString(
+              program?.image,
+              '/images/banner.png'
+            ),
+
+          // ================================================
+          // VERSIONING SHARE
+          // ================================================
+
+          updatedAt,
+
+          shareVersion,
+
+          // ================================================
+          // NOMINAL
+          // ================================================
+
+          collected:
+            `Rp ${rawAmount.toLocaleString('id-ID')}`,
+
+          collectedRaw: rawAmount,
+
+          collectedAmount: rawAmount,
+
+          target:
+            `Rp ${targetAmount.toLocaleString('id-ID')}`,
+
+          targetAmount,
+
+          // ================================================
+          // INFORMASI LAIN
+          // ================================================
+
+          daysLeft:
+            program?.daysLeft ?? null,
+
+          description:
+            program?.description ?? null,
+
+          donors: uniqueDonors,
+
+          donorsCount: totalDonorsCount,
+
+          reports:
+            Array.isArray(program?.reports)
+              ? program.reports
+              : [],
+        };
+      }
+    );
 
     // ========================================================
     // RESPONSE
@@ -456,34 +648,33 @@ export async function GET() {
       {
         success: true,
 
-        source:
-          'Baitul Maal Al Muttaqin',
+        source: 'Baitul Maal Al Muttaqin',
 
-        count:
-          formattedData.length,
+        count: formattedData.length,
 
-        data:
-          formattedData,
+        data: formattedData,
       },
       {
         status: 200,
 
         headers: {
-          'Content-Type':
-            'application/json',
+          'Content-Type': 'application/json',
 
           'Cache-Control':
             'no-store, no-cache, must-revalidate, max-age=0',
 
-          Pragma:
-            'no-cache',
+          Pragma: 'no-cache',
 
-          Expires:
-            '0',
+          Expires: '0',
         },
       }
     );
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'Gagal mengambil data program.';
+
     console.error(
       '🔥 BMA Sanity Programs Fetch Error:',
       error
@@ -493,16 +684,13 @@ export async function GET() {
       {
         success: false,
 
-        error:
-          error?.message ||
-          'Gagal mengambil data program.',
+        error: message,
       },
       {
         status: 500,
 
         headers: {
-          'Cache-Control':
-            'no-store',
+          'Cache-Control': 'no-store',
         },
       }
     );
