@@ -1,17 +1,24 @@
-// schemas/program.ts
+
 import { defineField, defineType } from 'sanity';
 
 export default defineType({
   name: 'program',
   title: 'Program Donasi',
   type: 'document',
+
   fields: [
+    // =========================================================
+    // IDENTITAS PROGRAM
+    // =========================================================
+
     defineField({
       name: 'title',
       title: 'Judul Campaign',
       type: 'string',
-      validation: (Rule) => Rule.required().error('Judul wajib diisi'),
+      validation: (Rule) =>
+        Rule.required().error('Judul wajib diisi'),
     }),
+
     defineField({
       name: 'slug',
       title: 'Slug (URL)',
@@ -20,8 +27,10 @@ export default defineType({
         source: 'title',
         maxLength: 96,
       },
-      validation: (Rule) => Rule.required().error('Slug wajib digenerate'),
+      validation: (Rule) =>
+        Rule.required().error('Slug wajib digenerate'),
     }),
+
     defineField({
       name: 'category',
       title: 'Kategori',
@@ -39,21 +48,37 @@ export default defineType({
       },
       initialValue: 'Kemanusiaan',
     }),
+
     defineField({
       name: 'sectionType',
       title: 'Penempatan Bagian (Section)',
       type: 'string',
       options: {
         list: [
-          { title: 'Penggalangan Dana Mendesak', value: 'mendesak' },
-          { title: 'Program Unggulan', value: 'unggulan' },
-          { title: 'Program Pilihan', value: 'pilihan' },
+          {
+            title: 'Penggalangan Dana Mendesak',
+            value: 'mendesak',
+          },
+          {
+            title: 'Program Unggulan',
+            value: 'unggulan',
+          },
+          {
+            title: 'Program Pilihan',
+            value: 'pilihan',
+          },
         ],
         layout: 'radio',
       },
       initialValue: 'pilihan',
-      description: 'Pilih di bagian mana campaign ini akan ditampilkan pada halaman utama.',
+      description:
+        'Pilih bagian tempat campaign ditampilkan pada halaman utama.',
     }),
+
+    // =========================================================
+    // GAMBAR DAN DESKRIPSI
+    // =========================================================
+
     defineField({
       name: 'image',
       title: 'Foto / Cover Utama',
@@ -61,62 +86,209 @@ export default defineType({
       options: {
         hotspot: true,
       },
-      validation: (Rule) => Rule.required().error('Foto wajib diunggah'),
+      validation: (Rule) =>
+        Rule.required().error('Foto wajib diunggah'),
     }),
+
+    defineField({
+      name: 'description',
+      title: 'Cerita / Deskripsi Lengkap',
+      type: 'array',
+      of: [{ type: 'block' }],
+      description:
+        'Tulis narasi lengkap atau cerita program donasi di sini.',
+    }),
+
+    // =========================================================
+    // NOMINAL DONASI
+    // =========================================================
+
     defineField({
       name: 'collectedAmount',
-      title: 'Nominal Terkumpul (Otomatis dari DOKU)',
+      title: 'Nominal Terkumpul (Otomatis dari Casaku)',
       type: 'number',
       initialValue: 0,
-      readOnly: true, 
-      description: 'Field ini terkunci otomatis. Angka akan bertambah sendiri secara realtime saat pembayaran donasi DOKU sukses.',
+      readOnly: true,
+      description:
+        'Nominal donasi yang sudah terverifikasi dan berhasil dibayarkan melalui Casaku.',
     }),
-    // 🚀 DITAMBAHKAN: Mengatasi error Unknown field found pada collectedRaw
+
     defineField({
       name: 'collectedRaw',
       title: 'Collected Raw Amount',
       type: 'number',
       initialValue: 0,
       readOnly: true,
-      description: 'Cadangan perhitungan nominal mentah dari sistem webhook.',
+      description:
+        'Cadangan nominal terkumpul untuk proses rekonsiliasi pembayaran.',
     }),
+
     defineField({
       name: 'targetAmount',
       title: 'Target Donasi (Rupiah)',
       type: 'number',
       initialValue: 50000000,
-      description: 'Contoh: 50000000 untuk target Rp 50 Juta.',
+      description:
+        'Contoh: 50000000 untuk target Rp50 juta.',
+      validation: (Rule) =>
+        Rule.min(0).error('Target donasi tidak boleh negatif'),
     }),
+
     defineField({
       name: 'daysLeft',
       title: 'Sisa Hari (Opsional)',
       type: 'number',
-      description: 'Jumlah sisa hari penggalangan dana (jika ingin ditampilkan).',
+      description:
+        'Jumlah sisa hari penggalangan dana.',
+      validation: (Rule) =>
+        Rule.min(0).error('Sisa hari tidak boleh negatif'),
     }),
-    defineField({
-      name: 'description',
-      title: 'Cerita / Deskripsi Lengkap',
-      type: 'array',
-      of: [{ type: 'block' }],
-      description: 'Tulis narasi lengkap atau cerita edukasi program di sini.',
-    }),
+
+    // =========================================================
+    // DAFTAR DONATUR TERVERIFIKASI
+    // =========================================================
+
     defineField({
       name: 'donors',
       title: 'Daftar Donatur Terverifikasi',
       type: 'array',
-      readOnly: true, 
-      description: 'List riwayat nama hamba allah dan donatur yang masuk dari sistem pembayaran DOKU.',
+      readOnly: true,
+      description:
+        'Daftar donatur yang pembayarannya sudah berhasil diverifikasi oleh sistem Casaku.',
       of: [
         {
           type: 'object',
+          name: 'donor',
           title: 'Detail Donatur',
+
           fields: [
-            { name: 'name', type: 'string', title: 'Nama Donatur' },
-            { name: 'amount', type: 'number', title: 'Nominal Donasi' },
-            { name: 'date', type: 'string', title: 'Tanggal Donasi' },
+            defineField({
+              name: 'name',
+              title: 'Nama Donatur',
+              type: 'string',
+            }),
+
+            defineField({
+              name: 'amount',
+              title: 'Nominal Donasi',
+              type: 'number',
+            }),
+
+            defineField({
+              name: 'date',
+              title: 'Tanggal Donasi',
+              type: 'string',
+            }),
+
+            defineField({
+              name: 'orderId',
+              title: 'Order ID / Invoice',
+              type: 'string',
+            }),
+
+            defineField({
+              name: 'transactionId',
+              title: 'ID Transaksi Gateway',
+              type: 'string',
+            }),
+
+            defineField({
+              name: 'casakuTransactionId',
+              title: 'ID Transaksi Casaku',
+              type: 'string',
+            }),
+
+            defineField({
+              name: 'programSlug',
+              title: 'Slug Program',
+              type: 'string',
+            }),
           ],
+
+          preview: {
+            select: {
+              title: 'name',
+              amount: 'amount',
+              date: 'date',
+              orderId: 'orderId',
+            },
+
+            prepare({ title, amount, date, orderId }) {
+              const nominal =
+                typeof amount === 'number'
+                  ? `Rp ${amount.toLocaleString('id-ID')}`
+                  : 'Nominal tidak tersedia';
+
+              return {
+                title: title || 'Hamba Allah',
+                subtitle: [
+                  nominal,
+                  date,
+                  orderId,
+                ]
+                  .filter(Boolean)
+                  .join(' • '),
+              };
+            },
+          },
         },
       ],
     }),
+  ],
+
+  // =========================================================
+  // PREVIEW PROGRAM DI SANITY STUDIO
+  // =========================================================
+
+  preview: {
+    select: {
+      title: 'title',
+      media: 'image',
+      collectedAmount: 'collectedAmount',
+      targetAmount: 'targetAmount',
+      category: 'category',
+    },
+
+    prepare({
+      title,
+      media,
+      collectedAmount,
+      targetAmount,
+      category,
+    }) {
+      const terkumpul =
+        typeof collectedAmount === 'number'
+          ? `Rp ${collectedAmount.toLocaleString('id-ID')}`
+          : 'Rp 0';
+
+      const target =
+        typeof targetAmount === 'number'
+          ? `Rp ${targetAmount.toLocaleString('id-ID')}`
+          : 'Target belum ditentukan';
+
+      return {
+        title: title || 'Program tanpa judul',
+        subtitle: `${category || 'Tanpa kategori'} • ${terkumpul} / ${target}`,
+        media,
+      };
+    },
+  },
+
+  orderings: [
+    {
+      title: 'Judul A-Z',
+      name: 'titleAsc',
+      by: [{ field: 'title', direction: 'asc' }],
+    },
+    {
+      title: 'Nominal Terkumpul Terbesar',
+      name: 'collectedAmountDesc',
+      by: [{ field: 'collectedAmount', direction: 'desc' }],
+    },
+    {
+      title: 'Target Donasi Terbesar',
+      name: 'targetAmountDesc',
+      by: [{ field: 'targetAmount', direction: 'desc' }],
+    },
   ],
 });
