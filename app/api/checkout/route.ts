@@ -1,4 +1,3 @@
-
 import { NextResponse } from 'next/server';
 import { createClient } from '@sanity/client';
 import { randomBytes } from 'node:crypto';
@@ -392,16 +391,16 @@ export async function POST(request: Request) {
 
     const orderId = generateOrderId(slug);
 
+    // ==============================================
+    // PERUBAHAN UTAMA: useUniqueCode selalu true
+    // ==============================================
     const casakuPayload: Record<string, unknown> = {
       amount,
       packageIds: CASAKU_PACKAGE_IDS,
-
-      // Kode unik hanya untuk transfer bank.
-      useUniqueCode: paymentMethod === 'ewallet',
-
+      useUniqueCode: true,           // selalu true
       useQris: true,
       qrType: 'dynamic',
-      expiredInMinutes: 15,
+      expiredInMinutes: 30,          // dinaikkan sedikit
       prefix: 'BMA',
     };
 
@@ -472,11 +471,8 @@ export async function POST(request: Request) {
       }, 502);
     }
 
-    // Transfer bank wajib mengembalikan nominal total yang sudah berkode unik.
-    if (
-      paymentMethod === 'ewallet' &&
-      casakuData.totalAmount <= amount
-    ) {
+    // Validasi unique code untuk semua metode
+    if (casakuData.totalAmount <= amount) {
       console.error('[BMA Checkout] Kode unik tidak ditemukan pada respons Casaku:', {
         orderId,
         amount,
@@ -486,7 +482,7 @@ export async function POST(request: Request) {
 
       return jsonResponse({
         success: false,
-        error: 'Casaku belum memberikan nominal transfer berkode unik. Transaksi belum dicatat oleh BMA. Silakan coba kembali atau hubungi admin.',
+        error: 'Casaku belum memberikan nominal berkode unik. Transaksi belum dicatat. Silakan coba kembali.',
       }, 502);
     }
 
@@ -506,10 +502,7 @@ export async function POST(request: Request) {
         donorName,
         donorPhone,
 
-        // Nominal donasi asli, tanpa kode unik.
         amount,
-
-        // Nominal yang wajib dibayar donatur.
         totalAmount: casakuData.totalAmount,
 
         paymentMethod,
@@ -529,8 +522,6 @@ export async function POST(request: Request) {
         expiredAt: casakuData.expiredAt || '',
 
         status: 'pending',
-
-        // Status awal notifikasi.
         fonnteNotificationStatus: 'pending',
 
         slug,
@@ -557,7 +548,7 @@ export async function POST(request: Request) {
       }, 500);
     }
 
-    // Google Sheets bersifat opsional.
+    // Google Sheets (opsional)
     const googleSheetScriptUrl = process.env.GOOGLE_SHEET_WEBHOOK_URL || '';
 
     if (googleSheetScriptUrl.trim()) {
@@ -611,28 +602,21 @@ export async function POST(request: Request) {
 
     return jsonResponse({
       success: true,
-
       orderId,
       txnId: casakuData.transactionId,
       casakuTransactionId: casakuData.transactionId,
-
       amount,
       totalAmount: casakuData.totalAmount,
-
       paymentMethod,
       bankProvider: bankProvider || '',
-
       bankName: casakuData.bankName,
       accountNumber: casakuData.accountNumber,
       accountName: casakuData.accountName,
       accountId: bankConfig?.accountId || '',
-
       paymentReference: casakuData.paymentReference,
       paymentInstruction: casakuData.paymentInstruction,
-
       qrString: casakuData.qrString || '',
       expiredAt: casakuData.expiredAt,
-
       paymentUrl,
       returnUrl,
       programSlug: slug,
