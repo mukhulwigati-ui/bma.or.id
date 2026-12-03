@@ -56,9 +56,7 @@ const CASAKU_BANK_ACCOUNTS = {
 } as const;
 
 type BankProvider = keyof typeof CASAKU_BANK_ACCOUNTS;
-
 type PaymentMethod = 'qris' | 'ewallet';
-
 type AnyRecord = Record<string, unknown>;
 
 type ProgramDocument = {
@@ -675,7 +673,7 @@ async function getProgramBySlug(
 }
 
 // ============================================================
-// VALIDASI URL
+// URL PEMBAYARAN
 // ============================================================
 
 function buildPaymentUrls(orderId: string) {
@@ -686,6 +684,32 @@ function buildPaymentUrls(orderId: string) {
     returnUrl:
       `${SITE_URL}/thank-you?order_id=${encodeURIComponent(orderId)}`,
   };
+}
+
+// ============================================================
+// NORMALISASI WAKTU KEDALUWARSA
+// ============================================================
+
+function getExpiryDate(value: string): string {
+  const fallbackDate = new Date(
+    Date.now() + 30 * 60 * 1000
+  );
+
+  if (!value) {
+    return fallbackDate.toISOString();
+  }
+
+  const parsedDate = new Date(value);
+
+  if (Number.isNaN(parsedDate.getTime())) {
+    console.warn(
+      '[BMA Checkout] Format expiredAt dari Casaku tidak valid. Menggunakan 30 menit.'
+    );
+
+    return fallbackDate.toISOString();
+  }
+
+  return parsedDate.toISOString();
 }
 
 // ============================================================
@@ -1069,9 +1093,16 @@ export async function POST(request: Request) {
 
     const createdAt = new Date().toISOString();
 
-    const expiresAt = casakuData.expiredAt
-      ? new Date(casakuData.expiredAt).toISOString()
-      : new Date(Date.now() + 30 * 60 * 1000).toISOString();
+    // FIX: updatedAt harus dideklarasikan sebelum digunakan.
+    const updatedAt = createdAt;
+
+    // Ambil waktu kedaluwarsa dari Casaku.
+    // Jika kosong atau format tidak valid, gunakan 30 menit.
+    const expiresAt = getExpiryDate(casakuData.expiredAt);
+
+    // Kompatibilitas dengan field expiredAt di Sanity.
+    // Kedua field menggunakan waktu kedaluwarsa yang sama.
+    const expiredAt = expiresAt;
 
     // --------------------------------------------------------
     // 15. SIMPAN TRANSAKSI KE SANITY
@@ -1269,6 +1300,9 @@ export async function POST(request: Request) {
       paymentMethod,
       bankProvider,
 
+      expiredAt,
+      expiresAt,
+
       status: 'pending',
     });
 
@@ -1303,6 +1337,7 @@ export async function POST(request: Request) {
       paymentInstruction: casakuData.paymentInstruction,
 
       qrString: casakuData.qrString || '',
+
       expiredAt,
       expiresAt,
 
