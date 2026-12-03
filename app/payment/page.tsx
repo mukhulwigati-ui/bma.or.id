@@ -44,6 +44,10 @@ type PaymentTransaction = {
   paymentUrl?: string;
 };
 
+// =====================================================
+// FORMAT RUPIAH
+// =====================================================
+
 function formatRupiah(value?: number) {
   return new Intl.NumberFormat("id-ID", {
     style: "currency",
@@ -52,6 +56,89 @@ function formatRupiah(value?: number) {
   }).format(value || 0);
 }
 
+// =====================================================
+// NORMALIZE STATUS
+// =====================================================
+
+function normalizeStatus(status?: string) {
+  return (status || "").trim().toLowerCase();
+}
+
+function isPaidStatus(status?: string) {
+  return [
+    "success",
+    "paid",
+    "completed",
+  ].includes(normalizeStatus(status));
+}
+
+function isExpiredStatus(status?: string) {
+  return [
+    "expired",
+    "expire",
+  ].includes(normalizeStatus(status));
+}
+
+function isCancelledStatus(status?: string) {
+  return [
+    "cancel",
+    "cancelled",
+    "canceled",
+  ].includes(normalizeStatus(status));
+}
+
+// =====================================================
+// PAYMENT STATUS DISPLAY
+// =====================================================
+
+function getStatus(status?: string) {
+  if (isPaidStatus(status)) {
+    return {
+      label: "Pembayaran Berhasil",
+      description:
+        "Alhamdulillah, pembayaran donasi Anda telah kami terima. Terima kasih atas kebaikan Anda.",
+      color: "bg-green-100 text-green-800",
+      icon: "✓",
+      iconColor: "bg-green-100 text-green-700",
+    };
+  }
+
+  if (isExpiredStatus(status)) {
+    return {
+      label: "Pembayaran Kedaluwarsa",
+      description:
+        "Masa berlaku transaksi ini telah berakhir.",
+      color: "bg-red-100 text-red-700",
+      icon: "!",
+      iconColor: "bg-red-100 text-red-700",
+    };
+  }
+
+  if (isCancelledStatus(status)) {
+    return {
+      label: "Transaksi Dibatalkan",
+      description:
+        "Transaksi ini telah dibatalkan.",
+      color: "bg-gray-100 text-gray-700",
+      icon: "×",
+      iconColor: "bg-gray-100 text-gray-700",
+    };
+  }
+
+  return {
+    label: "Menunggu Pembayaran",
+    description:
+      "Silakan selesaikan pembayaran Anda.",
+    color: "bg-amber-100 text-amber-800",
+    icon: "…",
+    iconColor: "bg-amber-100 text-amber-800",
+  };
+}
+
+// =====================================================
+// GET BANK INFORMATION
+// =====================================================
+
 function getBank(transaction: PaymentTransaction) {
   const accountId = (
     transaction.accountId ||
@@ -59,7 +146,9 @@ function getBank(transaction: PaymentTransaction) {
     ""
   ).toLowerCase();
 
-  const bankName = (transaction.bankName || "").toLowerCase();
+  const bankName = (
+    transaction.bankName || ""
+  ).toLowerCase();
 
   if (
     accountId === "f973cc9c-43c3-45be-8f5e-467aabaa5ba2" ||
@@ -80,44 +169,17 @@ function getBank(transaction: PaymentTransaction) {
       name: transaction.bankName || "Transfer Bank",
       accountNumber: transaction.accountNumber,
       accountName:
-        transaction.accountName || "Baitul Maal Al Muttaqin",
+        transaction.accountName ||
+        "Baitul Maal Al Muttaqin",
     };
   }
 
   return null;
 }
 
-function getStatus(status?: string) {
-  switch ((status || "").toLowerCase()) {
-    case "paid":
-      return {
-        label: "Pembayaran Berhasil",
-        description: "Terima kasih. Donasi Anda sudah kami terima.",
-        color: "bg-green-100 text-green-800",
-      };
-
-    case "expired":
-      return {
-        label: "Pembayaran Kedaluwarsa",
-        description: "Masa berlaku transaksi ini telah berakhir.",
-        color: "bg-red-100 text-red-700",
-      };
-
-    case "cancel":
-      return {
-        label: "Transaksi Dibatalkan",
-        description: "Transaksi ini telah dibatalkan.",
-        color: "bg-gray-100 text-gray-700",
-      };
-
-    default:
-      return {
-        label: "Menunggu Pembayaran",
-        description: "Silakan selesaikan pembayaran Anda.",
-        color: "bg-amber-100 text-amber-800",
-      };
-  }
-}
+// =====================================================
+// PAYMENT PAGE
+// =====================================================
 
 export default async function PaymentPage({
   searchParams,
@@ -131,32 +193,40 @@ export default async function PaymentPage({
     notFound();
   }
 
-  const transaction = (await sanity.fetch(
-    `*[_type == "donationTransaction" && orderId == $orderId][0] {
-      orderId,
-      donorName,
-      amount,
-      totalAmount,
-      paymentMethod,
-      gatewayPaymentMethod,
-      qrString,
-      status,
-      expiredAt,
-      accountId,
-      paymentAccountId,
-      bankName,
-      accountName,
-      accountNumber
-    }`,
-    { orderId }
-  )) as PaymentTransaction | null;
+  // -----------------------------------------------------
+  // GET TRANSACTION FROM SANITY
+  // -----------------------------------------------------
+
+  const transaction = (
+    await sanity.fetch(
+      `*[_type == "donationTransaction" && orderId == $orderId][0] {
+        orderId,
+        donorName,
+        amount,
+        totalAmount,
+        paymentMethod,
+        gatewayPaymentMethod,
+        qrString,
+        status,
+        expiredAt,
+        accountId,
+        paymentAccountId,
+        bankName,
+        accountName,
+        accountNumber
+      }`,
+      { orderId }
+    )
+  ) as PaymentTransaction | null;
 
   if (!transaction) {
     return (
       <main className="min-h-screen w-full bg-gray-50 px-4 py-6">
         <div className="mx-auto w-full max-w-md">
           <div className="rounded-2xl border border-gray-100 bg-white p-6 text-center shadow-sm sm:p-8">
-            <div className="mb-4 text-4xl">🔎</div>
+            <div className="mb-4 text-4xl">
+              🔎
+            </div>
 
             <h1 className="text-xl font-bold text-gray-900">
               Transaksi Tidak Ditemukan
@@ -179,8 +249,29 @@ export default async function PaymentPage({
     );
   }
 
-  const transactionStatus = (transaction.status || "").toLowerCase();
+  // -----------------------------------------------------
+  // STATUS CHECK
+  // -----------------------------------------------------
+
+  const transactionStatus = normalizeStatus(
+    transaction.status
+  );
+
+  // INI PERBAIKAN UTAMA:
+  // Status success, paid, dan completed dianggap lunas.
+  const isPaid = isPaidStatus(transactionStatus);
+
+  const isExpired = isExpiredStatus(transactionStatus);
+
+  const isCancelled = isCancelledStatus(transactionStatus);
+
+  const isPending = !isPaid && !isExpired && !isCancelled;
+
   const status = getStatus(transactionStatus);
+
+  // -----------------------------------------------------
+  // PAYMENT METHOD
+  // -----------------------------------------------------
 
   const method = (
     transaction.gatewayPaymentMethod ||
@@ -189,23 +280,28 @@ export default async function PaymentPage({
   ).toLowerCase();
 
   const isQris = method === "qris";
-  const bank = !isQris ? getBank(transaction) : null;
-  const total = transaction.totalAmount || transaction.amount || 0;
 
-  // =====================================================
-  // GENERATE QRIS IMAGE DIRECTLY FROM CASAKU QR STRING
-  // Tidak menggunakan server QR generator eksternal.
-  // =====================================================
+  const bank = !isQris
+    ? getBank(transaction)
+    : null;
+
+  const total =
+    transaction.totalAmount ||
+    transaction.amount ||
+    0;
+
+  // -----------------------------------------------------
+  // GENERATE QRIS IMAGE
+  // QRIS hanya ditampilkan jika belum lunas.
+  // -----------------------------------------------------
 
   let qrImageDataUrl: string | null = null;
   let qrGenerationError = false;
 
   if (
     isQris &&
-    transaction.qrString &&
-    transactionStatus !== "paid" &&
-    transactionStatus !== "expired" &&
-    transactionStatus !== "cancel"
+    isPending &&
+    transaction.qrString
   ) {
     try {
       qrImageDataUrl = await QRCode.toDataURL(
@@ -218,16 +314,25 @@ export default async function PaymentPage({
         }
       );
     } catch (error) {
-      console.error("[BMA] Gagal membuat gambar QRIS:", error);
+      console.error(
+        "[BMA] Gagal membuat gambar QRIS:",
+        error
+      );
+
       qrGenerationError = true;
     }
   }
+
+  // -----------------------------------------------------
+  // RENDER PAGE
+  // -----------------------------------------------------
 
   return (
     <main className="min-h-screen w-full bg-gray-50 px-4 py-6 sm:py-8">
       <div className="mx-auto w-full max-w-md">
 
         {/* HEADER */}
+
         <div className="mb-5 text-center">
           <a
             href="/"
@@ -242,9 +347,11 @@ export default async function PaymentPage({
         </div>
 
         {/* PAYMENT CARD */}
+
         <div className="w-full overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
 
           {/* CARD HEADER */}
+
           <div className="border-b border-gray-100 px-5 py-5 text-center">
             <h1 className="text-lg font-bold text-gray-900">
               Pembayaran Donasi
@@ -258,6 +365,7 @@ export default async function PaymentPage({
           <div className="p-4 sm:p-5">
 
             {/* TRANSACTION INFORMATION */}
+
             <div className="mb-4 rounded-xl bg-gray-50 p-4">
               <div className="flex items-start justify-between gap-3">
                 <span className="shrink-0 text-xs text-gray-500">
@@ -281,6 +389,7 @@ export default async function PaymentPage({
             </div>
 
             {/* TOTAL PAYMENT */}
+
             <div className="rounded-xl border border-green-100 bg-green-50 p-4 text-center">
               <p className="text-xs font-medium text-green-800">
                 Total pembayaran
@@ -292,7 +401,17 @@ export default async function PaymentPage({
             </div>
 
             {/* PAYMENT STATUS */}
+
             <div className="mt-5 text-center">
+
+              {isPaid && (
+                <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-green-100">
+                  <span className="text-4xl font-bold text-green-700">
+                    ✓
+                  </span>
+                </div>
+              )}
+
               <span
                 className={`inline-flex rounded-full px-4 py-2 text-xs font-semibold ${status.color}`}
               >
@@ -302,150 +421,220 @@ export default async function PaymentPage({
               <p className="mt-2 text-xs leading-5 text-gray-500">
                 {status.description}
               </p>
+
             </div>
 
+            {/* SUCCESS MESSAGE */}
+
+            {isPaid && (
+              <div className="mt-6 rounded-xl border border-green-200 bg-green-50 p-4 text-center">
+                <p className="text-sm font-bold text-green-800">
+                  Alhamdulillah, pembayaran berhasil!
+                </p>
+
+                <p className="mt-2 text-xs leading-6 text-green-700">
+                  Donasi Anda telah tercatat dalam sistem Baitul Maal
+                  Al Muttaqin. Terima kasih atas kepercayaan dan
+                  kepedulian Anda.
+                </p>
+
+                <p className="mt-3 text-xs font-medium text-green-800">
+                  Semoga menjadi amal jariyah yang penuh keberkahan.
+                  Aamiin.
+                </p>
+              </div>
+            )}
+
             {/* PAYMENT INSTRUCTIONS */}
-            {transactionStatus !== "paid" &&
-              transactionStatus !== "expired" &&
-              transactionStatus !== "cancel" && (
-                <div className="mt-6">
+            {/* Hanya tampil jika transaksi belum lunas,
+                belum kedaluwarsa, dan belum dibatalkan. */}
 
-                  {/* QRIS */}
-                  {isQris ? (
-                    <div className="text-center">
-                      <h2 className="text-base font-bold text-gray-900">
-                        Scan QRIS untuk Membayar
-                      </h2>
+            {isPending && (
+              <div className="mt-6">
 
-                      <p className="mt-1 text-xs leading-5 text-gray-500">
-                        Gunakan aplikasi pembayaran atau mobile banking
-                        yang mendukung QRIS.
-                      </p>
+                {/* QRIS */}
 
-                      {qrImageDataUrl ? (
-                        <div className="mx-auto mt-5 w-full max-w-[280px] rounded-xl border border-gray-200 bg-white p-3">
-                          <img
-                            src={qrImageDataUrl}
-                            alt="QRIS pembayaran donasi BMA"
-                            width={400}
-                            height={400}
-                            className="mx-auto block h-auto w-full"
-                          />
+                {isQris ? (
+                  <div className="text-center">
+                    <h2 className="text-base font-bold text-gray-900">
+                      Scan QRIS untuk Membayar
+                    </h2>
 
-                          <p className="mt-2 text-[11px] text-gray-500">
-                            QRIS resmi dari transaksi Casaku
-                          </p>
-                        </div>
-                      ) : (
-                        <div className="mt-5 rounded-xl bg-red-50 p-4 text-xs leading-6 text-red-700">
-                          {qrGenerationError
-                            ? "Gambar QRIS gagal dibuat. Silakan hubungi pengelola BMA."
-                            : "Data QRIS belum tersedia pada transaksi ini. Silakan hubungi pengelola BMA."}
-                        </div>
-                      )}
-                    </div>
-                  ) : bank ? (
-                    /* BANK TRANSFER */
-                    <div>
-                      <h2 className="text-base font-bold text-gray-900">
-                        Instruksi Transfer Bank
-                      </h2>
+                    <p className="mt-1 text-xs leading-5 text-gray-500">
+                      Gunakan aplikasi pembayaran atau mobile banking
+                      yang mendukung QRIS.
+                    </p>
 
-                      <p className="mt-1 text-xs leading-5 text-gray-500">
-                        Silakan transfer sesuai nominal berikut.
-                      </p>
+                    {qrImageDataUrl ? (
+                      <div className="mx-auto mt-5 w-full max-w-[280px] rounded-xl border border-gray-200 bg-white p-3">
+                        <img
+                          src={qrImageDataUrl}
+                          alt="QRIS pembayaran donasi BMA"
+                          width={400}
+                          height={400}
+                          className="mx-auto block h-auto w-full"
+                        />
 
-                      <div className="mt-4 rounded-xl border border-gray-200 p-4">
-
-                        <p className="text-xs text-gray-500">
-                          Bank tujuan
+                        <p className="mt-2 text-[11px] text-gray-500">
+                          QRIS resmi dari transaksi Casaku
                         </p>
-
-                        <p className="mt-1 text-base font-bold text-gray-900">
-                          {bank.name}
-                        </p>
-
-                        <div className="mt-4 border-t border-gray-100 pt-4">
-                          <p className="text-xs text-gray-500">
-                            Nomor rekening
-                          </p>
-
-                          <p className="mt-1 break-all text-xl font-bold tracking-wide text-gray-900">
-                            {bank.accountNumber}
-                          </p>
-                        </div>
-
-                        <div className="mt-4">
-                          <p className="text-xs text-gray-500">
-                            Atas nama
-                          </p>
-
-                          <p className="mt-1 text-sm font-semibold text-gray-900">
-                            {bank.accountName}
-                          </p>
-                        </div>
-
-                        <div className="mt-4 border-t border-gray-100 pt-4">
-                          <p className="text-xs text-gray-500">
-                            Jumlah transfer
-                          </p>
-
-                          <p className="mt-1 text-xl font-bold text-green-800">
-                            {formatRupiah(total)}
-                          </p>
-                        </div>
-
                       </div>
+                    ) : (
+                      <div className="mt-5 rounded-xl bg-red-50 p-4 text-xs leading-6 text-red-700">
+                        {qrGenerationError
+                          ? "Gambar QRIS gagal dibuat. Silakan hubungi pengelola BMA."
+                          : "Data QRIS belum tersedia pada transaksi ini. Silakan hubungi pengelola BMA."}
+                      </div>
+                    )}
+                  </div>
+                ) : bank ? (
+
+                  /* BANK TRANSFER */
+
+                  <div>
+                    <h2 className="text-base font-bold text-gray-900">
+                      Instruksi Transfer Bank
+                    </h2>
+
+                    <p className="mt-1 text-xs leading-5 text-gray-500">
+                      Silakan transfer sesuai nominal berikut.
+                    </p>
+
+                    <div className="mt-4 rounded-xl border border-gray-200 p-4">
+
+                      <p className="text-xs text-gray-500">
+                        Bank tujuan
+                      </p>
+
+                      <p className="mt-1 text-base font-bold text-gray-900">
+                        {bank.name}
+                      </p>
+
+                      <div className="mt-4 border-t border-gray-100 pt-4">
+                        <p className="text-xs text-gray-500">
+                          Nomor rekening
+                        </p>
+
+                        <p className="mt-1 break-all text-xl font-bold tracking-wide text-gray-900">
+                          {bank.accountNumber}
+                        </p>
+                      </div>
+
+                      <div className="mt-4">
+                        <p className="text-xs text-gray-500">
+                          Atas nama
+                        </p>
+
+                        <p className="mt-1 text-sm font-semibold text-gray-900">
+                          {bank.accountName}
+                        </p>
+                      </div>
+
+                      <div className="mt-4 border-t border-gray-100 pt-4">
+                        <p className="text-xs text-gray-500">
+                          Jumlah transfer
+                        </p>
+
+                        <p className="mt-1 text-xl font-bold text-green-800">
+                          {formatRupiah(total)}
+                        </p>
+                      </div>
+
                     </div>
-                  ) : (
-                    <div className="rounded-xl bg-amber-50 p-4 text-xs leading-6 text-amber-800">
-                      Informasi rekening tujuan belum tersimpan pada
-                      transaksi ini. Silakan hubungi pengelola BMA.
-                    </div>
-                  )}
-                </div>
-              )}
+                  </div>
+
+                ) : (
+                  <div className="rounded-xl bg-amber-50 p-4 text-xs leading-6 text-amber-800">
+                    Informasi rekening tujuan belum tersimpan pada
+                    transaksi ini. Silakan hubungi pengelola BMA.
+                  </div>
+                )}
+
+              </div>
+            )}
+
+            {/* EXPIRED MESSAGE */}
+
+            {isExpired && (
+              <div className="mt-6 rounded-xl border border-red-100 bg-red-50 p-4 text-center">
+                <p className="text-sm font-semibold text-red-800">
+                  Transaksi telah kedaluwarsa
+                </p>
+
+                <p className="mt-2 text-xs leading-6 text-red-700">
+                  Silakan kembali ke halaman program donasi untuk
+                  membuat transaksi pembayaran yang baru.
+                </p>
+              </div>
+            )}
+
+            {/* CANCELLED MESSAGE */}
+
+            {isCancelled && (
+              <div className="mt-6 rounded-xl border border-gray-200 bg-gray-50 p-4 text-center">
+                <p className="text-sm font-semibold text-gray-800">
+                  Transaksi dibatalkan
+                </p>
+
+                <p className="mt-2 text-xs leading-6 text-gray-600">
+                  Transaksi ini tidak dapat digunakan kembali.
+                  Silakan membuat transaksi donasi baru jika masih
+                  ingin melanjutkan.
+                </p>
+              </div>
+            )}
 
             {/* EXPIRATION TIME */}
-            {transaction.expiredAt &&
-              transactionStatus !== "paid" && (
-                <div className="mt-5 rounded-xl bg-gray-50 p-4 text-center">
-                  <p className="text-xs text-gray-500">
-                    Batas waktu pembayaran
-                  </p>
 
-                  <p className="mt-1 text-xs font-semibold leading-5 text-gray-800">
-                    {new Date(transaction.expiredAt).toLocaleString(
-                      "id-ID",
-                      {
-                        dateStyle: "long",
-                        timeStyle: "short",
-                        timeZone: "Asia/Jakarta",
-                      }
-                    )}{" "}
-                    WIB
-                  </p>
-                </div>
-              )}
+            {transaction.expiredAt && isPending && (
+              <div className="mt-5 rounded-xl bg-gray-50 p-4 text-center">
+                <p className="text-xs text-gray-500">
+                  Batas waktu pembayaran
+                </p>
+
+                <p className="mt-1 text-xs font-semibold leading-5 text-gray-800">
+                  {new Date(
+                    transaction.expiredAt
+                  ).toLocaleString("id-ID", {
+                    dateStyle: "long",
+                    timeStyle: "short",
+                    timeZone: "Asia/Jakarta",
+                  })}{" "}
+                  WIB
+                </p>
+              </div>
+            )}
 
             {/* INFORMATION */}
+
             <div className="mt-5 rounded-xl bg-gray-50 p-4">
               <p className="text-xs font-semibold text-gray-800">
                 Informasi
               </p>
 
               <p className="mt-2 text-xs leading-6 text-gray-500">
-                Jika pembayaran sudah dilakukan tetapi status belum
-                berubah, mohon tunggu beberapa saat. Apabila mengalami
-                kendala, silakan hubungi pengelola BMA dengan
-                menyertakan nomor transaksi Anda.
+                {isPaid
+                  ? "Terima kasih telah berdonasi melalui Baitul Maal Al Muttaqin. Semoga Allah SWT membalas kebaikan Anda."
+                  : "Jika pembayaran sudah dilakukan tetapi status belum berubah, mohon tunggu beberapa saat. Apabila mengalami kendala, silakan hubungi pengelola BMA dengan menyertakan nomor transaksi Anda."}
               </p>
             </div>
+
+            {/* BACK TO HOME */}
+
+            {isPaid && (
+              <a
+                href="/"
+                className="mt-5 block w-full rounded-xl bg-green-700 px-5 py-3 text-center text-sm font-semibold text-white transition hover:bg-green-800"
+              >
+                Kembali ke Beranda
+              </a>
+            )}
 
           </div>
         </div>
 
         {/* FOOTER */}
+
         <p className="mt-5 text-center text-[11px] text-gray-400">
           © {new Date().getFullYear()} Baitul Maal Al Muttaqin
         </p>
