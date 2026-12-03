@@ -22,7 +22,7 @@ import { useContentView, formatViews } from '@/lib/useContentView';
 
 const CANONICAL_SITE_URL = (
   process.env.NEXT_PUBLIC_SITE_URL || 'https://www.bma.or.id'
-).replace(/\/$/, '');
+).replace(/\/+$/, '');
 
 const PRESET_AMOUNTS = [
   10000,
@@ -56,22 +56,105 @@ function parseAmount(value: unknown, fallback = 0): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-function normalizeSlug(value: unknown) {
-  try {
-    return decodeURIComponent(String(value || ''))
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9]/g, '');
-  } catch {
-    return String(value || '')
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9]/g, '');
+/**
+ * Sanity slug dapat berbentuk:
+ * - "program-donasi"
+ * - { current: "program-donasi" }
+ */
+function getSlugValue(value: unknown): string {
+  if (typeof value === 'string') {
+    return value.trim();
   }
+
+  if (
+    value &&
+    typeof value === 'object' &&
+    'current' in value
+  ) {
+    const current = (value as { current?: unknown }).current;
+
+    return typeof current === 'string'
+      ? current.trim()
+      : '';
+  }
+
+  return '';
 }
 
-function cleanPhoneNumber(value: unknown) {
+/**
+ * Pertahankan tanda hubung dan underscore.
+ * Jangan menghapus seluruh tanda baca karena dapat
+ * menyebabkan slug yang berbeda menjadi sama.
+ */
+function normalizeSlug(value: unknown): string {
+  return getSlugValue(value)
+    .toLowerCase()
+    .replace(/^\/+|\/+$/g, '')
+    .replace(/[^a-z0-9_-]/g, '');
+}
+
+function cleanPhoneNumber(value: unknown): string {
   return String(value || '').replace(/[^0-9]/g, '');
+}
+
+function getErrorMessage(error: unknown, fallback: string) {
+  if (
+    error &&
+    typeof error === 'object' &&
+    'message' in error &&
+    typeof (error as { message?: unknown }).message === 'string'
+  ) {
+    return (error as { message: string }).message;
+  }
+
+  return fallback;
+}
+
+/**
+ * Memastikan tautan pembayaran hanya menuju halaman
+ * pembayaran milik BMA.
+ */
+function validatePaymentUrl(value: string): string {
+  const paymentUrl = new URL(
+    value,
+    window.location.origin
+  );
+
+  const canonicalOrigin = new URL(CANONICAL_SITE_URL).origin;
+
+  const allowedOrigins = new Set([
+    window.location.origin,
+    canonicalOrigin,
+    'https://bma.or.id',
+    'https://www.bma.or.id',
+  ]);
+
+  const isLocalDevelopment =
+    ['localhost', '127.0.0.1'].includes(paymentUrl.hostname) &&
+    paymentUrl.origin === window.location.origin;
+
+  if (!allowedOrigins.has(paymentUrl.origin) && !isLocalDevelopment) {
+    throw new Error(
+      'Tautan pembayaran bukan berasal dari situs BMA.'
+    );
+  }
+
+  if (
+    paymentUrl.protocol !== 'https:' &&
+    !isLocalDevelopment
+  ) {
+    throw new Error(
+      'Tautan pembayaran harus menggunakan koneksi HTTPS.'
+    );
+  }
+
+  if (paymentUrl.pathname !== '/payment') {
+    throw new Error(
+      'Tautan pembayaran tidak menuju halaman pembayaran BMA.'
+    );
+  }
+
+  return paymentUrl.toString();
 }
 
 // ===================================================================
@@ -158,6 +241,7 @@ function EmbeddedZakatCalculator({
 
   const formatInput = (value: string) => {
     const raw = value.replace(/[^0-9]/g, '');
+
     return raw ? Number(raw).toLocaleString('id-ID') : '';
   };
 
@@ -169,21 +253,27 @@ function EmbeddedZakatCalculator({
 
   if (activeTab === 'penghasilan') {
     const total = getNumber(input1) + getNumber(input2);
+
     isWajib = total >= NISHAB_BULANAN;
     totalZakat = isWajib ? Math.round(total * 0.025) : 0;
   } else if (activeTab === 'maal') {
     const total = getNumber(input1) + getNumber(input2);
+
     isWajib = total >= NISHAB_TAHUNAN;
     totalZakat = isWajib ? Math.round(total * 0.025) : 0;
   } else {
     const berat = Number(input1) || 0;
+
     isWajib = berat >= 85;
+
     totalZakat = isWajib
       ? Math.round(berat * HARGA_EMAS * 0.025)
       : 0;
   }
 
-  const changeTab = (tab: 'penghasilan' | 'maal' | 'emas') => {
+  const changeTab = (
+    tab: 'penghasilan' | 'maal' | 'emas'
+  ) => {
     setActiveTab(tab);
     setInput1('');
     setInput2('');
@@ -215,12 +305,16 @@ function EmbeddedZakatCalculator({
               <label className="mb-1.5 block text-xs font-medium text-slate-600 sm:text-sm">
                 Pendapatan Utama / Tabungan Per Bulan (Rp)
               </label>
+
               <input
                 type="text"
+                inputMode="numeric"
                 className="w-full rounded-lg border border-gray-300 px-3.5 py-2.5 text-sm font-semibold text-slate-800 focus:outline-emerald-900 sm:text-base"
                 placeholder="0"
                 value={input1}
-                onChange={(e) => setInput1(formatInput(e.target.value))}
+                onChange={(e) =>
+                  setInput1(formatInput(e.target.value))
+                }
               />
             </div>
 
@@ -228,12 +322,16 @@ function EmbeddedZakatCalculator({
               <label className="mb-1.5 block text-xs font-medium text-slate-600 sm:text-sm">
                 Tunjangan / Bonus / THR (Rp)
               </label>
+
               <input
                 type="text"
+                inputMode="numeric"
                 className="w-full rounded-lg border border-gray-300 px-3.5 py-2.5 text-sm font-semibold text-slate-800 focus:outline-emerald-900 sm:text-base"
                 placeholder="0"
                 value={input2}
-                onChange={(e) => setInput2(formatInput(e.target.value))}
+                onChange={(e) =>
+                  setInput2(formatInput(e.target.value))
+                }
               />
             </div>
           </>
@@ -242,6 +340,7 @@ function EmbeddedZakatCalculator({
             <label className="mb-1.5 block text-xs font-medium text-slate-600 sm:text-sm">
               Total Berat Emas (Gram)
             </label>
+
             <input
               type="number"
               min="0"
@@ -265,7 +364,9 @@ function EmbeddedZakatCalculator({
           <button
             type="button"
             disabled={totalZakat <= 0}
-            onClick={() => onApplyAmount(formatRupiah(totalZakat))}
+            onClick={() =>
+              onApplyAmount(formatRupiah(totalZakat))
+            }
             className="w-full cursor-pointer rounded-lg bg-emerald-900 py-2.5 text-xs font-bold uppercase tracking-wider text-white shadow-sm transition hover:bg-emerald-950 disabled:cursor-not-allowed disabled:bg-gray-300 sm:text-sm"
           >
             Masukkan ke Form Nominal
@@ -299,10 +400,13 @@ interface DonationFormFieldsProps {
 
   handleDonate: () => void;
   handleInlineSavePhone: () => void;
+
   submitting: boolean;
   isLoggedIn: boolean;
+
   inlinePhone: string;
   setInlinePhone: (value: string) => void;
+
   savingPhone: boolean;
 }
 
@@ -327,7 +431,8 @@ function DonationFormFields({
     Number(String(amount || '').replace(/[^0-9]/g, '')) || 0;
 
   const hasPhone = Boolean(
-    profile?.phone && String(profile.phone).trim().length >= 9
+    profile?.phone &&
+    cleanPhoneNumber(profile.phone).length >= 9
   );
 
   const isQris = paymentMethod === 'qris';
@@ -347,14 +452,17 @@ function DonationFormFields({
             <button
               key={value}
               type="button"
+              disabled={submitting}
               onClick={() => setAmount(formatRupiah(value))}
-              className={`cursor-pointer rounded-xl border px-2 py-3 text-xs font-bold transition ${
+              className={`cursor-pointer rounded-xl border px-2 py-3 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-50 ${
                 cleanAmountNum === value
                   ? 'border-emerald-900 bg-emerald-50 text-emerald-900 shadow-sm ring-1 ring-emerald-900'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
               }`}
             >
-              Rp {value >= 1000000 ? `${value / 1000000}jt` : `${value / 1000}rb`}
+              Rp {value >= 1000000
+                ? `${value / 1000000}jt`
+                : `${value / 1000}rb`}
             </button>
           ))}
         </div>
@@ -374,88 +482,101 @@ function DonationFormFields({
           <input
             type="text"
             inputMode="numeric"
+            disabled={submitting}
             placeholder="Min. 1.000"
             className="w-full rounded-xl border border-gray-300 bg-white py-2.5 pl-10 pr-3.5 text-sm font-bold text-slate-900 focus:outline-emerald-900 sm:text-base"
             value={amount}
             onChange={(e) => {
               const raw = e.target.value.replace(/[^0-9]/g, '');
-              setAmount(raw ? Number(raw).toLocaleString('id-ID') : '');
+
+              setAmount(
+                raw ? Number(raw).toLocaleString('id-ID') : ''
+              );
             }}
           />
         </div>
       </div>
 
-      {/* PILIH METODE PEMBAYARAN */}
+      {/* METODE PEMBAYARAN */}
       <div>
         <label className="mb-2 block text-xs font-extrabold text-slate-900 sm:text-sm">
           Pilih Metode Pembayaran
         </label>
 
         <div className="grid grid-cols-3 gap-2">
-          {/* QRIS */}
           <button
             type="button"
+            disabled={submitting}
             aria-pressed={isQris}
             onClick={() => setPaymentMethod('qris')}
-            className={`cursor-pointer rounded-xl border p-3 text-center transition ${
+            className={`cursor-pointer rounded-xl border p-3 text-center transition disabled:opacity-50 ${
               isQris
                 ? 'border-emerald-800 bg-emerald-50 text-emerald-900 ring-1 ring-emerald-800'
                 : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
             }`}
           >
-            <span className="block text-sm font-extrabold">QRIS</span>
+            <span className="block text-sm font-extrabold">
+              QRIS
+            </span>
+
             <span className="mt-1 block text-[10px]">
               Scan QR
             </span>
           </button>
 
-          {/* BRI */}
           <button
             type="button"
+            disabled={submitting}
             aria-pressed={isBriSelected}
             onClick={() => {
               setBankProvider('bri');
               setPaymentMethod('ewallet');
             }}
-            className={`cursor-pointer rounded-xl border p-3 text-center transition ${
+            className={`cursor-pointer rounded-xl border p-3 text-center transition disabled:opacity-50 ${
               isBriSelected
                 ? 'border-emerald-800 bg-emerald-50 text-emerald-900 ring-1 ring-emerald-800'
                 : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
             }`}
           >
-            <span className="block text-sm font-extrabold">BRI</span>
+            <span className="block text-sm font-extrabold">
+              BRI
+            </span>
+
             <span className="mt-1 block text-[10px]">
               Transfer bank
             </span>
           </button>
 
-          {/* BSI */}
           <button
             type="button"
+            disabled={submitting}
             aria-pressed={isBsiSelected}
             onClick={() => {
               setBankProvider('bsi');
               setPaymentMethod('ewallet');
             }}
-            className={`cursor-pointer rounded-xl border p-3 text-center transition ${
+            className={`cursor-pointer rounded-xl border p-3 text-center transition disabled:opacity-50 ${
               isBsiSelected
                 ? 'border-emerald-800 bg-emerald-50 text-emerald-900 ring-1 ring-emerald-800'
                 : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
             }`}
           >
-            <span className="block text-sm font-extrabold">BSI</span>
+            <span className="block text-sm font-extrabold">
+              BSI
+            </span>
+
             <span className="mt-1 block text-[10px]">
               Transfer bank
             </span>
           </button>
         </div>
 
-        {/* KETERANGAN QRIS */}
         {isQris && (
           <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5">
             <p className="text-sm font-extrabold text-emerald-950">
               Pembayaran QRIS
             </p>
+
             <p className="mt-1 text-xs leading-relaxed text-slate-700">
               Scan kode QR menggunakan aplikasi DANA, GoPay, OVO,
               ShopeePay, LinkAja, atau mobile banking yang mendukung QRIS.
@@ -463,12 +584,12 @@ function DonationFormFields({
           </div>
         )}
 
-        {/* KETERANGAN TRANSFER BANK */}
         {!isQris && (
           <div className="mt-3 rounded-xl border border-blue-200 bg-blue-50 p-3.5">
             <p className="text-sm font-extrabold text-blue-950">
               Transfer Bank {bankProvider.toUpperCase()}
             </p>
+
             <p className="mt-1 text-xs leading-relaxed text-slate-700">
               Setelah melanjutkan, halaman pembayaran akan menampilkan
               informasi rekening tujuan. Silakan transfer sesuai nominal
@@ -486,7 +607,7 @@ function DonationFormFields({
           <div className="flex items-center justify-between rounded-xl border border-emerald-200/80 bg-emerald-50 p-3.5">
             <div className="space-y-0.5 overflow-hidden">
               <span className="block text-[10px] font-bold uppercase tracking-wide text-emerald-800">
-                LOGIN ✓ • {profile?.name}
+                LOGIN ✓ • {profile?.name || 'Donatur'}
               </span>
 
               <p className="truncate text-xs font-extrabold text-slate-900">
@@ -515,6 +636,7 @@ function DonationFormFields({
               <input
                 type="tel"
                 inputMode="tel"
+                disabled={savingPhone || submitting}
                 placeholder="Contoh: 081234567890"
                 className="min-w-0 flex-1 rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-emerald-900"
                 value={inlinePhone}
@@ -524,7 +646,7 @@ function DonationFormFields({
               <button
                 type="button"
                 onClick={handleInlineSavePhone}
-                disabled={savingPhone}
+                disabled={savingPhone || submitting}
                 className="shrink-0 cursor-pointer rounded-lg bg-amber-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-amber-700 disabled:opacity-50"
               >
                 {savingPhone ? 'Menyimpan...' : 'Simpan'}
@@ -541,6 +663,7 @@ function DonationFormFields({
 
             <input
               type="text"
+              disabled={submitting}
               placeholder="Hamba Allah (Boleh Kosong)"
               className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-slate-800"
               value={profile?.name || ''}
@@ -561,6 +684,7 @@ function DonationFormFields({
             <input
               type="tel"
               inputMode="tel"
+              disabled={submitting}
               placeholder="Contoh: 081234567890"
               className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-slate-800"
               value={profile?.phone || ''}
@@ -579,7 +703,7 @@ function DonationFormFields({
       <button
         type="button"
         onClick={handleDonate}
-        disabled={submitting}
+        disabled={submitting || savingPhone}
         className="mt-3 flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#e91e63] py-4 text-sm font-extrabold uppercase tracking-wider text-white shadow-md transition hover:bg-pink-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-gray-300 sm:text-base"
       >
         {submitting
@@ -673,6 +797,7 @@ export default function CampaignDetailClient({
         if (!session) {
           setIsLoggedIn(false);
           setProfile(null);
+          setInlinePhone('');
           return;
         }
 
@@ -694,7 +819,16 @@ export default function CampaignDetailClient({
         }
 
         if (prof) {
-          setProfile(prof);
+          setProfile({
+            ...prof,
+            name:
+              prof.name ||
+              prof.full_name ||
+              meta.full_name ||
+              meta.name ||
+              'Dermawan',
+            phone: prof.phone || '',
+          });
         } else {
           setProfile({
             id: user.id,
@@ -713,6 +847,7 @@ export default function CampaignDetailClient({
 
         if (mounted) {
           setIsLoggedIn(false);
+          setProfile(null);
         }
       }
     }
@@ -738,7 +873,7 @@ export default function CampaignDetailClient({
   const handleInlineSavePhone = async () => {
     const clean = cleanPhoneNumber(inlinePhone);
 
-    if (clean.length < 9) {
+    if (clean.length < 9 || clean.length > 15) {
       alert('Masukkan nomor WhatsApp yang valid!');
       return;
     }
@@ -747,6 +882,8 @@ export default function CampaignDetailClient({
       alert('Sesi login tidak ditemukan. Silakan login kembali.');
       return;
     }
+
+    if (savingPhone || submitting) return;
 
     setSavingPhone(true);
 
@@ -766,10 +903,17 @@ export default function CampaignDetailClient({
       }));
 
       setInlinePhone('');
+
       alert('Nomor WhatsApp berhasil disimpan!');
     } catch (error: any) {
       console.error('Gagal menyimpan nomor WhatsApp:', error);
-      alert(error?.message || 'Gagal menyimpan nomor WhatsApp.');
+
+      alert(
+        getErrorMessage(
+          error,
+          'Gagal menyimpan nomor WhatsApp.'
+        )
+      );
     } finally {
       setSavingPhone(false);
     }
@@ -787,17 +931,22 @@ export default function CampaignDetailClient({
     );
 
     if (
-      !Number.isFinite(cleanAmount) ||
-      cleanAmount < 1000
+      !Number.isSafeInteger(cleanAmount) ||
+      cleanAmount < 1000 ||
+      cleanAmount > 1000000000
     ) {
-      alert('Masukkan nominal minimal Rp 1.000!');
+      alert('Masukkan nominal donasi antara Rp 1.000 sampai Rp 1 miliar!');
       return;
     }
 
     const activePhone = profile?.phone || inlinePhone;
     const cleanPhone = cleanPhoneNumber(activePhone);
 
-    if (!cleanPhone || cleanPhone.length < 9) {
+    if (
+      !cleanPhone ||
+      cleanPhone.length < 9 ||
+      cleanPhone.length > 15
+    ) {
       alert('Nomor WhatsApp wajib diisi dengan benar!');
       return;
     }
@@ -810,20 +959,27 @@ export default function CampaignDetailClient({
       return;
     }
 
+    const programSlug =
+      getSlugValue(program?.slug) || slug.trim();
+
+    if (!programSlug) {
+      alert('Slug program tidak ditemukan. Silakan muat ulang halaman.');
+      return;
+    }
+
     setSubmitting(true);
 
     try {
       const checkoutPayload: Record<string, any> = {
-        slug: program?.slug || slug,
-        donorName: profile?.name?.trim() || 'Hamba Allah',
+        slug: programSlug,
+        donorName:
+          String(profile?.name || '').trim() || 'Hamba Allah',
         donorPhone: cleanPhone,
         amount: cleanAmount,
         paymentMethod,
         fundraiserPhone: referral || null,
       };
 
-      // Untuk metode transfer, backend Casaku membutuhkan
-      // paymentMethod: ewallet dan bankProvider: bri / bsi.
       if (paymentMethod === 'ewallet') {
         checkoutPayload.bankProvider = bankProvider;
       }
@@ -858,7 +1014,7 @@ export default function CampaignDetailClient({
 
       if (!json?.orderId) {
         throw new Error(
-          'Tagihan berhasil diproses, tetapi nomor transaksi tidak diterima.'
+          'Nomor transaksi tidak diterima dari server.'
         );
       }
 
@@ -871,28 +1027,22 @@ export default function CampaignDetailClient({
         );
       }
 
-      // Pastikan URL pembayaran berasal dari domain situs sendiri.
-      const paymentUrl = new URL(
-        json.paymentUrl,
-        window.location.origin
+      const paymentUrl = validatePaymentUrl(
+        json.paymentUrl.trim()
       );
 
-      if (
-        !['https:', 'http:'].includes(paymentUrl.protocol) ||
-        paymentUrl.origin !== window.location.origin
-      ) {
-        throw new Error(
-          'Tautan pembayaran tidak valid atau bukan berasal dari situs BMA.'
-        );
-      }
-
-      window.location.assign(paymentUrl.toString());
+      // Jika berhasil, pengguna langsung diarahkan
+      // ke halaman pembayaran. Konfirmasi pembayaran
+      // tetap dilakukan oleh webhook / rekonsiliasi server.
+      window.location.assign(paymentUrl);
     } catch (error: any) {
       console.error('Checkout Casaku error:', error);
 
       alert(
-        error?.message ||
-        'Terjadi kesalahan saat memproses pembayaran. Silakan coba kembali.'
+        getErrorMessage(
+          error,
+          'Terjadi kesalahan saat memproses pembayaran. Silakan coba kembali.'
+        )
       );
 
       setSubmitting(false);
@@ -944,9 +1094,15 @@ export default function CampaignDetailClient({
 
         const found = json.data.find((item: any) => {
           const itemSlug = normalizeSlug(item?.slug);
-          const itemId = String(item?._id || item?.id || '');
 
-          return itemSlug === wantedSlug || itemId === slug;
+          const itemId = String(
+            item?._id || item?.id || ''
+          );
+
+          return (
+            (wantedSlug && itemSlug === wantedSlug) ||
+            itemId === slug
+          );
         });
 
         if (!isMounted) return;
@@ -988,6 +1144,7 @@ export default function CampaignDetailClient({
 
         setProgram({
           ...found,
+          slug: getSlugValue(found?.slug) || slug,
           collectedAmount,
           collectedRaw: collectedAmount,
           targetAmount,
@@ -996,7 +1153,10 @@ export default function CampaignDetailClient({
           reports,
         });
       } catch (error) {
-        console.error('Fetch detail campaign error:', error);
+        console.error(
+          'Fetch detail campaign error:',
+          error
+        );
       } finally {
         if (isMounted) {
           setLoading(false);
@@ -1018,16 +1178,27 @@ export default function CampaignDetailClient({
 
     window.addEventListener('focus', refresh);
     window.addEventListener('pageshow', refresh);
-    document.addEventListener('visibilitychange', handleVisibility);
 
-    const intervalId = window.setInterval(refresh, 15000);
+    document.addEventListener(
+      'visibilitychange',
+      handleVisibility
+    );
+
+    const intervalId = window.setInterval(
+      refresh,
+      15000
+    );
 
     return () => {
       isMounted = false;
 
       window.removeEventListener('focus', refresh);
       window.removeEventListener('pageshow', refresh);
-      document.removeEventListener('visibilitychange', handleVisibility);
+
+      document.removeEventListener(
+        'visibilitychange',
+        handleVisibility
+      );
 
       window.clearInterval(intervalId);
     };
@@ -1039,7 +1210,10 @@ export default function CampaignDetailClient({
 
   const handleCopyLink = async () => {
     try {
-      await navigator.clipboard.writeText(canonicalShareUrl);
+      await navigator.clipboard.writeText(
+        canonicalShareUrl
+      );
+
       setCopied(true);
 
       window.setTimeout(() => {
@@ -1047,7 +1221,10 @@ export default function CampaignDetailClient({
       }, 2000);
     } catch (error) {
       console.error('Gagal menyalin link:', error);
-      alert('Tidak dapat menyalin tautan. Silakan salin secara manual.');
+
+      alert(
+        'Tidak dapat menyalin tautan. Silakan salin secara manual.'
+      );
     }
   };
 
@@ -1060,7 +1237,9 @@ export default function CampaignDetailClient({
       <div className="min-h-screen bg-gray-50">
         <DetailHeader
           title="Program Donasi"
-          onOpenShare={() => setIsShareModalOpen(true)}
+          onOpenShare={() =>
+            setIsShareModalOpen(true)
+          }
         />
 
         <div className="py-20 text-center text-sm font-medium text-slate-500 sm:text-base">
@@ -1079,7 +1258,9 @@ export default function CampaignDetailClient({
       <div className="min-h-screen bg-gray-50">
         <DetailHeader
           title="Program Donasi"
-          onOpenShare={() => setIsShareModalOpen(true)}
+          onOpenShare={() =>
+            setIsShareModalOpen(true)
+          }
         />
 
         <div className="py-20 text-center text-sm font-medium text-red-500 sm:text-base">
@@ -1096,7 +1277,9 @@ export default function CampaignDetailClient({
   const rawTarget = Math.max(
     1,
     parseAmount(
-      program.targetAmount ?? program.target ?? 50000000,
+      program.targetAmount ??
+      program.target ??
+      50000000,
       50000000
     )
   );
@@ -1117,7 +1300,10 @@ export default function CampaignDetailClient({
 
   const donorCount = Math.max(
     donorList.length,
-    parseAmount(program.donorsCount, donorList.length)
+    parseAmount(
+      program.donorsCount,
+      donorList.length
+    )
   );
 
   const reportList = Array.isArray(program.reports)
@@ -1126,7 +1312,9 @@ export default function CampaignDetailClient({
 
   const percentage = Math.min(
     Math.max(
-      Math.round((currentCollected / rawTarget) * 100),
+      Math.round(
+        (currentCollected / rawTarget) * 100
+      ),
       0
     ),
     100
@@ -1143,18 +1331,27 @@ export default function CampaignDetailClient({
     <div className="min-h-screen bg-gray-50 pb-28">
       <DetailHeader
         title="Program Donasi"
-        onOpenShare={() => setIsShareModalOpen(true)}
+        onOpenShare={() =>
+          setIsShareModalOpen(true)
+        }
       />
 
       <div className="mx-auto w-full max-w-md space-y-4 px-3 pt-4">
         <div className="space-y-4 rounded-xl border border-gray-200/90 bg-white p-4 shadow-sm sm:p-6">
+
           {/* GAMBAR */}
           <div className="aspect-[16/10] w-full overflow-hidden rounded-xl border border-gray-100 bg-gray-100 shadow-inner">
-            <img
-              src={program.image}
-              alt={program.title || 'Program Donasi'}
-              className="h-full w-full object-cover"
-            />
+            {program.image ? (
+              <img
+                src={program.image}
+                alt={program.title || 'Program Donasi'}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <div className="flex h-full items-center justify-center text-sm text-slate-400">
+                Gambar program belum tersedia
+              </div>
+            )}
           </div>
 
           {/* JUDUL */}
@@ -1165,6 +1362,7 @@ export default function CampaignDetailClient({
           {/* VIEWS */}
           <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
             <Eye className="h-3.5 w-3.5" />
+
             <span>
               {loadingViews
                 ? 'Memuat views...'
@@ -1196,7 +1394,9 @@ export default function CampaignDetailClient({
             <div className="h-2.5 w-full overflow-hidden rounded-full bg-gray-100 shadow-inner">
               <div
                 className="h-full bg-[#e91e63] transition-all duration-500"
-                style={{ width: `${percentage}%` }}
+                style={{
+                  width: `${percentage}%`,
+                }}
               />
             </div>
 
@@ -1246,9 +1446,11 @@ export default function CampaignDetailClient({
 
           {/* ISI TAB */}
           <div className="py-2 text-left">
+
+            {/* CERITA */}
             {activeTab === 'cerita' && (
               <div className="space-y-4">
-                {program.category?.toUpperCase() === 'ZAKAT' && (
+                {String(program.category || '').toUpperCase() === 'ZAKAT' && (
                   <EmbeddedZakatCalculator
                     onApplyAmount={setAmount}
                   />
@@ -1259,7 +1461,9 @@ export default function CampaignDetailClient({
                     typeof program.description === 'string' ? (
                       <p>{program.description}</p>
                     ) : (
-                      <PortableText value={program.description} />
+                      <PortableText
+                        value={program.description}
+                      />
                     )
                   ) : (
                     <p className="italic text-slate-400">
@@ -1270,18 +1474,24 @@ export default function CampaignDetailClient({
               </div>
             )}
 
+            {/* DONATUR */}
             {activeTab === 'donatur' && (
               <div className="space-y-3 py-1">
                 {donorList.length > 0 ? (
-                  [...donorList].reverse().map(
-                    (donor: any, idx: number) => (
+                  [...donorList]
+                    .reverse()
+                    .map((donor: any, idx: number) => (
                       <div
-                        key={donor._id || donor.id || idx}
+                        key={
+                          donor._id ||
+                          donor.id ||
+                          idx
+                        }
                         className="flex items-center justify-between rounded-xl border border-gray-200/80 bg-gray-50 p-3.5"
                       >
                         <div className="flex items-center space-x-3">
                           <div className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-50 text-base font-bold text-emerald-900 shadow-inner">
-                            {(donor.name || 'H')
+                            {String(donor.name || 'H')
                               .toUpperCase()
                               .slice(0, 1)}
                           </div>
@@ -1298,11 +1508,12 @@ export default function CampaignDetailClient({
                         </div>
 
                         <p className="text-sm font-bold text-emerald-900 sm:text-base">
-                          +Rp {formatRupiah(Number(donor.amount || 0))}
+                          +Rp {formatRupiah(
+                            Number(donor.amount || 0)
+                          )}
                         </p>
                       </div>
-                    )
-                  )
+                    ))
                 ) : (
                   <p className="py-8 text-center text-sm text-slate-400 sm:text-base">
                     Belum ada donatur.
@@ -1311,13 +1522,19 @@ export default function CampaignDetailClient({
               </div>
             )}
 
+            {/* LAPORAN */}
             {activeTab === 'laporan' && (
               <div className="space-y-4 py-1">
                 {reportList.length > 0 ? (
-                  [...reportList].reverse().map(
-                    (report: any, idx: number) => (
+                  [...reportList]
+                    .reverse()
+                    .map((report: any, idx: number) => (
                       <div
-                        key={report._id || report.id || idx}
+                        key={
+                          report._id ||
+                          report.id ||
+                          idx
+                        }
                         className="space-y-2.5 rounded-xl border border-gray-200/80 bg-gray-50 p-4"
                       >
                         <div className="flex items-center justify-between border-b border-gray-200 pb-2.5">
@@ -1334,12 +1551,13 @@ export default function CampaignDetailClient({
                           {typeof report.content === 'string' ? (
                             <p>{report.content}</p>
                           ) : (
-                            <PortableText value={report.content || []} />
+                            <PortableText
+                              value={report.content || []}
+                            />
                           )}
                         </div>
                       </div>
-                    )
-                  )
+                    ))
                 ) : (
                   <p className="py-8 text-center text-sm text-slate-400 sm:text-base">
                     Belum ada pembaruan laporan.
@@ -1372,7 +1590,9 @@ export default function CampaignDetailClient({
             aria-label="Tutup formulir"
             className="absolute inset-0 cursor-default"
             onClick={() => {
-              if (!submitting) setIsMobileFormOpen(false);
+              if (!submitting) {
+                setIsMobileFormOpen(false);
+              }
             }}
           />
 
@@ -1385,7 +1605,9 @@ export default function CampaignDetailClient({
               <button
                 type="button"
                 disabled={submitting}
-                onClick={() => setIsMobileFormOpen(false)}
+                onClick={() =>
+                  setIsMobileFormOpen(false)
+                }
                 className="cursor-pointer p-1 text-lg font-bold text-slate-400 hover:text-slate-600 disabled:opacity-40"
                 aria-label="Tutup"
               >
@@ -1421,7 +1643,9 @@ export default function CampaignDetailClient({
             type="button"
             aria-label="Tutup berbagi"
             className="absolute inset-0 cursor-default"
-            onClick={() => setIsShareModalOpen(false)}
+            onClick={() =>
+              setIsShareModalOpen(false)
+            }
           />
 
           <div className="relative z-10 w-full max-w-md space-y-4 rounded-2xl border border-gray-200 bg-white p-5 text-left shadow-2xl">
@@ -1432,7 +1656,9 @@ export default function CampaignDetailClient({
 
               <button
                 type="button"
-                onClick={() => setIsShareModalOpen(false)}
+                onClick={() =>
+                  setIsShareModalOpen(false)
+                }
                 className="cursor-pointer p-1 text-lg font-bold text-slate-400 hover:text-slate-600"
                 aria-label="Tutup"
               >
@@ -1465,7 +1691,9 @@ export default function CampaignDetailClient({
                     <Copy className="h-4 w-4" />
                   )}
 
-                  <span>{copied ? 'Tersalin' : 'Salin'}</span>
+                  <span>
+                    {copied ? 'Tersalin' : 'Salin'}
+                  </span>
                 </button>
               </div>
             </div>
@@ -1481,6 +1709,7 @@ export default function CampaignDetailClient({
                 className="flex flex-col items-center justify-center space-y-1.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-emerald-800 shadow-sm transition hover:bg-emerald-100"
               >
                 <MessageCircle className="h-6 w-6 text-emerald-600" />
+
                 <span className="text-xs font-bold sm:text-sm">
                   WhatsApp
                 </span>
@@ -1510,7 +1739,9 @@ export default function CampaignDetailClient({
               <a
                 href={`https://twitter.com/intent/tweet?url=${encodeURIComponent(
                   canonicalShareUrl
-                )}&text=${encodeURIComponent(program?.title || '')}`}
+                )}&text=${encodeURIComponent(
+                  program?.title || ''
+                )}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex flex-col items-center justify-center space-y-1.5 rounded-xl border border-gray-200 bg-gray-100 p-3.5 text-slate-800 shadow-sm transition hover:bg-gray-200"

@@ -1,12 +1,7 @@
-// lib/payments/casaku-settlement.ts
 
-import crypto from "crypto";
-
+import { randomUUID } from "node:crypto";
 import { createClient } from "@sanity/client";
-
-import {
-  createClient as createSupabaseClient,
-} from "@supabase/supabase-js";
+import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 
 // ============================================================================
 // CONSTANTS
@@ -15,46 +10,42 @@ import {
 const CASAKU_STATUS_URL =
   "https://api.casaku.id/api/generate/check-status";
 
-// ============================================================================
-// SANITY
-// ============================================================================
+const CASAKU_TIMEOUT_MS = 15_000;
 
-const projectId =
-  process.env.NEXT_PUBLIC_SANITY_PROJECT_ID;
+const SANITY_PROJECT_ID =
+  process.env.NEXT_PUBLIC_SANITY_PROJECT_ID?.trim() ||
+  "im4qx3kd";
 
-const dataset =
-  process.env.NEXT_PUBLIC_SANITY_DATASET ||
+const SANITY_DATASET =
+  process.env.NEXT_PUBLIC_SANITY_DATASET?.trim() ||
   "production";
 
-const sanityToken =
-  process.env.SANITY_API_TOKEN;
+const SANITY_API_VERSION =
+  process.env.SANITY_API_VERSION?.trim() ||
+  "2026-09-24";
 
-if (!projectId) {
+const SANITY_WRITE_TOKEN =
+  process.env.SANITY_API_WRITE_TOKEN?.trim() ||
+  process.env.SANITY_API_TOKEN?.trim() ||
+  "";
+
+// ============================================================================
+// SANITY CLIENT
+// ============================================================================
+
+if (!SANITY_WRITE_TOKEN) {
   throw new Error(
-    "NEXT_PUBLIC_SANITY_PROJECT_ID belum dikonfigurasi."
+    "SANITY_API_WRITE_TOKEN atau SANITY_API_TOKEN belum dikonfigurasi."
   );
 }
 
-if (!sanityToken) {
-  throw new Error(
-    "SANITY_API_TOKEN belum dikonfigurasi."
-  );
-}
-
-export const paymentSanityClient =
-  createClient({
-    projectId,
-    dataset,
-
-    apiVersion:
-      "2026-08-31",
-
-    useCdn:
-      false,
-
-    token:
-      sanityToken,
-  });
+export const paymentSanityClient = createClient({
+  projectId: SANITY_PROJECT_ID,
+  dataset: SANITY_DATASET,
+  apiVersion: SANITY_API_VERSION,
+  useCdn: false,
+  token: SANITY_WRITE_TOKEN,
+});
 
 // ============================================================================
 // TYPES
@@ -68,95 +59,75 @@ export type CasakuStatus =
 
 export interface DonationTransaction {
   _id: string;
-
   _rev?: string;
 
   orderId?: string;
 
+  casakuTransactionId?: string;
   transactionId?: string;
 
   donorName?: string;
-
   donorPhone?: string;
-
   donorEmail?: string;
 
   amount?: number;
 
   paymentAmount?: number;
-
+  totalAmount?: number;
   paidAmount?: number;
 
   status?: string;
 
   paymentProvider?: string;
-
   paymentMethod?: string;
-
+  gatewayPaymentMethod?: string;
   paymentVerified?: boolean;
 
   paidAt?: string | null;
-
   expiresAt?: string | null;
 
   fundraiserPhone?: string;
 
-  programId?: string;
+  campaignSlug?: string;
+  programSlug?: string;
 
+  programId?: string;
   programTitle?: string;
 
-  campaignSlug?: string;
-
   programCreditedAt?: string;
-
   fundraiserCreditedAt?: string;
 }
 
 interface FundraiserDocument {
   _id: string;
-
   _rev?: string;
 
   phone?: string;
-
   status?: string;
 
   feePercentage?: number;
-
   supportedProgramIds?: string[];
 
   totalDanaDihimpun?: number;
-
   totalTransaksiSukses?: number;
-
   totalFee?: number;
-
   sisaSaldoFee?: number;
-
   feePaid?: number;
 }
 
 export interface CasakuCheckResult {
   status: CasakuStatus;
-
   transactionId: string;
-
   amount: number;
-
   paidAt: string | null;
-
   expiredAt: string | null;
-
   packageName: string;
-
   appName: string;
 }
 
 export interface CreditResult {
   credited: boolean;
-
   reason: string;
-
   feeAmount?: number;
 }
 
@@ -168,57 +139,42 @@ function cleanText(
   value: unknown,
   maxLength = 500
 ): string {
-  return String(
-    value ?? ""
-  )
+  return String(value ?? "")
     .trim()
-    .slice(
-      0,
-      maxLength
-    );
+    .slice(0, maxLength);
 }
 
-function safeNumber(
-  value: unknown
-): number {
-  const number =
-    Number(
-      value ?? 0
-    );
+function safeNumber(value: unknown): number {
+  const number = Number(value ?? 0);
 
-  if (
-    !Number.isFinite(
-      number
-    ) ||
-    number < 0
-  ) {
+  if (!Number.isFinite(number) || number < 0) {
     return 0;
   }
 
   return number;
 }
 
-function normalizePhone(
-  value: unknown
-): string {
-  let phone =
-    cleanText(
-      value,
-      30
-    ).replace(
-      /\D/g,
-      ""
-    );
+function firstPositiveNumber(
+  ...values: unknown[]
+): number {
+  for (const value of values) {
+    const number = safeNumber(value);
 
-  if (
-    phone.startsWith(
-      "62"
-    )
-  ) {
-    phone =
-      `0${phone.slice(
-        2
-      )}`;
+    if (number > 0) {
+      return number;
+    }
+  }
+
+  return 0;
+}
+
+function normalizePhone(value: unknown): string {
+  let phone = cleanText(value, 30).replace(/\D/g, "");
+
+  if (phone.startsWith("62")) {
+    phone = `0${phone.slice(2)}`;
+  } else if (phone.startsWith("8")) {
+    phone = `0${phone}`;
   }
 
   return phone;
@@ -227,21 +183,22 @@ function normalizePhone(
 function normalizeCasakuStatus(
   value: unknown
 ): CasakuStatus {
-  const status =
-    cleanText(
-      value,
-      50
-    ).toLowerCase();
+  const status = cleanText(value, 50).toLowerCase();
 
   if (
     status === "paid" ||
-    status === "success"
+    status === "success" ||
+    status === "successful" ||
+    status === "settlement" ||
+    status === "settled" ||
+    status === "completed"
   ) {
     return "paid";
   }
 
   if (
-    status === "expired"
+    status === "expired" ||
+    status === "expire"
   ) {
     return "expired";
   }
@@ -257,34 +214,65 @@ function normalizeCasakuStatus(
   return "pending";
 }
 
-function formatDonationDate(
-  value: string
-): string {
+function formatDonationDate(value: string): string {
   try {
-    return new Intl.DateTimeFormat(
-      "id-ID",
-      {
-        day: "2-digit",
+    const date = new Date(value);
 
-        month: "short",
+    if (Number.isNaN(date.getTime())) {
+      return value;
+    }
 
-        year: "numeric",
-
-        timeZone:
-          "Asia/Jakarta",
-      }
-    ).format(
-      new Date(
-        value
-      )
-    );
+    return new Intl.DateTimeFormat("id-ID", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      timeZone: "Asia/Jakarta",
+    }).format(date);
   } catch {
     return value;
   }
 }
 
+function getCasakuTransactionId(
+  transaction: DonationTransaction
+): string {
+  return cleanText(
+    transaction.casakuTransactionId ||
+      transaction.transactionId,
+    250
+  );
+}
+
+function getDonationAmount(
+  transaction: DonationTransaction
+): number {
+  return safeNumber(transaction.amount);
+}
+
+function getExpectedPaymentAmount(
+  transaction: DonationTransaction
+): number {
+  return firstPositiveNumber(
+    transaction.totalAmount,
+    transaction.paymentAmount,
+    transaction.amount
+  );
+}
+
+function requireRevision(
+  transaction: DonationTransaction
+): string {
+  if (!transaction._rev) {
+    throw new Error(
+      "Revision transaksi Sanity tidak ditemukan."
+    );
+  }
+
+  return transaction._rev;
+}
+
 // ============================================================================
-// QUERY DONATION
+// DONATION PROJECTION
 // ============================================================================
 
 const DONATION_PROJECTION = `
@@ -293,6 +281,7 @@ const DONATION_PROJECTION = `
 
   orderId,
   transactionId,
+  casakuTransactionId,
 
   donorName,
   donorPhone,
@@ -300,12 +289,14 @@ const DONATION_PROJECTION = `
 
   amount,
   paymentAmount,
+  totalAmount,
   paidAmount,
 
   status,
 
   paymentProvider,
   paymentMethod,
+  gatewayPaymentMethod,
   paymentVerified,
 
   paidAt,
@@ -314,27 +305,29 @@ const DONATION_PROJECTION = `
   fundraiserPhone,
 
   campaignSlug,
+  programSlug,
 
   programCreditedAt,
   fundraiserCreditedAt,
 
-  "programId":
-    programName->_id,
-
-  "programTitle":
-    programName->title
+  "programId": programName->_id,
+  "programTitle": programName->title
 `;
 
 // ============================================================================
-// GET TRANSACTION
+// GET DONATION BY ORDER ID
 // ============================================================================
 
 export async function getDonationByOrderId(
   orderId: string
 ): Promise<DonationTransaction | null> {
-  return paymentSanityClient.fetch<
-    DonationTransaction | null
-  >(
+  const normalizedOrderId = cleanText(orderId, 250);
+
+  if (!normalizedOrderId) {
+    return null;
+  }
+
+  return paymentSanityClient.fetch<DonationTransaction | null>(
     `*[
       _type == "donationTransaction" &&
       orderId == $orderId
@@ -342,35 +335,54 @@ export async function getDonationByOrderId(
       ${DONATION_PROJECTION}
     }`,
     {
-      orderId,
+      orderId: normalizedOrderId,
     }
   );
 }
+
+// ============================================================================
+// GET DONATION BY CASAKU TRANSACTION ID
+// ============================================================================
 
 export async function getDonationByTransactionId(
   transactionId: string
 ): Promise<DonationTransaction | null> {
-  return paymentSanityClient.fetch<
-    DonationTransaction | null
-  >(
+  const normalizedId = cleanText(transactionId, 250);
+
+  if (!normalizedId) {
+    return null;
+  }
+
+  return paymentSanityClient.fetch<DonationTransaction | null>(
     `*[
       _type == "donationTransaction" &&
-      transactionId == $transactionId
+      (
+        casakuTransactionId == $transactionId ||
+        transactionId == $transactionId
+      )
     ][0]{
       ${DONATION_PROJECTION}
     }`,
     {
-      transactionId,
+      transactionId: normalizedId,
     }
   );
 }
 
+// ============================================================================
+// GET DONATION BY SANITY ID
+// ============================================================================
+
 export async function getDonationById(
   id: string
 ): Promise<DonationTransaction | null> {
-  return paymentSanityClient.fetch<
-    DonationTransaction | null
-  >(
+  const normalizedId = cleanText(id, 250);
+
+  if (!normalizedId) {
+    return null;
+  }
+
+  return paymentSanityClient.fetch<DonationTransaction | null>(
     `*[
       _type == "donationTransaction" &&
       _id == $id
@@ -378,13 +390,13 @@ export async function getDonationById(
       ${DONATION_PROJECTION}
     }`,
     {
-      id,
+      id: normalizedId,
     }
   );
 }
 
 // ============================================================================
-// CHECK CASAKU
+// CHECK CASAKU TRANSACTION
 // ============================================================================
 
 export async function checkCasakuTransaction(
@@ -399,148 +411,169 @@ export async function checkCasakuTransaction(
     );
   }
 
-  const controller =
-    new AbortController();
+  const normalizedId = cleanText(transactionId, 250);
 
-  const timeout =
-    setTimeout(
-      () => {
-        controller.abort();
-      },
-      15_000
+  if (!normalizedId) {
+    throw new Error(
+      "ID transaksi Casaku kosong."
     );
+  }
+
+  const controller = new AbortController();
+
+  const timeout = setTimeout(() => {
+    controller.abort();
+  }, CASAKU_TIMEOUT_MS);
 
   try {
-    const response =
-      await fetch(
-        CASAKU_STATUS_URL,
-        {
-          method:
-            "POST",
+    const response = await fetch(CASAKU_STATUS_URL, {
+      method: "POST",
 
-          headers: {
-            "Content-Type":
-              "application/json",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "x-license-key": licenseKey,
+      },
 
-            Accept:
-              "application/json",
+      body: JSON.stringify({
+        transactionId: normalizedId,
+      }),
 
-            "x-license-key":
-              licenseKey,
-          },
+      cache: "no-store",
+      signal: controller.signal,
+    });
 
-          body:
-            JSON.stringify({
-              transactionId,
-            }),
+    const raw = await response.text();
 
-          cache:
-            "no-store",
-
-          signal:
-            controller.signal,
-        }
-      );
-
-    const raw =
-      await response.text();
-
-    let json: any =
-      null;
+    let json: any;
 
     try {
-      json =
-        raw
-          ? JSON.parse(
-              raw
-            )
-          : null;
+      json = raw ? JSON.parse(raw) : null;
     } catch {
       throw new Error(
-        "Respons Casaku bukan JSON yang valid."
+        `Respons Casaku bukan JSON valid. HTTP ${response.status}.`
+      );
+    }
+
+    if (!response.ok) {
+      const providerMessage = cleanText(
+        json?.message ||
+          json?.error ||
+          json?.errors?.[0]?.message,
+        500
+      );
+
+      throw new Error(
+        `Casaku HTTP ${response.status}: ${
+          providerMessage || "Gagal memeriksa transaksi."
+        }`
+      );
+    }
+
+    if (!json || typeof json !== "object") {
+      throw new Error(
+        "Respons pemeriksaan status Casaku kosong."
       );
     }
 
     if (
-      !response.ok
+      json.success === false ||
+      json.status === false
     ) {
       throw new Error(
         cleanText(
-          json?.message
-        ) ||
-          `Casaku HTTP ${response.status}`
+          json.message ||
+            json.error ||
+            "Casaku menolak pemeriksaan transaksi.",
+          500
+        )
       );
     }
 
     const data =
-      json?.data &&
-      typeof json.data ===
-        "object"
+      json.data && typeof json.data === "object"
         ? json.data
-        : json;
+        : json.result &&
+            typeof json.result === "object"
+          ? json.result
+          : json;
 
-    const returnedTransactionId =
-      cleanText(
-        data?.transactionId
-      );
+    const returnedTransactionId = cleanText(
+      data.transactionId ||
+        data.transaction_id,
+      250
+    );
 
     if (
       returnedTransactionId &&
-      returnedTransactionId !==
-        transactionId
+      returnedTransactionId !== normalizedId
     ) {
       throw new Error(
-        "Transaction ID Casaku tidak cocok."
+        "ID transaksi yang dikembalikan Casaku tidak cocok."
       );
     }
 
-    const returnedAmount =
-      safeNumber(
-        data?.totalAmount ??
-          data?.amount
-      );
+    const returnedAmount = firstPositiveNumber(
+      data.totalAmount,
+      data.total_amount,
+      data.paidAmount,
+      data.paid_amount,
+      data.amount
+    );
+
+    const statusValue =
+      data.status ||
+      data.paymentStatus ||
+      data.payment_status ||
+      data.transactionStatus ||
+      data.transaction_status;
+
+    const paidAtValue =
+      data.paidAt ||
+      data.paid_at ||
+      data.settledAt ||
+      data.settled_at;
+
+    const expiredAtValue =
+      data.expiredAt ||
+      data.expired_at;
 
     return {
-      status:
-        normalizeCasakuStatus(
-          data?.status
-        ),
+      status: normalizeCasakuStatus(statusValue),
 
-      transactionId,
+      transactionId: normalizedId,
 
-      amount:
-        returnedAmount,
+      amount: returnedAmount,
 
       paidAt:
-        cleanText(
-          data?.paidAt,
-          100
-        ) ||
-        null,
+        cleanText(paidAtValue, 100) || null,
 
       expiredAt:
-        cleanText(
-          data?.expiredAt,
-          100
-        ) ||
-        null,
+        cleanText(expiredAtValue, 100) || null,
 
-      packageName:
-        cleanText(
-          data?.packageName,
-          150
-        ),
+      packageName: cleanText(
+        data.packageName || data.package_name,
+        150
+      ),
 
-      appName:
-        cleanText(
-          data?.appName,
-          150
-        ),
+      appName: cleanText(
+        data.appName || data.app_name,
+        150
+      ),
     };
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.name === "AbortError"
+    ) {
+      throw new Error(
+        "Permintaan pemeriksaan status Casaku timeout."
+      );
+    }
+
+    throw error;
   } finally {
-    clearTimeout(
-      timeout
-    );
+    clearTimeout(timeout);
   }
 }
 
@@ -550,69 +583,59 @@ export async function checkCasakuTransaction(
 
 async function syncSupabaseStatus(
   orderId: string | undefined,
-  status:
-    | "pending"
-    | "success"
-    | "failed"
-) {
-  if (!orderId) {
+  status: "pending" | "success" | "failed"
+): Promise<void> {
+  const normalizedOrderId = cleanText(orderId, 250);
+
+  if (!normalizedOrderId) {
     return;
   }
 
   const supabaseUrl =
-    process.env.NEXT_PUBLIC_SUPABASE_URL;
+    process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
 
   const serviceRoleKey =
-    process.env.SUPABASE_SERVICE_ROLE_KEY;
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
 
-  if (
-    !supabaseUrl ||
-    !serviceRoleKey
-  ) {
+  if (!supabaseUrl || !serviceRoleKey) {
+    console.warn(
+      "[CASAKU] Supabase tidak disinkronkan: konfigurasi belum lengkap."
+    );
+
     return;
   }
 
   try {
-    const supabase =
-      createSupabaseClient(
-        supabaseUrl,
-        serviceRoleKey,
-        {
-          auth: {
-            autoRefreshToken:
-              false,
+    const supabase = createSupabaseClient(
+      supabaseUrl,
+      serviceRoleKey,
+      {
+        auth: {
+          autoRefreshToken: false,
+          persistSession: false,
+        },
+      }
+    );
 
-            persistSession:
-              false,
-          },
-        }
-      );
-
-    const {
-      error,
-    } =
-      await supabase
-        .from(
-          "donations"
-        )
-        .update({
-          status,
-        })
-        .eq(
-          "invoice_id",
-          orderId
-        );
+    const { error } = await supabase
+      .from("donations")
+      .update({
+        status,
+      })
+      .eq("invoice_id", normalizedOrderId);
 
     if (error) {
-      console.warn(
+      console.error(
         "[CASAKU] Supabase sync gagal:",
         error.message
       );
     }
   } catch (error) {
-    console.warn(
+    console.error(
       "[CASAKU] Supabase sync error:",
-      error
+      error instanceof Error
+        ? error.message
+        : error
     );
   }
 }
@@ -622,143 +645,172 @@ async function syncSupabaseStatus(
 // ============================================================================
 
 async function markTransactionSuccess(
-  transaction:
-    DonationTransaction,
+  transaction: DonationTransaction,
+  result: CasakuCheckResult
+): Promise<void> {
+  const donationAmount =
+    getDonationAmount(transaction);
 
-  result:
-    CasakuCheckResult
-) {
   const expectedAmount =
-    safeNumber(
-      transaction.paymentAmount ??
-        transaction.amount
+    getExpectedPaymentAmount(transaction);
+
+  if (donationAmount <= 0) {
+    throw new Error(
+      "Nominal donasi tidak valid."
+    );
+  }
+
+  if (expectedAmount <= 0) {
+    throw new Error(
+      "Nominal pembayaran transaksi tidak valid."
+    );
+  }
+
+  // Wajib ada nominal dari Casaku untuk verifikasi.
+  if (result.amount <= 0) {
+    throw new Error(
+      "Casaku tidak mengembalikan nominal pembayaran. Transaksi tidak dapat diverifikasi."
+    );
+  }
+
+  // Nominal pembayaran harus sama persis dengan data transaksi.
+  if (result.amount !== expectedAmount) {
+    throw new Error(
+      `Nominal pembayaran tidak cocok. Tersimpan: ${expectedAmount}, Casaku: ${result.amount}.`
+    );
+  }
+
+  const latest = await getDonationById(
+    transaction._id
+  );
+
+  if (!latest) {
+    throw new Error(
+      "Transaksi tidak ditemukan sebelum settlement."
+    );
+  }
+
+  if (latest.status === "success") {
+    await syncSupabaseStatus(
+      latest.orderId,
+      "success"
     );
 
-  if (
-    result.amount >
-      0 &&
-    expectedAmount >
-      0 &&
-    result.amount !==
-      expectedAmount
-  ) {
-    throw new Error(
-      `Nominal pembayaran tidak cocok. Expected ${expectedAmount}, received ${result.amount}.`
-    );
+    return;
   }
 
   const paidAt =
     result.paidAt ||
-    transaction.paidAt ||
+    latest.paidAt ||
     new Date().toISOString();
 
-  const patch: Record<
-    string,
-    unknown
-  > = {
-    status:
-      "success",
-
-    paymentProvider:
-      "casaku",
-
-    paymentMethod:
-      "qris",
-
-    paymentVerified:
-      true,
-
+  const patch: Record<string, unknown> = {
+    status: "success",
+    paymentProvider: "casaku",
+    paymentVerified: true,
     paidAt,
-
-    paidAmount:
-      expectedAmount,
-
-    updatedAt:
-      new Date().toISOString(),
+    paidAmount: result.amount,
+    updatedAt: new Date().toISOString(),
   };
 
   if (
-    result.packageName
+    !latest.paymentMethod &&
+    !latest.gatewayPaymentMethod
   ) {
-    patch.paymentPackageName =
-      result.packageName;
+    patch.paymentMethod = "qris";
+  }
+
+  if (result.packageName) {
+    patch.paymentPackageName = result.packageName;
+  }
+
+  if (result.appName) {
+    patch.paymentAppName = result.appName;
   }
 
   if (
-    result.appName
+    !latest.casakuTransactionId &&
+    latest.transactionId
   ) {
-    patch.paymentAppName =
-      result.appName;
+    patch.casakuTransactionId =
+      latest.transactionId;
   }
 
-  await paymentSanityClient
-    .patch(
-      transaction._id
-    )
-    .set(
-      patch
-    )
-    .commit();
+  try {
+    await paymentSanityClient
+      .patch(latest._id)
+      .ifRevisionId(requireRevision(latest))
+      .set(patch)
+      .commit();
+  } catch (error) {
+    // Jika ada proses lain yang lebih dahulu mengonfirmasi,
+    // jangan menimpa data yang sudah sukses.
+    const after = await getDonationById(latest._id);
+
+    if (after?.status !== "success") {
+      throw error;
+    }
+  }
 
   await syncSupabaseStatus(
-    transaction.orderId,
+    latest.orderId,
     "success"
   );
 }
 
 // ============================================================================
-// MARK FAILED
+// MARK PAYMENT FAILED
 // ============================================================================
 
 async function markTransactionFailed(
-  transaction:
-    DonationTransaction,
+  transaction: DonationTransaction,
+  result: CasakuCheckResult
+): Promise<void> {
+  const latest = await getDonationById(
+    transaction._id
+  );
 
-  result:
-    CasakuCheckResult
-) {
-  if (
-    transaction.status ===
-    "success"
-  ) {
+  if (!latest) {
+    throw new Error(
+      "Transaksi tidak ditemukan saat memperbarui status gagal."
+    );
+  }
+
+  // Status sukses tidak boleh diturunkan menjadi gagal.
+  if (latest.status === "success") {
     return;
   }
 
-  const patch: Record<
-    string,
-    unknown
-  > = {
-    status:
-      "failed",
-
-    paymentProvider:
-      "casaku",
-
-    paymentMethod:
-      "qris",
-
-    updatedAt:
-      new Date().toISOString(),
+  const patch: Record<string, unknown> = {
+    status: "failed",
+    paymentProvider: "casaku",
+    updatedAt: new Date().toISOString(),
   };
 
-  if (
-    result.expiredAt
-  ) {
-    patch.expiresAt =
-      result.expiredAt;
+  if (result.expiredAt) {
+    patch.expiresAt = result.expiredAt;
   }
 
-  await paymentSanityClient
-    .patch(
-      transaction._id
-    )
-    .set(
-      patch
-    )
-    .commit();
+  try {
+    await paymentSanityClient
+      .patch(latest._id)
+      .ifRevisionId(requireRevision(latest))
+      .set(patch)
+      .commit();
+  } catch (error) {
+    const after = await getDonationById(latest._id);
+
+    // Jika pembayaran sudah sukses melalui proses lain,
+    // jangan ubah statusnya.
+    if (after?.status !== "success") {
+      throw error;
+    }
+
+    return;
+  }
 
   await syncSupabaseStatus(
-    transaction.orderId,
+    latest.orderId,
     "failed"
   );
 }
@@ -768,245 +820,157 @@ async function markTransactionFailed(
 // ============================================================================
 
 async function creditProgram(
-  transaction:
-    DonationTransaction
+  transaction: DonationTransaction
 ): Promise<CreditResult> {
-  if (
-    transaction.programCreditedAt
-  ) {
-    return {
-      credited: false,
+  const current = await getDonationById(
+    transaction._id
+  );
 
-      reason:
-        "already_credited",
-    };
-  }
-
-  if (
-    !transaction.programId
-  ) {
-    return {
-      credited: false,
-
-      reason:
-        "no_program_reference",
-    };
-  }
-
-  const amount =
-    safeNumber(
-      transaction.amount
-    );
-
-  if (amount <= 0) {
-    return {
-      credited: false,
-
-      reason:
-        "invalid_amount",
-    };
-  }
-
-  // --------------------------------------------------------------------------
-  // Cek donor lebih dahulu.
-  //
-  // Ini juga membantu transaksi lama yang marker-nya belum ada,
-  // tetapi donor sudah terlanjur dimasukkan.
-  // --------------------------------------------------------------------------
-
-  const existingDonor =
-    await paymentSanityClient.fetch<
-      boolean
-    >(
-      `count(
-        *[
-          _type == "program" &&
-          _id == $programId &&
-          count(
-            donors[
-              transactionId == $transactionId ||
-              orderId == $orderId
-            ]
-          ) > 0
-        ]
-      ) > 0`,
-      {
-        programId:
-          transaction.programId,
-
-        transactionId:
-          transaction.transactionId ||
-          "",
-
-        orderId:
-          transaction.orderId ||
-          "",
-      }
-    );
-
-  // --------------------------------------------------------------------------
-  // Kalau donor sudah ada, jangan append lagi.
-  //
-  // Tetapi tetap set marker agar transaksi dianggap selesai direkonsiliasi.
-  // --------------------------------------------------------------------------
-
-  if (existingDonor) {
-    await paymentSanityClient
-      .patch(
-        transaction._id
-      )
-      .set({
-        programCreditedAt:
-          new Date().toISOString(),
-      })
-      .commit();
-
-    return {
-      credited: false,
-
-      reason:
-        "donor_already_exists",
-    };
-  }
-
-  const donor = {
-    _key:
-      crypto.randomUUID(),
-
-    _type:
-      "verifiedDonor",
-
-    name:
-      cleanText(
-        transaction.donorName,
-        150
-      ) ||
-      "Hamba Allah",
-
-    amount,
-
-    date:
-      formatDonationDate(
-        transaction.paidAt ||
-          new Date().toISOString()
-      ),
-
-    orderId:
-      transaction.orderId,
-
-    transactionId:
-      transaction.transactionId,
-  };
-
-  // --------------------------------------------------------------------------
-  // Ambil revision terbaru.
-  // --------------------------------------------------------------------------
-
-  const fresh =
-    await getDonationById(
-      transaction._id
-    );
-
-  if (!fresh) {
+  if (!current) {
     throw new Error(
       "Transaksi tidak ditemukan saat credit program."
     );
   }
 
-  if (
-    fresh.programCreditedAt
-  ) {
+  if (current.programCreditedAt) {
     return {
       credited: false,
-
-      reason:
-        "already_credited",
+      reason: "already_credited",
     };
   }
 
-  // --------------------------------------------------------------------------
-  // Program + marker transaction dibuat atomic.
-  //
-  // ifRevisionId mencegah dua request paralel mengkredit transaksi yang sama.
-  // --------------------------------------------------------------------------
+  if (current.status !== "success") {
+    return {
+      credited: false,
+      reason: "payment_not_success",
+    };
+  }
 
+  if (!current.programId) {
+    return {
+      credited: false,
+      reason: "no_program_reference",
+    };
+  }
+
+  const amount = getDonationAmount(current);
+
+  if (amount <= 0) {
+    return {
+      credited: false,
+      reason: "invalid_amount",
+    };
+  }
+
+  const transactionId =
+    getCasakuTransactionId(current);
+
+  // Cek apakah donor transaksi ini sudah ada di daftar program.
+  const donorExists =
+    await paymentSanityClient.fetch<{
+      alreadyExists: boolean;
+    } | null>(
+      `*[
+        _type == "program" &&
+        _id == $programId
+      ][0]{
+        "alreadyExists": count(
+          donors[
+            (
+              defined($transactionId) &&
+              transactionId == $transactionId
+            )
+            ||
+            (
+              defined($orderId) &&
+              orderId == $orderId
+            )
+          ]
+        ) > 0
+      }`,
+      {
+        programId: current.programId,
+        transactionId: transactionId || null,
+        orderId: current.orderId || null,
+      }
+    );
+
+  if (donorExists?.alreadyExists) {
+    await paymentSanityClient
+      .patch(current._id)
+      .ifRevisionId(requireRevision(current))
+      .set({
+        programCreditedAt: new Date().toISOString(),
+      })
+      .commit();
+
+    return {
+      credited: false,
+      reason: "donor_already_exists",
+    };
+  }
+
+  const donor = {
+    _key: randomUUID(),
+    _type: "verifiedDonor",
+
+    name:
+      cleanText(current.donorName, 150) ||
+      "Hamba Allah",
+
+    amount,
+
+    date: formatDonationDate(
+      current.paidAt ||
+        new Date().toISOString()
+    ),
+
+    orderId: current.orderId || "",
+
+    transactionId,
+  };
+
+  // Penambahan donor, penambahan saldo, dan marker transaksi
+  // dilakukan dalam satu transaksi Sanity.
+  // Revision check mencegah kredit ganda.
   try {
     await paymentSanityClient
       .transaction()
-
-      .patch(
-        transaction.programId,
-        (patch) =>
-          patch
-            .setIfMissing({
-              collectedAmount:
-                0,
-
-              collectedRaw:
-                0,
-
-              donors:
-                [],
-            })
-            .inc({
-              collectedAmount:
-                amount,
-
-              collectedRaw:
-                amount,
-            })
-            .append(
-              "donors",
-              [
-                donor,
-              ]
-            )
+      .patch(current.programId, (patch) =>
+        patch
+          .setIfMissing({
+            collectedAmount: 0,
+            collectedRaw: 0,
+            donors: [],
+          })
+          .inc({
+            collectedAmount: amount,
+            collectedRaw: amount,
+          })
+          .append("donors", [donor])
       )
-
-      .patch(
-        transaction._id,
-        (patch) => {
-          let next =
-            patch.set({
-              programCreditedAt:
-                new Date().toISOString(),
-            });
-
-          if (
-            fresh._rev
-          ) {
-            next =
-              next.ifRevisionId(
-                fresh._rev
-              );
-          }
-
-          return next;
-        }
+      .patch(current._id, (patch) =>
+        patch
+          .ifRevisionId(requireRevision(current))
+          .set({
+            programCreditedAt: new Date().toISOString(),
+          })
       )
-
       .commit();
 
     return {
       credited: true,
-
-      reason:
-        "credited",
+      reason: "credited",
     };
   } catch (error) {
-    const after =
-      await getDonationById(
-        transaction._id
-      );
+    const after = await getDonationById(
+      current._id
+    );
 
-    if (
-      after?.programCreditedAt
-    ) {
+    if (after?.programCreditedAt) {
       return {
         credited: false,
-
-        reason:
-          "already_credited",
+        reason: "already_credited",
       };
     }
 
@@ -1019,50 +983,51 @@ async function creditProgram(
 // ============================================================================
 
 async function creditFundraiser(
-  transaction:
-    DonationTransaction
+  transaction: DonationTransaction
 ): Promise<CreditResult> {
-  if (
-    transaction.fundraiserCreditedAt
-  ) {
+  const current = await getDonationById(
+    transaction._id
+  );
+
+  if (!current) {
+    throw new Error(
+      "Transaksi tidak ditemukan saat credit fundraiser."
+    );
+  }
+
+  if (current.fundraiserCreditedAt) {
     return {
       credited: false,
-
-      reason:
-        "already_credited",
+      reason: "already_credited",
     };
   }
 
-  const fundraiserPhone =
-    normalizePhone(
-      transaction.fundraiserPhone
-    );
+  if (current.status !== "success") {
+    return {
+      credited: false,
+      reason: "payment_not_success",
+    };
+  }
+
+  const fundraiserPhone = normalizePhone(
+    current.fundraiserPhone
+  );
 
   if (!fundraiserPhone) {
     return {
       credited: false,
-
-      reason:
-        "no_fundraiser",
+      reason: "no_fundraiser",
     };
   }
 
-  const phone62 =
-    fundraiserPhone.startsWith(
-      "0"
-    )
-      ? `62${fundraiserPhone.slice(
-          1
-        )}`
-      : fundraiserPhone;
+  const phone62 = fundraiserPhone.startsWith("0")
+    ? `62${fundraiserPhone.slice(1)}`
+    : fundraiserPhone;
 
-  const phonePlus62 =
-    `+${phone62}`;
+  const phonePlus62 = `+${phone62}`;
 
   const fundraiser =
-    await paymentSanityClient.fetch<
-      FundraiserDocument | null
-    >(
+    await paymentSanityClient.fetch<FundraiserDocument | null>(
       `*[
         _type == "fundraiser" &&
         (
@@ -1090,11 +1055,8 @@ async function creditFundraiser(
         feePaid
       }`,
       {
-        phone0:
-          fundraiserPhone,
-
+        phone0: fundraiserPhone,
         phone62,
-
         phonePlus62,
       }
     );
@@ -1102,187 +1064,105 @@ async function creditFundraiser(
   if (!fundraiser) {
     return {
       credited: false,
-
-      reason:
-        "fundraiser_not_found",
+      reason: "fundraiser_not_found",
     };
   }
 
   if (
     fundraiser.status &&
-    fundraiser.status !==
-      "active"
+    fundraiser.status !== "active"
   ) {
     return {
       credited: false,
-
-      reason:
-        "fundraiser_inactive",
+      reason: "fundraiser_inactive",
     };
   }
 
-  // --------------------------------------------------------------------------
-  // Kalau fundraiser hanya boleh mendukung program tertentu,
-  // pastikan program transaksi termasuk di dalamnya.
-  // --------------------------------------------------------------------------
-
   if (
-    Array.isArray(
-      fundraiser.supportedProgramIds
-    ) &&
-    fundraiser.supportedProgramIds.length >
-      0 &&
-    transaction.programId &&
+    Array.isArray(fundraiser.supportedProgramIds) &&
+    fundraiser.supportedProgramIds.length > 0 &&
+    current.programId &&
     !fundraiser.supportedProgramIds.includes(
-      transaction.programId
+      current.programId
     )
   ) {
     return {
       credited: false,
-
-      reason:
-        "program_not_supported",
+      reason: "program_not_supported",
     };
   }
 
   const donationAmount =
-    safeNumber(
-      transaction.amount
-    );
+    getDonationAmount(current);
 
-  const feePercentage =
-    Math.max(
-      0,
-      Math.min(
-        100,
-        safeNumber(
-          fundraiser.feePercentage
-        )
-      )
-    );
-
-  const feeAmount =
-    Math.round(
-      donationAmount *
-        (
-          feePercentage /
-          100
-        )
-    );
-
-  const freshTransaction =
-    await getDonationById(
-      transaction._id
-    );
-
-  if (
-    !freshTransaction
-  ) {
-    throw new Error(
-      "Transaksi tidak ditemukan saat credit fundraiser."
-    );
-  }
-
-  if (
-    freshTransaction.fundraiserCreditedAt
-  ) {
+  if (donationAmount <= 0) {
     return {
       credited: false,
-
-      reason:
-        "already_credited",
+      reason: "invalid_amount",
     };
   }
 
+  const feePercentage = Math.max(
+    0,
+    Math.min(
+      100,
+      safeNumber(fundraiser.feePercentage)
+    )
+  );
+
+  const feeAmount = Math.round(
+    donationAmount * (feePercentage / 100)
+  );
+
   try {
+    // Saldo fundraiser dan marker transaksi diperbarui secara atomik.
+    // Jika marker sudah berubah oleh proses lain, seluruh transaksi
+    // Sanity ini gagal sehingga saldo tidak bertambah dua kali.
     await paymentSanityClient
       .transaction()
-
-      .patch(
-        fundraiser._id,
-        (patch) =>
-          patch
-            .setIfMissing({
-              totalDanaDihimpun:
-                0,
-
-              totalTransaksiSukses:
-                0,
-
-              totalFee:
-                0,
-
-              sisaSaldoFee:
-                0,
-
-              feePaid:
-                0,
-            })
-            .inc({
-              totalDanaDihimpun:
-                donationAmount,
-
-              totalTransaksiSukses:
-                1,
-
-              totalFee:
-                feeAmount,
-
-              sisaSaldoFee:
-                feeAmount,
-            })
-            .set({
-              updatedAt:
-                new Date().toISOString(),
-            })
+      .patch(fundraiser._id, (patch) =>
+        patch
+          .setIfMissing({
+            totalDanaDihimpun: 0,
+            totalTransaksiSukses: 0,
+            totalFee: 0,
+            sisaSaldoFee: 0,
+            feePaid: 0,
+          })
+          .inc({
+            totalDanaDihimpun: donationAmount,
+            totalTransaksiSukses: 1,
+            totalFee: feeAmount,
+            sisaSaldoFee: feeAmount,
+          })
+          .set({
+            updatedAt: new Date().toISOString(),
+          })
       )
-
-      .patch(
-        transaction._id,
-        (patch) => {
-          let next =
-            patch.set({
-              fundraiserCreditedAt:
-                new Date().toISOString(),
-            });
-
-          if (
-            freshTransaction._rev
-          ) {
-            next =
-              next.ifRevisionId(
-                freshTransaction._rev
-              );
-          }
-
-          return next;
-        }
+      .patch(current._id, (patch) =>
+        patch
+          .ifRevisionId(requireRevision(current))
+          .set({
+            fundraiserCreditedAt:
+              new Date().toISOString(),
+          })
       )
-
       .commit();
 
     return {
       credited: true,
-
-      reason:
-        "credited",
-
+      reason: "credited",
       feeAmount,
     };
   } catch (error) {
-    const after =
-      await getDonationById(
-        transaction._id
-      );
+    const after = await getDonationById(
+      current._id
+    );
 
-    if (
-      after?.fundraiserCreditedAt
-    ) {
+    if (after?.fundraiserCreditedAt) {
       return {
         credited: false,
-
-        reason:
-          "already_credited",
+        reason: "already_credited",
       };
     }
 
@@ -1291,56 +1171,53 @@ async function creditFundraiser(
 }
 
 // ============================================================================
-// ENSURE CREDITS
+// ENSURE DONATION CREDITS
 // ============================================================================
 
 export async function ensureDonationCredits(
-  transaction:
-    DonationTransaction
+  transaction: DonationTransaction
 ) {
-  if (
-    transaction.status !==
-    "success"
-  ) {
+  const current = await getDonationById(
+    transaction._id
+  );
+
+  if (!current) {
+    throw new Error(
+      "Transaksi donasi tidak ditemukan."
+    );
+  }
+
+  if (current.status !== "success") {
     return {
       program: {
         credited: false,
-
-        reason:
-          "payment_not_success",
+        reason: "payment_not_success",
       } as CreditResult,
 
       fundraiser: {
         credited: false,
-
-        reason:
-          "payment_not_success",
+        reason: "payment_not_success",
       } as CreditResult,
     };
   }
 
-  const program =
-    await creditProgram(
-      transaction
-    );
+  // Kredit program terlebih dahulu.
+  const program = await creditProgram(current);
 
-  const refreshed =
-    await getDonationById(
-      transaction._id
-    );
+  // Ambil ulang transaksi untuk mendapatkan marker terbaru.
+  const refreshed = await getDonationById(
+    current._id
+  );
 
+  if (!refreshed) {
+    throw new Error(
+      "Transaksi tidak ditemukan setelah credit program."
+    );
+  }
+
+  // Kredit fundraiser.
   const fundraiser =
-    refreshed
-      ? await creditFundraiser(
-          refreshed
-        )
-      : {
-          credited:
-            false,
-
-          reason:
-            "transaction_not_found",
-        };
+    await creditFundraiser(refreshed);
 
   return {
     program,
@@ -1353,99 +1230,92 @@ export async function ensureDonationCredits(
 // ============================================================================
 
 export async function reconcileDonation(
-  transaction:
-    DonationTransaction
+  transaction: DonationTransaction
 ) {
+  // Selalu ambil data terbaru dari Sanity.
+  const current = await getDonationById(
+    transaction._id
+  );
+
+  if (!current) {
+    throw new Error(
+      "Transaksi donasi tidak ditemukan di Sanity."
+    );
+  }
+
   // --------------------------------------------------------------------------
-  // Kalau sudah success tetapi campaign/fundraiser belum ter-update,
-  // jangan tanya Casaku lagi.
-  // Langsung perbaiki credit-nya.
+  // SUDAH SUCCESS
+  //
+  // Perbaiki kredit program/fundraiser yang belum selesai.
+  // Status sukses tidak perlu diperiksa ulang ke Casaku.
   // --------------------------------------------------------------------------
 
-  if (
-    transaction.status ===
-    "success"
-  ) {
+  if (current.status === "success") {
     const credits =
-      await ensureDonationCredits(
-        transaction
-      );
+      await ensureDonationCredits(current);
 
     return {
-      status:
-        "success",
-
-      casakuStatus:
-        "paid" as CasakuStatus,
-
+      status: "success" as const,
+      casakuStatus: "paid" as CasakuStatus,
       credits,
-
-      transaction:
-        await getDonationById(
-          transaction._id
-        ),
+      transaction: await getDonationById(current._id),
     };
   }
 
+  // --------------------------------------------------------------------------
+  // VALIDASI ID CASAKU
+  // --------------------------------------------------------------------------
+
   const transactionId =
-    cleanText(
-      transaction.transactionId,
-      250
-    );
+    getCasakuTransactionId(current);
 
   if (!transactionId) {
     throw new Error(
-      "transactionId Casaku tidak ditemukan."
+      "ID transaksi Casaku tidak ditemukan. Periksa casakuTransactionId atau transactionId di Sanity."
     );
   }
 
-  const casaku =
-    await checkCasakuTransaction(
-      transactionId
-    );
+  // --------------------------------------------------------------------------
+  // CHECK STATUS KE CASAKU
+  // --------------------------------------------------------------------------
+
+  const casaku = await checkCasakuTransaction(
+    transactionId
+  );
 
   // --------------------------------------------------------------------------
   // PAID
   // --------------------------------------------------------------------------
 
-  if (
-    casaku.status ===
-    "paid"
-  ) {
+  if (casaku.status === "paid") {
     await markTransactionSuccess(
-      transaction,
+      current,
       casaku
     );
 
     const paidTransaction =
-      await getDonationById(
-        transaction._id
-      );
+      await getDonationById(current._id);
 
     if (!paidTransaction) {
       throw new Error(
-        "Transaksi tidak ditemukan setelah settlement."
+        "Transaksi tidak ditemukan setelah settlement pembayaran."
+      );
+    }
+
+    if (paidTransaction.status !== "success") {
+      throw new Error(
+        "Status pembayaran belum berhasil diperbarui di Sanity."
       );
     }
 
     const credits =
-      await ensureDonationCredits(
-        paidTransaction
-      );
+      await ensureDonationCredits(paidTransaction);
 
     return {
-      status:
-        "success",
-
-      casakuStatus:
-        casaku.status,
-
+      status: "success" as const,
+      casakuStatus: casaku.status,
       credits,
-
-      transaction:
-        await getDonationById(
-          transaction._id
-        ),
+      transaction: await getDonationById(current._id),
     };
   }
 
@@ -1454,30 +1324,37 @@ export async function reconcileDonation(
   // --------------------------------------------------------------------------
 
   if (
-    casaku.status ===
-      "expired" ||
-    casaku.status ===
-      "cancel"
+    casaku.status === "expired" ||
+    casaku.status === "cancel"
   ) {
     await markTransactionFailed(
-      transaction,
+      current,
       casaku
     );
 
+    const latest = await getDonationById(
+      current._id
+    );
+
+    // Bisa saja transaksi sudah sukses melalui webhook
+    // ketika proses reconcile berjalan.
+    if (latest?.status === "success") {
+      const credits =
+        await ensureDonationCredits(latest);
+
+      return {
+        status: "success" as const,
+        casakuStatus: "paid" as CasakuStatus,
+        credits,
+        transaction: await getDonationById(current._id),
+      };
+    }
+
     return {
-      status:
-        "failed",
-
-      casakuStatus:
-        casaku.status,
-
-      credits:
-        null,
-
-      transaction:
-        await getDonationById(
-          transaction._id
-        ),
+      status: "failed" as const,
+      casakuStatus: casaku.status,
+      credits: null,
+      transaction: latest,
     };
   }
 
@@ -1486,15 +1363,9 @@ export async function reconcileDonation(
   // --------------------------------------------------------------------------
 
   return {
-    status:
-      "pending",
-
-    casakuStatus:
-      "pending" as CasakuStatus,
-
-    credits:
-      null,
-
-    transaction,
+    status: "pending" as const,
+    casakuStatus: "pending" as CasakuStatus,
+    credits: null,
+    transaction: await getDonationById(current._id),
   };
 }

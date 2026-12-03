@@ -1,35 +1,49 @@
 
-import { NextResponse } from 'next/server';
-import { createClient } from '@sanity/client';
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { NextResponse } from "next/server";
+import {
+  createHmac,
+  timingSafeEqual,
+} from "node:crypto";
 
-export const dynamic = 'force-dynamic';
+import {
+  paymentSanityClient,
+  getDonationByTransactionId,
+  getDonationById,
+  ensureDonationCredits,
+  type DonationTransaction,
+} from "@/lib/payments/casaku-settlement";
+
+// ============================================================================
+// NEXT CONFIG
+// ============================================================================
+
+export const dynamic = "force-dynamic";
 export const revalidate = 0;
-export const runtime = 'nodejs';
+export const runtime = "nodejs";
 
-// ============================================================
+// ============================================================================
 // CONFIGURATION
-// ============================================================
+// ============================================================================
 
-const SANITY_TOKEN = process.env.SANITY_API_WRITE_TOKEN || '';
-const WEBHOOK_SECRET = process.env.CASAKU_WEBHOOK_SECRET || '';
-const FONNTE_TOKEN = process.env.FONNTE_API_TOKEN || '';
+const WEBHOOK_SECRET =
+  process.env.CASAKU_WEBHOOK_SECRET?.trim() || "";
+
+const FONNTE_TOKEN =
+  process.env.FONNTE_API_TOKEN?.trim() || "";
 
 const SITE_URL = (
-  process.env.NEXT_PUBLIC_SITE_URL || 'https://www.bma.or.id'
-).replace(/\/$/, '');
+  process.env.NEXT_PUBLIC_SITE_URL ||
+  "https://www.bma.or.id"
+).replace(/\/$/, "");
 
-const client = createClient({
-  projectId: process.env.NEXT_PUBLIC_SANITY_PROJECT_ID || 'im4qx3kd',
-  dataset: process.env.NEXT_PUBLIC_SANITY_DATASET || 'production',
-  apiVersion: '2026-09-24',
-  useCdn: false,
-  token: SANITY_TOKEN,
-});
+const FONNTE_API_URL =
+  "https://api.fonnte.com/send";
 
-// ============================================================
+const FONNTE_LOCK_TIMEOUT_MS = 5 * 60 * 1000;
+
+// ============================================================================
 // TYPES
-// ============================================================
+// ============================================================================
 
 interface WebhookPayload {
   transactionId?: string;
@@ -40,33 +54,22 @@ interface WebhookPayload {
   paidAt?: string;
 }
 
-interface Transaction {
-  _id: string;
-  _rev: string;
-  orderId?: string;
-  casakuTransactionId?: string;
-  status?: string;
-  donorName?: string;
-  donorPhone?: string;
-  amount?: number;
-  totalAmount?: number;
-  paymentMethod?: string;
-  gatewayPaymentMethod?: string;
+interface WebhookTransaction
+  extends DonationTransaction {
   bankName?: string;
   slug?: string;
-  programSlug?: string;
   programName?: string;
   fonnteNotificationStatus?: string;
+  fonnteNotificationAttemptedAt?: string;
 }
 
-interface Program {
-  _id: string;
+interface ProgramTitleResult {
   title?: string;
 }
 
-// ============================================================
+// ============================================================================
 // RESPONSE
-// ============================================================
+// ============================================================================
 
 function response(
   data: Record<string, unknown>,
@@ -75,32 +78,46 @@ function response(
   return NextResponse.json(data, {
     status,
     headers: {
-      'Cache-Control': 'no-store, no-cache, must-revalidate',
+      "Cache-Control":
+        "no-store, no-cache, must-revalidate",
+      Pragma: "no-cache",
+      Expires: "0",
     },
   });
 }
 
-// ============================================================
+// ============================================================================
 // HELPERS
-// ============================================================
+// ============================================================================
 
-function str(value: unknown, fallback = ''): string {
-  return typeof value === 'string' && value.trim()
-    ? value.trim()
-    : fallback;
+function str(
+  value: unknown,
+  fallback = ""
+): string {
+  const result = String(value ?? "").trim();
+
+  return result || fallback;
 }
 
-function amount(value: unknown): number {
+function safeAmount(value: unknown): number {
   const result = Number(value);
-  return Number.isFinite(result) ? Math.floor(result) : 0;
+
+  if (
+    !Number.isFinite(result) ||
+    result < 0
+  ) {
+    return 0;
+  }
+
+  return Math.floor(result);
 }
 
 function normalizePhone(value: unknown): string {
-  let phone = String(value ?? '').replace(/\D/g, '');
+  let phone = String(value ?? "").replace(/\D/g, "");
 
-  if (phone.startsWith('0')) {
+  if (phone.startsWith("0")) {
     phone = `62${phone.slice(1)}`;
-  } else if (phone.startsWith('8')) {
+  } else if (phone.startsWith("8")) {
     phone = `62${phone}`;
   }
 
@@ -108,643 +125,880 @@ function normalizePhone(value: unknown): string {
 }
 
 function jakartaDate(date: Date): string {
-  return date.toLocaleDateString('id-ID', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'Asia/Jakarta',
-  });
+  return new Intl.DateTimeFormat("id-ID", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "Asia/Jakarta",
+  }).format(date);
 }
 
 function jakartaTime(date: Date): string {
-  return date.toLocaleTimeString('id-ID', {
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'Asia/Jakarta',
-  });
+  return new Intl.DateTimeFormat("id-ID", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Jakarta",
+  }).format(date);
 }
 
-function paymentLabel(transaction: Transaction): string {
+function isPaid(status: unknown): boolean {
+  return [
+    "success",
+    "paid",
+    "completed",
+  ].includes(
+    str(status).toLowerCase()
+  );
+}
+
+function getPaymentLabel(
+  transaction: WebhookTransaction
+): string {
   const method = str(
     transaction.bankName ||
-    transaction.paymentMethod ||
-    transaction.gatewayPaymentMethod,
-    'QRIS'
+      transaction.paymentMethod ||
+      transaction.gatewayPaymentMethod,
+    "QRIS"
   );
 
-  if (method.toLowerCase() === 'qris') return 'QRIS';
-  if (method.toLowerCase() === 'ewallet') {
-    return 'Transfer Bank / E-Wallet';
+  const normalized = method.toLowerCase();
+
+  if (normalized === "qris") {
+    return "QRIS";
+  }
+
+  if (
+    normalized === "ewallet" ||
+    normalized === "e-wallet"
+  ) {
+    return "E-Wallet";
   }
 
   return method.toUpperCase();
 }
 
-function isPaid(status: unknown): boolean {
-  return ['success', 'paid', 'completed'].includes(
-    str(status).toLowerCase()
-  );
+function parsePaidAt(value: unknown): Date {
+  const raw = str(value);
+
+  if (raw) {
+    const parsed = new Date(raw);
+
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed;
+    }
+  }
+
+  return new Date();
 }
 
-// ============================================================
+// ============================================================================
 // CASAKU SIGNATURE
-// ============================================================
+// ============================================================================
 
 function verifySignature(
   rawBody: string,
   signature: string
 ): boolean {
-  if (!WEBHOOK_SECRET || !signature) return false;
+  if (!WEBHOOK_SECRET || !signature) {
+    return false;
+  }
 
   try {
-    const normalized = signature.trim();
+    // Mendukung format:
+    // abcdef...
+    // sha256=abcdef...
+    const normalized = signature
+      .trim()
+      .replace(/^sha256=/i, "");
 
     if (!/^[a-fA-F0-9]{64}$/.test(normalized)) {
       return false;
     }
 
-    const expected = createHmac('sha256', WEBHOOK_SECRET)
-      .update(rawBody, 'utf8')
+    const expected = createHmac(
+      "sha256",
+      WEBHOOK_SECRET
+    )
+      .update(rawBody, "utf8")
       .digest();
 
-    const received = Buffer.from(normalized, 'hex');
+    const received = Buffer.from(
+      normalized,
+      "hex"
+    );
 
-    return (
-      received.length === expected.length &&
-      timingSafeEqual(received, expected)
+    if (
+      received.length !== expected.length
+    ) {
+      return false;
+    }
+
+    return timingSafeEqual(
+      received,
+      expected
     );
   } catch (error) {
-    console.error('[Casaku] Signature error:', error);
+    console.error(
+      "[CASAKU WEBHOOK] Signature error:",
+      error
+    );
+
     return false;
   }
 }
 
-// ============================================================
+// ============================================================================
+// FIND DONATION
+// ============================================================================
+
+async function findDonation(
+  casakuTransactionId: string
+): Promise<WebhookTransaction | null> {
+  const transaction =
+    await getDonationByTransactionId(
+      casakuTransactionId
+    );
+
+  return transaction as WebhookTransaction | null;
+}
+
+// ============================================================================
 // GET PROGRAM TITLE
-// ============================================================
+// ============================================================================
 
 async function getProgramTitle(
-  slug: string,
-  fallback: string
+  transaction: WebhookTransaction
 ): Promise<string> {
-  if (!slug) return fallback;
+  const fallback = str(
+    transaction.programName,
+    "Program Donasi BMA"
+  );
+
+  const slug = str(
+    transaction.programSlug ||
+      transaction.campaignSlug ||
+      transaction.slug
+  ).toLowerCase();
+
+  if (!slug) {
+    return fallback;
+  }
 
   try {
-    const result = await client.fetch<{ title?: string } | null>(
-      `*[
-        _type in ["program", "campaign"] &&
-        (slug.current == $slug || _id == $slug)
-      ][0]{title}`,
-      { slug }
-    );
+    const result =
+      await paymentSanityClient.fetch<ProgramTitleResult | null>(
+        `*[
+          _type in ["program", "campaign"] &&
+          (
+            slug.current == $slug ||
+            _id == $slug
+          )
+        ][0]{
+          title
+        }`,
+        { slug }
+      );
 
     return str(result?.title, fallback);
   } catch (error) {
-    console.error('[Casaku] Program title error:', error);
+    console.error(
+      "[CASAKU WEBHOOK] Program title error:",
+      error
+    );
+
     return fallback;
   }
 }
 
-// ============================================================
-// FONNTE NOTIFICATION
-// ============================================================
+// ============================================================================
+// SEND FONNTE
+// ============================================================================
 
 async function sendFonnte(
-  transaction: Transaction,
+  transaction: WebhookTransaction,
   paidAt: Date
 ): Promise<boolean> {
   if (!FONNTE_TOKEN) {
-    console.warn('[Fonnte] Token belum dikonfigurasi.');
+    console.warn(
+      "[FONNTE] FONNTE_API_TOKEN belum dikonfigurasi."
+    );
+
     return false;
   }
 
-  const phone = normalizePhone(transaction.donorPhone);
-
-  if (!phone || phone.length < 10) {
-    console.warn('[Fonnte] Nomor donatur tidak valid.');
-    return false;
-  }
-
-  const programSlug = str(
-    transaction.programSlug || transaction.slug
-  ).toLowerCase();
-
-  const programTitle = await getProgramTitle(
-    programSlug,
-    str(transaction.programName, 'Program Donasi BMA')
+  const phone = normalizePhone(
+    transaction.donorPhone
   );
 
-  const donorName = str(transaction.donorName, 'Hamba Allah');
-  const orderId = str(transaction.orderId, transaction._id);
-  const donationAmount = amount(transaction.amount);
+  if (!phone || phone.length < 10) {
+    console.warn(
+      "[FONNTE] Nomor WhatsApp donatur tidak valid."
+    );
+
+    return false;
+  }
+
+  const donorName = str(
+    transaction.donorName,
+    "Hamba Allah"
+  );
+
+  const orderId = str(
+    transaction.orderId,
+    transaction._id
+  );
+
+  const donationAmount = safeAmount(
+    transaction.amount
+  );
+
+  const programTitle =
+    await getProgramTitle(transaction);
 
   const message =
     `*DONASI BERHASIL DITERIMA* 🎉\n\n` +
     `Alhamdulillah, jazakumullahu khairan *${donorName}*.\n\n` +
-    `Donasi Anda telah berhasil kami verifikasi.\n\n` +
+    `Donasi Anda telah berhasil kami verifikasi dan tercatat di sistem Baitul Maal Al Muttaqin.\n\n` +
     `📝 *No. Invoice:* ${orderId}\n` +
     `📌 *Program:* ${programTitle}\n` +
-    `💰 *Nominal:* Rp ${donationAmount.toLocaleString('id-ID')}\n` +
-    `💳 *Metode:* ${paymentLabel(transaction)}\n` +
+    `💰 *Nominal Donasi:* Rp ${donationAmount.toLocaleString("id-ID")}\n` +
+    `💳 *Metode:* ${getPaymentLabel(transaction)}\n` +
     `⏰ *Tanggal:* ${jakartaDate(paidAt)} - ${jakartaTime(paidAt)} WIB\n\n` +
-    `Semoga menjadi amal jariyah yang berlipat ganda dan mendatangkan keberkahan. Aamiin.\n\n` +
+    `Jazakumullahu khairan atas kepercayaan dan kebaikan Anda. Semoga Allah menerima amal ini dan menjadikannya amal jariyah yang penuh keberkahan. Aamiin.\n\n` +
     `*Baitul Maal Al Muttaqin*\n${SITE_URL}`;
 
   try {
-    const res = await fetch('https://api.fonnte.com/send', {
-      method: 'POST',
-      headers: {
-        Authorization: FONNTE_TOKEN,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        target: phone,
-        message,
-        countryCode: '62',
-      }),
-      cache: 'no-store',
-      signal: AbortSignal.timeout(5000),
-    });
+    const controller = new AbortController();
 
-    const result = await res.json().catch(() => null);
+    const timeout = setTimeout(() => {
+      controller.abort();
+    }, 10000);
 
-    if (!res.ok || result?.status === false) {
-      console.error('[Fonnte] Gagal:', {
-        status: res.status,
-        result,
+    let res: Response;
+
+    try {
+      res = await fetch(FONNTE_API_URL, {
+        method: "POST",
+
+        headers: {
+          Authorization: FONNTE_TOKEN,
+          "Content-Type": "application/json",
+        },
+
+        body: JSON.stringify({
+          target: phone,
+          message,
+          countryCode: "62",
+        }),
+
+        cache: "no-store",
+        signal: controller.signal,
       });
+    } finally {
+      clearTimeout(timeout);
+    }
+
+    const result = await res
+      .json()
+      .catch(() => null);
+
+    if (
+      !res.ok ||
+      result?.status === false
+    ) {
+      console.error(
+        "[FONNTE] Pengiriman gagal:",
+        {
+          httpStatus: res.status,
+          result,
+        }
+      );
+
       return false;
     }
 
     return true;
   } catch (error) {
-    console.error('[Fonnte] Error:', error);
+    console.error(
+      "[FONNTE] Pengiriman error:",
+      error
+    );
+
     return false;
   }
 }
 
-// ============================================================
+// ============================================================================
 // PROCESS WHATSAPP NOTIFICATION
-// ============================================================
+//
+// Menggunakan status:
+// pending -> sending -> sent / failed
+//
+// Status sending yang lebih lama dari 5 menit dapat dicoba kembali.
+// ============================================================================
 
 async function processNotification(
   transactionId: string,
   paidAt: Date
 ): Promise<boolean> {
   try {
-    const transaction = await client.fetch<Transaction | null>(
-      `*[
-        _type == "donationTransaction" &&
-        _id == $id
-      ][0]{
-        _id,
-        _rev,
-        orderId,
-        donorName,
-        donorPhone,
-        amount,
-        paymentMethod,
-        gatewayPaymentMethod,
-        bankName,
-        slug,
-        programSlug,
-        programName,
-        fonnteNotificationStatus
-      }`,
-      { id: transactionId }
-    );
+    let transaction =
+      await getDonationById(
+        transactionId
+      ) as WebhookTransaction | null;
 
-    if (!transaction) return false;
+    if (!transaction) {
+      console.warn(
+        "[FONNTE] Transaksi tidak ditemukan:",
+        transactionId
+      );
 
-    const current = str(
+      return false;
+    }
+
+    if (!isPaid(transaction.status)) {
+      return false;
+    }
+
+    const currentStatus = str(
       transaction.fonnteNotificationStatus,
-      'pending'
+      "pending"
     ).toLowerCase();
 
-    if (current === 'sent' || current === 'skipped') {
+    if (
+      currentStatus === "sent" ||
+      currentStatus === "skipped"
+    ) {
       return true;
     }
 
     if (!str(transaction.donorPhone)) {
-      await client
+      await paymentSanityClient
         .patch(transaction._id)
         .set({
-          fonnteNotificationStatus: 'skipped',
-          fonnteNotificationError: 'Nomor WhatsApp kosong.',
+          fonnteNotificationStatus: "skipped",
+          fonnteNotificationError:
+            "Nomor WhatsApp donatur kosong.",
+          fonnteNotificationUpdatedAt:
+            new Date().toISOString(),
         })
         .commit();
 
       return true;
     }
 
-    // Klaim pengiriman agar callback bersamaan tidak
-    // mengirim pesan yang sama secara bersamaan.
+    // ------------------------------------------------------------------------
+    // Hindari pengiriman ganda.
+    // Jika status sending masih baru, proses lain mungkin sedang mengirim.
+    // Jika sudah lebih dari 5 menit, izinkan percobaan ulang.
+    // ------------------------------------------------------------------------
+
+    if (
+      currentStatus === "sending" &&
+      transaction.fonnteNotificationAttemptedAt
+    ) {
+      const attemptedAt = new Date(
+        transaction.fonnteNotificationAttemptedAt
+      ).getTime();
+
+      const age = Date.now() - attemptedAt;
+
+      if (
+        Number.isFinite(age) &&
+        age >= 0 &&
+        age < FONNTE_LOCK_TIMEOUT_MS
+      ) {
+        return false;
+      }
+    }
+
     const claimedAt = new Date().toISOString();
 
-    await client
+    // Klaim pengiriman berdasarkan revision terbaru.
+    await paymentSanityClient
       .patch(transaction._id)
-      .ifRevisionId(transaction._rev)
+      .ifRevisionId(transaction._rev!)
       .set({
-        fonnteNotificationStatus: 'sending',
+        fonnteNotificationStatus: "sending",
         fonnteNotificationAttemptedAt: claimedAt,
-        fonnteNotificationError: '',
+        fonnteNotificationError: "",
       })
       .commit();
 
-    const sent = await sendFonnte(transaction, paidAt);
-
-    const latest = await client.fetch<{
-      _id: string;
-      _rev: string;
-    } | null>(
-      `*[_type == "donationTransaction" && _id == $id][0]{
-        _id,
-        _rev
-      }`,
-      { id: transactionId }
+    const sent = await sendFonnte(
+      transaction,
+      paidAt
     );
 
-    if (!latest) return false;
+    const latest = await getDonationById(
+      transaction._id
+    );
 
-    await client
+    if (!latest) {
+      return false;
+    }
+
+    await paymentSanityClient
       .patch(latest._id)
-      .ifRevisionId(latest._rev)
+      .ifRevisionId(latest._rev!)
       .set({
-        fonnteNotificationStatus: sent ? 'sent' : 'failed',
+        fonnteNotificationStatus: sent
+          ? "sent"
+          : "failed",
+
         fonnteNotificationSentAt: sent
           ? new Date().toISOString()
-          : '',
+          : null,
+
         fonnteNotificationError: sent
-          ? ''
-          : 'Pengiriman WhatsApp gagal. Perlu percobaan ulang.',
+          ? ""
+          : "Pengiriman WhatsApp gagal. Perlu percobaan ulang.",
+
+        fonnteNotificationUpdatedAt:
+          new Date().toISOString(),
       })
       .commit();
 
     return sent;
   } catch (error) {
-    console.error('[Fonnte] Notification processing error:', error);
+    console.error(
+      "[FONNTE] Notification processing error:",
+      error
+    );
+
     return false;
   }
 }
 
-// ============================================================
-// CASAKU WEBHOOK
-// ============================================================
+// ============================================================================
+// SETTLE PAYMENT
+//
+// Status transaksi dan payment verification disimpan terlebih dahulu.
+// Kredit program/fundraiser menggunakan ensureDonationCredits().
+//
+// Fungsi kredit yang sama juga digunakan oleh Cron reconcile.
+// ============================================================================
+
+async function settlePayment(
+  transaction: WebhookTransaction,
+  casakuTransactionId: string,
+  paidAmount: number,
+  paidAt: Date,
+  packageName: string,
+  appName: string
+) {
+  const donationAmount = safeAmount(
+    transaction.amount
+  );
+
+  const expectedAmount = safeAmount(
+    transaction.totalAmount ??
+      transaction.paymentAmount ??
+      transaction.amount
+  );
+
+  if (donationAmount <= 0) {
+    throw new Error(
+      "Nominal donasi pada transaksi tidak valid."
+    );
+  }
+
+  if (expectedAmount <= 0) {
+    throw new Error(
+      "Nominal pembayaran pada transaksi tidak valid."
+    );
+  }
+
+  if (paidAmount !== expectedAmount) {
+    throw new Error(
+      `Nominal pembayaran tidak cocok. Tersimpan ${expectedAmount}, diterima ${paidAmount}.`
+    );
+  }
+
+  const latest = await getDonationById(
+    transaction._id
+  );
+
+  if (!latest) {
+    throw new Error(
+      "Transaksi tidak ditemukan sebelum settlement."
+    );
+  }
+
+  // Jika sudah sukses, jangan menulis status lagi.
+  // Cukup lanjutkan pemeriksaan kredit.
+  if (!isPaid(latest.status)) {
+    const patch: Record<string, unknown> = {
+      status: "success",
+      paymentProvider: "casaku",
+      paymentVerified: true,
+      paidAt: paidAt.toISOString(),
+      paidAmount,
+      updatedAt: new Date().toISOString(),
+      webhookProcessedAt: new Date().toISOString(),
+    };
+
+    // Simpan ID Casaku utama untuk data lama.
+    if (!latest.casakuTransactionId) {
+      patch.casakuTransactionId =
+        casakuTransactionId;
+    }
+
+    if (packageName) {
+      patch.paymentPackageName = packageName;
+    }
+
+    if (appName) {
+      patch.paymentAppName = appName;
+    }
+
+    await paymentSanityClient
+      .patch(latest._id)
+      .ifRevisionId(latest._rev!)
+      .set(patch)
+      .commit();
+  }
+
+  // Ambil dokumen terbaru setelah status success.
+  const paidTransaction =
+    await getDonationById(
+      transaction._id
+    );
+
+  if (!paidTransaction) {
+    throw new Error(
+      "Transaksi tidak ditemukan setelah status pembayaran diperbarui."
+    );
+  }
+
+  if (!isPaid(paidTransaction.status)) {
+    throw new Error(
+      "Status pembayaran belum berhasil tersimpan."
+    );
+  }
+
+  // Kredit program dan fundraiser menggunakan fungsi settlement bersama.
+  const credits = await ensureDonationCredits(
+    paidTransaction
+  );
+
+  return {
+    transaction: paidTransaction,
+    credits,
+  };
+}
+
+// ============================================================================
+// CASAKU WEBHOOK POST
+// ============================================================================
 
 export async function POST(request: Request) {
   try {
-    // 1. CONFIGURATION
-    if (!SANITY_TOKEN) {
-      console.error('[Casaku] SANITY_API_WRITE_TOKEN kosong.');
-      return response({
-        success: false,
-        error: 'Database configuration error.',
-      }, 500);
-    }
+    // ========================================================================
+    // 1. VALIDATE CONFIGURATION
+    // ========================================================================
 
     if (!WEBHOOK_SECRET) {
-      console.error('[Casaku] CASAKU_WEBHOOK_SECRET kosong.');
-      return response({
-        success: false,
-        error: 'Webhook configuration error.',
-      }, 500);
+      console.error(
+        "[CASAKU WEBHOOK] CASAKU_WEBHOOK_SECRET belum dikonfigurasi."
+      );
+
+      return response(
+        {
+          success: false,
+          error: "Webhook configuration error.",
+        },
+        500
+      );
     }
 
-    // 2. RAW BODY
+    // ========================================================================
+    // 2. READ RAW BODY
+    // ========================================================================
+
     const rawBody = await request.text();
 
     if (!rawBody) {
-      return response({
-        success: false,
-        error: 'Empty webhook payload.',
-      }, 400);
+      return response(
+        {
+          success: false,
+          error: "Empty webhook payload.",
+        },
+        400
+      );
     }
 
-    // 3. SIGNATURE
+    // ========================================================================
+    // 3. VERIFY SIGNATURE
+    // ========================================================================
+
     const signature =
-      request.headers.get('x-casaku-signature') || '';
+      request.headers.get(
+        "x-casaku-signature"
+      ) || "";
 
-    if (!verifySignature(rawBody, signature)) {
-      console.warn('[Casaku] Signature tidak valid.');
+    if (
+      !verifySignature(
+        rawBody,
+        signature
+      )
+    ) {
+      console.warn(
+        "[CASAKU WEBHOOK] Signature tidak valid."
+      );
 
-      return response({
-        success: false,
-        error: 'Invalid signature.',
-      }, 401);
+      return response(
+        {
+          success: false,
+          error: "Invalid signature.",
+        },
+        401
+      );
     }
 
-    // 4. PARSE
+    // ========================================================================
+    // 4. PARSE JSON
+    // ========================================================================
+
     let body: WebhookPayload;
 
     try {
       body = JSON.parse(rawBody);
     } catch {
-      return response({
-        success: false,
-        error: 'Invalid JSON.',
-      }, 400);
+      return response(
+        {
+          success: false,
+          error: "Invalid JSON payload.",
+        },
+        400
+      );
     }
 
-    const casakuId = str(body.transactionId);
-    const webhookStatus = str(body.status).toLowerCase();
-    const webhookAmount = amount(body.amount);
+    const casakuId = str(
+      body.transactionId
+    );
+
+    const webhookStatus = str(
+      body.status
+    ).toLowerCase();
+
+    const webhookAmount = safeAmount(
+      body.amount
+    );
 
     if (!casakuId) {
-      return response({
-        success: false,
-        error: 'Transaction ID is missing.',
-      }, 400);
+      return response(
+        {
+          success: false,
+          error: "Casaku transaction ID is missing.",
+        },
+        400
+      );
     }
 
-    // Casaku mengirim webhook ketika status paid.
-    if (webhookStatus !== 'paid') {
+    // ========================================================================
+    // 5. HANDLE STATUS
+    // ========================================================================
+
+    if (
+      ![
+        "paid",
+        "success",
+        "completed",
+      ].includes(webhookStatus)
+    ) {
+      console.info(
+        "[CASAKU WEBHOOK] Status diabaikan:",
+        {
+          casakuId,
+          webhookStatus,
+        }
+      );
+
+      // Status selain paid tidak perlu diproses sebagai pembayaran sukses.
       return response({
         success: true,
         ignored: true,
-        status: webhookStatus,
+        transactionId: casakuId,
+        status: webhookStatus || "unknown",
       });
     }
 
-    if (webhookAmount < 1) {
-      return response({
-        success: false,
-        error: 'Invalid payment amount.',
-      }, 400);
+    if (webhookAmount <= 0) {
+      return response(
+        {
+          success: false,
+          error: "Invalid payment amount.",
+        },
+        422
+      );
     }
 
-    // 5. FIND TRANSACTION
-    const transaction = await client.fetch<Transaction | null>(
-      `*[
-        _type == "donationTransaction" &&
-        casakuTransactionId == $casakuId
-      ][0]{
-        _id,
-        _rev,
-        orderId,
-        casakuTransactionId,
-        status,
-        donorName,
-        donorPhone,
-        amount,
-        totalAmount,
-        paymentMethod,
-        gatewayPaymentMethod,
-        bankName,
-        slug,
-        programSlug,
-        programName,
-        fonnteNotificationStatus
-      }`,
-      { casakuId }
+    // ========================================================================
+    // 6. FIND TRANSACTION
+    //
+    // Mendukung:
+    // - casakuTransactionId (field utama)
+    // - transactionId (kompatibilitas data lama)
+    // ========================================================================
+
+    const transaction = await findDonation(
+      casakuId
     );
 
     if (!transaction) {
-      console.error('[Casaku] Transaksi tidak ditemukan:', casakuId);
+      console.error(
+        "[CASAKU WEBHOOK] Transaksi tidak ditemukan:",
+        casakuId
+      );
 
-      return response({
-        success: false,
-        error: 'Transaction not found in BMA.',
-      }, 404);
+      // 404 agar Casaku dapat mencoba mengirim ulang webhook.
+      return response(
+        {
+          success: false,
+          error: "Transaction not found in BMA.",
+          transactionId: casakuId,
+        },
+        404
+      );
     }
 
-    const orderId = str(transaction.orderId);
+    // ========================================================================
+    // 7. VALIDATE PAYMENT AMOUNT
+    // ========================================================================
 
-    if (!orderId) {
-      return response({
-        success: false,
-        error: 'Internal order ID is missing.',
-      }, 422);
-    }
+    const donationAmount = safeAmount(
+      transaction.amount
+    );
 
-    // 6. VALIDATE AMOUNT
-    const donationAmount = amount(transaction.amount);
-
-    // Casaku mengirim nominal total pembayaran.
-    // Untuk transaksi berkode unik, nominal ini dapat berbeda
-    // dari nominal donasi asli.
-    const expectedAmount = amount(
-      transaction.totalAmount || transaction.amount
+    const expectedAmount = safeAmount(
+      transaction.totalAmount ??
+        transaction.paymentAmount ??
+        transaction.amount
     );
 
     if (
-      donationAmount < 1 ||
-      expectedAmount < 1 ||
+      donationAmount <= 0 ||
+      expectedAmount <= 0 ||
       webhookAmount !== expectedAmount
     ) {
-      console.error('[Casaku] Nominal tidak cocok:', {
-        orderId,
-        webhookAmount,
-        expectedAmount,
-        donationAmount,
-      });
+      console.error(
+        "[CASAKU WEBHOOK] Nominal pembayaran tidak cocok:",
+        {
+          orderId: transaction.orderId,
+          casakuId,
+          donationAmount,
+          expectedAmount,
+          webhookAmount,
+        }
+      );
 
-      return response({
-        success: false,
-        error: 'Payment amount mismatch.',
-      }, 422);
+      return response(
+        {
+          success: false,
+          error: "Payment amount mismatch.",
+        },
+        422
+      );
     }
 
-    const paidAtRaw = str(body.paidAt);
-    const paidAt =
-      paidAtRaw && Number.isFinite(Date.parse(paidAtRaw))
-        ? new Date(paidAtRaw)
-        : new Date();
+    // ========================================================================
+    // 8. SETTLEMENT
+    // ========================================================================
 
-    // 7. DUPLICATE CALLBACK
-    // Jika sudah sukses, jangan menambah akumulasi lagi.
-    if (isPaid(transaction.status)) {
-      const notificationSent = await processNotification(
+    const paidAt = parsePaidAt(
+      body.paidAt
+    );
+
+    const settlement = await settlePayment(
+      transaction,
+      casakuId,
+      webhookAmount,
+      paidAt,
+      str(body.packageName),
+      str(body.appName)
+    );
+
+    // ========================================================================
+    // 9. WHATSAPP NOTIFICATION
+    //
+    // Kegagalan Fonnte tidak membatalkan pembayaran.
+    // ========================================================================
+
+    const notificationSent =
+      await processNotification(
         transaction._id,
         paidAt
       );
 
-      console.log('[Casaku] Callback duplikat:', {
-        orderId,
-        notificationSent,
-      });
+    // ========================================================================
+    // 10. LOG RESULT
+    // ========================================================================
 
-      // Pembayaran sudah sukses. Kegagalan Fonnte tidak boleh
-      // membuat Casaku menganggap pembayaran gagal.
-      return response({
-        success: true,
-        duplicate: true,
-        orderId,
-        status: 'success',
-        notification: notificationSent ? 'sent' : 'pending',
-      });
-    }
-
-    // 8. CANCELLED TRANSACTION
-    if (
-      ['cancel', 'cancelled', 'canceled'].includes(
-        str(transaction.status).toLowerCase()
-      )
-    ) {
-      return response({
-        success: false,
-        error: 'Transaction has been cancelled.',
-      }, 409);
-    }
-
-    // 9. FIND PROGRAM
-    const programSlug = str(
-      transaction.programSlug || transaction.slug
-    ).toLowerCase();
-
-    if (!programSlug) {
-      return response({
-        success: false,
-        error: 'Program slug is missing.',
-      }, 422);
-    }
-
-    const program = await client.fetch<Program | null>(
-      `*[
-        _type in ["program", "campaign"] &&
-        (slug.current == $slug || _id == $slug)
-      ][0]{
-        _id,
-        title
-      }`,
-      { slug: programSlug }
-    );
-
-    if (!program) {
-      console.error('[Casaku] Program tidak ditemukan:', programSlug);
-
-      return response({
-        success: false,
-        error: 'Donation program not found.',
-      }, 404);
-    }
-
-    // 10. PREPARE DONOR
-    const donorName = str(transaction.donorName, 'Hamba Allah');
-    const donorKey = `donor-${orderId}`
-      .replace(/[^a-zA-Z0-9_-]/g, '-')
-      .slice(0, 120);
-
-    const donorEntry = {
-      _key: donorKey,
-      name: donorName,
-      amount: donationAmount,
-      date: jakartaDate(paidAt),
-      orderId,
-    };
-
-    const processedAt = new Date().toISOString();
-
-    const method = str(
-      transaction.paymentMethod ||
-      transaction.gatewayPaymentMethod,
-      'qris'
-    );
-
-    // 11. ATOMIC SETTLEMENT
-    // Perubahan status transaksi dan akumulasi program
-    // disimpan dalam satu transaksi Sanity.
-    try {
-      const sanityTransaction = client.transaction();
-
-      sanityTransaction.patch(
-        transaction._id,
-        (patch) =>
-          patch
-            .ifRevisionId(transaction._rev)
-            .set({
-              status: 'success',
-              gateway: 'casaku',
-              paymentMethod: method,
-              gatewayPaymentMethod: method,
-              paidAt: paidAt.toISOString(),
-              webhookProcessedAt: processedAt,
-              fonnteNotificationStatus: 'pending',
-              fonnteNotificationError: '',
-            })
-      );
-
-      sanityTransaction.patch(
-        program._id,
-        (patch) =>
-          patch
-            .setIfMissing({
-              collectedAmount: 0,
-              donors: [],
-            })
-            .inc({
-              collectedAmount: donationAmount,
-            })
-            .append('donors', [donorEntry])
-      );
-
-      await sanityTransaction.commit();
-
-      console.log('[Casaku] Pembayaran berhasil dicatat:', {
-        orderId,
+    console.info(
+      "[CASAKU WEBHOOK] Settlement berhasil:",
+      {
+        orderId: transaction.orderId,
         casakuId,
         donationAmount,
         webhookAmount,
-        programSlug,
-      });
-    } catch (commitError) {
-      // Callback bersamaan mungkin sudah menyelesaikan transaksi.
-      const latest = await client.fetch<{
-        status?: string;
-      } | null>(
-        `*[_type == "donationTransaction" && _id == $id][0]{
-          status
-        }`,
-        { id: transaction._id }
-      );
-
-      if (isPaid(latest?.status)) {
-        const notificationSent = await processNotification(
-          transaction._id,
-          paidAt
-        );
-
-        return response({
-          success: true,
-          duplicate: true,
-          orderId,
-          status: 'success',
-          notification: notificationSent ? 'sent' : 'pending',
-        });
+        programCredited:
+          settlement.credits.program.credited,
+        programReason:
+          settlement.credits.program.reason,
+        fundraiserCredited:
+          settlement.credits.fundraiser.credited,
+        fundraiserReason:
+          settlement.credits.fundraiser.reason,
+        notificationSent,
       }
-
-      console.error('[Casaku] Settlement gagal:', commitError);
-
-      return response({
-        success: false,
-        error: 'Failed to save payment settlement.',
-      }, 500);
-    }
-
-    // 12. WHATSAPP
-    // Pembayaran sudah tersimpan sebagai success.
-    // Kegagalan Fonnte tidak boleh membatalkan pembayaran.
-    const notificationSent = await processNotification(
-      transaction._id,
-      paidAt
     );
 
-    // 13. SUCCESS RESPONSE
-    return response({
-      success: true,
-      message: 'Payment successfully settled.',
-      orderId,
-      transactionId: casakuId,
-      amount: donationAmount,
-      totalAmount: expectedAmount,
-      status: 'success',
-      notification: notificationSent ? 'sent' : 'pending',
-    });
-  } catch (error) {
-    console.error('[Casaku] Critical webhook error:', error);
+    // ========================================================================
+    // 11. SUCCESS RESPONSE
+    // ========================================================================
 
     return response({
-      success: false,
-      error: 'Internal webhook processing error.',
-    }, 500);
+      success: true,
+      message: "Payment successfully settled.",
+
+      orderId: transaction.orderId,
+      transactionId: casakuId,
+
+      amount: donationAmount,
+      totalAmount: webhookAmount,
+
+      status: "success",
+
+      credits: {
+        program: settlement.credits.program,
+        fundraiser: settlement.credits.fundraiser,
+      },
+
+      notification: notificationSent
+        ? "sent"
+        : "pending",
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : "Unknown webhook error.";
+
+    console.error(
+      "[CASAKU WEBHOOK] Critical error:",
+      message,
+      error
+    );
+
+    // HTTP 500 membuat provider berkesempatan mengirim ulang webhook.
+    return response(
+      {
+        success: false,
+        error: "Webhook processing failed.",
+        message,
+      },
+      500
+    );
   }
 }

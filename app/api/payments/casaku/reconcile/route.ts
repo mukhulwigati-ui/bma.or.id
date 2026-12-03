@@ -1,6 +1,7 @@
 // app/api/payments/casaku/reconcile/route.ts
 
 import { NextResponse } from "next/server";
+import { timingSafeEqual } from "node:crypto";
 
 import {
   paymentSanityClient,
@@ -12,129 +13,179 @@ import {
 // NEXT CONFIG
 // ============================================================================
 
-export const dynamic =
-  "force-dynamic";
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+export const runtime = "nodejs";
 
-export const runtime =
-  "nodejs";
+// Batas transaksi yang diperiksa dalam satu kali cron.
+export const maxDuration = 60;
+
+const MAX_TRANSACTIONS_PER_RUN = 40;
+
+// Batas waktu menunggu hasil satu transaksi.
+const TRANSACTION_TIMEOUT_MS = 25_000;
 
 // ============================================================================
-// CONSTANTS
+// SECURITY
 // ============================================================================
 
-const MAX_TRANSACTIONS_PER_RUN =
-  40;
-
-// ============================================================================
-// AUTH CRON
-// ============================================================================
-
-function isAuthorized(
-  request: Request
+function safeCompare(
+  received: string,
+  expected: string
 ): boolean {
-  const secret =
-    process.env.CRON_SECRET?.trim();
+  const receivedBuffer = Buffer.from(received, "utf8");
+  const expectedBuffer = Buffer.from(expected, "utf8");
 
-  // --------------------------------------------------------------------------
-  // Di production WAJIB ada CRON_SECRET.
-  // --------------------------------------------------------------------------
+  if (receivedBuffer.length !== expectedBuffer.length) {
+    return false;
+  }
 
+  return timingSafeEqual(receivedBuffer, expectedBuffer);
+}
+
+function isAuthorized(request: Request): boolean {
+  const secret = process.env.CRON_SECRET?.trim();
+
+  // Production wajib menggunakan CRON_SECRET.
   if (!secret) {
-    return (
-      process.env.NODE_ENV !==
-      "production"
-    );
+    return process.env.NODE_ENV !== "production";
   }
 
   const authorization =
-    request.headers.get(
-      "authorization"
-    );
-
-  if (
-    authorization ===
-    `Bearer ${secret}`
-  ) {
-    return true;
-  }
+    request.headers.get("authorization")?.trim() ?? "";
 
   const customSecret =
-    request.headers.get(
-      "x-cron-secret"
-    );
+    request.headers.get("x-cron-secret")?.trim() ?? "";
+
+  const bearerMatch = authorization.match(/^Bearer\s+(.+)$/i);
+
+  const bearerToken = bearerMatch?.[1]?.trim() ?? "";
 
   return (
-    customSecret ===
-    secret
+    (bearerToken !== "" && safeCompare(bearerToken, secret)) ||
+    (customSecret !== "" && safeCompare(customSecret, secret))
   );
 }
 
 // ============================================================================
-// GET
-//
-// Vercel Cron menggunakan GET.
+// RESPONSE HELPER
 // ============================================================================
 
-export async function GET(
-  request: Request
+function jsonResponse(
+  data: Record<string, unknown>,
+  status = 200
 ) {
-  const startedAt =
-    Date.now();
+  return NextResponse.json(data, {
+    status,
+    headers: {
+      "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+      Pragma: "no-cache",
+      Expires: "0",
+    },
+  });
+}
+
+// ============================================================================
+// TIMEOUT HELPER
+// ============================================================================
+
+async function reconcileWithTimeout(
+  transaction: DonationTransaction
+) {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
   try {
-    // =========================================================================
-    // 1. SECURITY
-    // =========================================================================
+    return await Promise.race([
+      reconcileDonation(transaction),
 
-    if (
-      !isAuthorized(
-        request
-      )
-    ) {
-      return NextResponse.json(
+      new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(() => {
+          reject(
+            new Error(
+              `Proses transaksi melewati batas waktu ${TRANSACTION_TIMEOUT_MS / 1000} detik.`
+            )
+          );
+        }, TRANSACTION_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+    }
+  }
+}
+
+// ============================================================================
+// GET - VERCEL CRON
+// ============================================================================
+
+export async function GET(request: Request) {
+  const startedAt = Date.now();
+
+  try {
+    // ========================================================================
+    // 1. SECURITY CHECK
+    // ========================================================================
+
+    if (!isAuthorized(request)) {
+      return jsonResponse(
         {
           success: false,
-
-          message:
-            "Unauthorized.",
+          code: "UNAUTHORIZED",
+          message: "Akses tidak diizinkan.",
         },
-        {
-          status: 401,
-        }
+        401
       );
     }
 
-    // =========================================================================
-    // 2. AMBIL TRANSAKSI YANG PERLU DIPERIKSA
+    // ========================================================================
+    // 2. VALIDASI KONFIGURASI
+    // ========================================================================
+
+    if (!process.env.CASAKU_LICENSE_KEY?.trim()) {
+      console.error(
+        "[CASAKU RECONCILE] CASAKU_LICENSE_KEY belum tersedia."
+      );
+
+      return jsonResponse(
+        {
+          success: false,
+          code: "CASAKU_LICENSE_KEY_MISSING",
+          message: "Konfigurasi Casaku belum lengkap.",
+        },
+        500
+      );
+    }
+
+    // ========================================================================
+    // 3. AMBIL TRANSAKSI DARI SANITY
     //
-    // Yang diproses:
+    // Transaksi yang diperiksa:
     //
-    // A. pending Casaku
+    // A. Pembayaran Casaku yang masih pending.
     //
-    // B. sudah success tetapi program belum dikredit
+    // B. Pembayaran sukses yang belum mengkredit program.
     //
-    // C. success + ada fundraiser tetapi fundraiser belum dikredit
+    // C. Pembayaran sukses yang fundraiser-nya belum dikredit.
     //
-    // Batasi transaksi Casaku saja.
-    // =========================================================================
+    // ID transaksi Casaku dapat tersimpan pada:
+    // - casakuTransactionId
+    // - transactionId (format lama CSK-*)
+    //
+    // orderId bukan ID transaksi Casaku.
+    // ========================================================================
 
     const transactions =
-      await paymentSanityClient.fetch<
-        DonationTransaction[]
-      >(
+      await paymentSanityClient.fetch<DonationTransaction[]>(
         `*[
           _type == "donationTransaction"
 
           && (
             paymentProvider == "casaku"
 
-            ||
+            || defined(casakuTransactionId)
 
-            transactionId match "ISLAMI-*"
-
-            ||
-
-            transactionId match "CSK-*"
+            || transactionId match "CSK-*"
           )
 
           && (
@@ -146,40 +197,29 @@ export async function GET(
               status == "success"
 
               && (
-                !defined(
-                  programCreditedAt
-                )
+                !defined(programCreditedAt)
 
                 ||
 
                 (
-                  defined(
-                    fundraiserPhone
-                  )
+                  defined(fundraiserPhone)
 
-                  &&
+                  && fundraiserPhone != ""
 
-                  fundraiserPhone != ""
-
-                  &&
-
-                  !defined(
-                    fundraiserCreditedAt
-                  )
+                  && !defined(fundraiserCreditedAt)
                 )
               )
             )
           )
         ]
-        | order(
-            _updatedAt desc
-          )
+        | order(_updatedAt asc)
         [0...$limit]{
           _id,
           _rev,
 
           orderId,
           transactionId,
+          casakuTransactionId,
 
           donorName,
           donorPhone,
@@ -188,11 +228,13 @@ export async function GET(
           amount,
           paymentAmount,
           paidAmount,
+          totalAmount,
 
           status,
 
           paymentProvider,
           paymentMethod,
+          gatewayPaymentMethod,
           paymentVerified,
 
           paidAt,
@@ -201,193 +243,160 @@ export async function GET(
           fundraiserPhone,
 
           campaignSlug,
+          programSlug,
 
           programCreditedAt,
           fundraiserCreditedAt,
 
-          "programId":
-            programName->_id,
-
-          "programTitle":
-            programName->title
+          "programId": programName->_id,
+          "programTitle": programName->title
         }`,
         {
-          limit:
-            MAX_TRANSACTIONS_PER_RUN,
+          limit: MAX_TRANSACTIONS_PER_RUN,
         }
       );
 
-    // =========================================================================
-    // 3. PROCESS SEQUENTIAL
-    //
-    // Jangan Promise.all() puluhan request sekaligus.
-    // Kita jaga tekanan ke API Casaku tetap ringan.
-    // =========================================================================
+    // ========================================================================
+    // 4. INISIALISASI STATISTIK
+    // ========================================================================
 
-    let checked =
-      0;
+    let checked = 0;
+    let paid = 0;
+    let pending = 0;
+    let failed = 0;
 
-    let paid =
-      0;
-
-    let pending =
-      0;
-
-    let failed =
-      0;
-
-    let recoveredPrograms =
-      0;
-
-    let recoveredFundraisers =
-      0;
+    let recoveredPrograms = 0;
+    let recoveredFundraisers = 0;
 
     const errors: Array<{
       orderId?: string;
-
       transactionId?: string;
-
+      casakuTransactionId?: string;
       message: string;
     }> = [];
 
-    for (
-      const transaction of
-        transactions
-    ) {
+    // ========================================================================
+    // 5. PROSES TRANSAKSI SATU PER SATU
+    // ========================================================================
+
+    for (const transaction of transactions) {
+      checked += 1;
+
       try {
-        checked +=
-          1;
+        const result = await reconcileWithTimeout(transaction);
 
-        const result =
-          await reconcileDonation(
-            transaction
-          );
+        // --------------------------------------------------------------
+        // STATUS PEMBAYARAN
+        // --------------------------------------------------------------
 
-        if (
-          result.status ===
-          "success"
-        ) {
-          paid +=
-            1;
-        } else if (
-          result.status ===
-          "failed"
-        ) {
-          failed +=
-            1;
+        if (result.status === "success") {
+          paid += 1;
+        } else if (result.status === "failed") {
+          failed += 1;
         } else {
-          pending +=
-            1;
+          pending += 1;
         }
 
-        if (
-          result.credits
-            ?.program
-            ?.credited
-        ) {
-          recoveredPrograms +=
-            1;
+        // --------------------------------------------------------------
+        // STATUS KREDIT PROGRAM
+        // --------------------------------------------------------------
+
+        if (result.credits?.program?.credited === true) {
+          recoveredPrograms += 1;
         }
 
-        if (
-          result.credits
-            ?.fundraiser
-            ?.credited
-        ) {
-          recoveredFundraisers +=
-            1;
+        // --------------------------------------------------------------
+        // STATUS KREDIT FUNDRAISER
+        // --------------------------------------------------------------
+
+        if (result.credits?.fundraiser?.credited === true) {
+          recoveredFundraisers += 1;
         }
       } catch (error) {
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Terjadi kesalahan yang tidak diketahui.";
+
         console.error(
-          "[CASAKU RECONCILE] Gagal:",
+          "[CASAKU RECONCILE] Gagal memproses transaksi:",
           {
-            orderId:
-              transaction.orderId,
-
-            transactionId:
-              transaction.transactionId,
-
-            error,
+            orderId: transaction.orderId,
+            transactionId: transaction.transactionId,
+            casakuTransactionId:
+              transaction.casakuTransactionId,
+            message,
           }
         );
 
         errors.push({
-          orderId:
-            transaction.orderId,
-
-          transactionId:
-            transaction.transactionId,
-
-          message:
-            error instanceof
-            Error
-              ? error.message
-              : "Unknown error",
+          orderId: transaction.orderId,
+          transactionId: transaction.transactionId,
+          casakuTransactionId:
+            transaction.casakuTransactionId,
+          message: message.slice(0, 300),
         });
       }
     }
 
-    // =========================================================================
-    // 4. RESULT
-    // =========================================================================
+    // ========================================================================
+    // 6. HASIL RECONCILIATION
+    // ========================================================================
 
-    return NextResponse.json(
+    const durationMs = Date.now() - startedAt;
+
+    console.info("[CASAKU RECONCILE] Selesai:", {
+      checked,
+      paid,
+      pending,
+      failed,
+      recoveredPrograms,
+      recoveredFundraisers,
+      errorCount: errors.length,
+      durationMs,
+    });
+
+    return jsonResponse({
+      success: true,
+      message: "Reconciliation selesai.",
+
+      checked,
+      paid,
+      pending,
+      failed,
+
+      recoveredPrograms,
+      recoveredFundraisers,
+
+      errorCount: errors.length,
+      errors: errors.slice(0, 10),
+
+      durationMs,
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : "Terjadi kesalahan sistem.";
+
+    const durationMs = Date.now() - startedAt;
+
+    console.error(
+      "[CASAKU RECONCILE] Fatal error:",
       {
-        success: true,
-
-        checked,
-
-        paid,
-
-        pending,
-
-        failed,
-
-        recoveredPrograms,
-
-        recoveredFundraisers,
-
-        errors:
-          errors.slice(
-            0,
-            10
-          ),
-
-        durationMs:
-          Date.now() -
-          startedAt,
-      },
-      {
-        status: 200,
-
-        headers: {
-          "Cache-Control":
-            "no-store, max-age=0",
-        },
+        message,
+        durationMs,
       }
     );
-  } catch (error) {
-    console.error(
-      "[CASAKU RECONCILE] Fatal:",
-      error
-    );
 
-    return NextResponse.json(
+    return jsonResponse(
       {
         success: false,
-
-        message:
-          error instanceof Error
-            ? error.message
-            : "Terjadi kesalahan sistem.",
-
-        durationMs:
-          Date.now() -
-          startedAt,
+        code: "RECONCILE_FATAL_ERROR",
+        message: "Reconciliation gagal dijalankan. Periksa log server.",
+        durationMs,
       },
-      {
-        status: 500,
-      }
+      500
     );
   }
 }
