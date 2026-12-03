@@ -1514,3 +1514,123 @@ export async function reconcileDonation(
     transaction: await getDonationById(current._id),
   };
 }
+
+
+// ============================================================================
+// GET PENDING CASAKU DONATIONS
+// ============================================================================
+
+export async function getPendingCasakuDonations(
+  limit = 50
+): Promise<DonationTransaction[]> {
+  const safeLimit = Math.max(
+    1,
+    Math.min(100, Math.floor(limit))
+  );
+
+  return paymentSanityClient.fetch<DonationTransaction[]>(
+    `*[
+      _type == "donationTransaction" &&
+      status == "pending" &&
+      (
+        paymentProvider == "casaku" ||
+        paymentProvider == "Casaku" ||
+        paymentProvider == "CASAKU"
+      ) &&
+      (
+        defined(casakuTransactionId) ||
+        defined(transactionId)
+      )
+    ]
+    | order(_createdAt asc)
+    [0...$limit] {
+      ${DONATION_PROJECTION}
+    }`,
+    { limit: safeLimit }
+  );
+}
+
+// ============================================================================
+// RECONCILE ALL PENDING CASAKU DONATIONS
+// ============================================================================
+
+export interface CasakuBatchResult {
+  checked: number;
+  paid: number;
+  pending: number;
+  failed: number;
+  errors: number;
+  results: Array<{
+    orderId: string;
+    transactionId: string;
+    status: string;
+    message?: string;
+  }>;
+}
+
+export async function reconcilePendingCasakuDonations(
+  limit = 50
+): Promise<CasakuBatchResult> {
+  const transactions =
+    await getPendingCasakuDonations(limit);
+
+  const summary: CasakuBatchResult = {
+    checked: 0,
+    paid: 0,
+    pending: 0,
+    failed: 0,
+    errors: 0,
+    results: [],
+  };
+
+  for (const transaction of transactions) {
+    const orderId = cleanText(
+      transaction.orderId,
+      250
+    );
+
+    const transactionId =
+      getCasakuTransactionId(transaction);
+
+    try {
+      const result = await reconcileDonation(transaction);
+
+      summary.checked++;
+
+      if (result.status === "success") {
+        summary.paid++;
+      } else if (result.status === "pending") {
+        summary.pending++;
+      } else {
+        summary.failed++;
+      }
+
+      summary.results.push({
+        orderId,
+        transactionId,
+        status: result.status,
+      });
+    } catch (error) {
+      summary.checked++;
+      summary.errors++;
+
+      summary.results.push({
+        orderId,
+        transactionId,
+        status: "error",
+        message: getErrorMessage(error),
+      });
+
+      console.error(
+        "[CASAKU CRON] Gagal merekonsiliasi transaksi:",
+        {
+          orderId,
+          transactionId,
+          error: getErrorMessage(error),
+        }
+      );
+    }
+  }
+
+  return summary;
+}

@@ -1,41 +1,55 @@
+
 // app/api/donate/route.ts
 
 import { NextResponse } from "next/server";
 import { createClient } from "@sanity/client";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { randomUUID } from "node:crypto";
 
 // ============================================================================
-// CONFIG
+// CONFIG BMA
 // ============================================================================
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 export const runtime = "nodejs";
 
+const SITE_NAME = "BMA";
+const SITE_URL = "https://www.bma.or.id";
+
 const CASAKU_API_BASE_URL = "https://api.casaku.id";
-const CASAKU_GENERATE_ENDPOINT = `${CASAKU_API_BASE_URL}/api/generate/v2/qris`;
+const CASAKU_GENERATE_ENDPOINT =
+  `${CASAKU_API_BASE_URL}/api/generate/v2/qris`;
 
 const CASAKU_EXPIRED_MINUTES = 15;
-const CASAKU_PREFIX = "ISLAMI";
+const CASAKU_PREFIX = "BMA";
+const CASAKU_PACKAGE_IDS = ["id.dana"];
+
+const MIN_DONATION_AMOUNT = 1_000;
+const MAX_DONATION_AMOUNT = 10_000_000;
 
 // ============================================================================
-// SANITY CLIENT
+// SANITY CLIENT BMA
 // ============================================================================
+
+const SANITY_PROJECT_ID =
+  process.env.NEXT_PUBLIC_SANITY_PROJECT_ID?.trim() ||
+  "im4qx3kd";
+
+const SANITY_DATASET =
+  process.env.NEXT_PUBLIC_SANITY_DATASET?.trim() ||
+  "production";
+
+const SANITY_API_TOKEN =
+  process.env.SANITY_API_TOKEN?.trim();
 
 const serverClient = createClient({
-  projectId:
-    process.env.NEXT_PUBLIC_SANITY_PROJECT_ID ||
-    "xqggeww8",
-
-  dataset:
-    process.env.NEXT_PUBLIC_SANITY_DATASET ||
-    "production",
-
+  projectId: SANITY_PROJECT_ID,
+  dataset: SANITY_DATASET,
   useCdn: false,
-
   apiVersion: "2024-01-01",
-
-  token: process.env.SANITY_API_TOKEN,
+  token: SANITY_API_TOKEN,
 });
 
 // ============================================================================
@@ -61,8 +75,8 @@ interface DonateRequestBody {
 interface CasakuGenerateData {
   transactionId?: string;
 
-  amount?: number;
-  totalAmount?: number;
+  amount?: number | string;
+  totalAmount?: number | string;
 
   qr_string?: string;
   qrString?: string;
@@ -73,32 +87,50 @@ interface CasakuGenerateData {
   expiredAt?: string;
   expiresAt?: string;
 
+  message?: string;
+
   [key: string]: unknown;
 }
 
 interface CasakuGenerateResponse {
-  status?: number;
+  status?: number | string;
   success?: boolean;
   message?: string;
 
   data?: CasakuGenerateData;
 
+  transactionId?: string;
+  amount?: number | string;
+  totalAmount?: number | string;
+  qr_string?: string;
+  qrString?: string;
+
   [key: string]: unknown;
+}
+
+interface CasakuTransactionResult {
+  transactionId: string;
+  qrString: string;
+  totalAmount: number;
+  status: string;
+  createdAt: string | null;
+  expiredAt: string | null;
 }
 
 // ============================================================================
 // HELPERS
 // ============================================================================
 
-function cleanAmountValue(
-  value: unknown
-): number {
+function cleanAmountValue(value: unknown): number {
+  if (typeof value === "number") {
+    return Number.isFinite(value)
+      ? Math.floor(value)
+      : 0;
+  }
+
   return (
     Number(
-      String(value ?? "").replace(
-        /[^0-9]/g,
-        ""
-      )
+      String(value ?? "").replace(/[^0-9]/g, "")
     ) || 0
   );
 }
@@ -112,24 +144,14 @@ function cleanText(
     .slice(0, maxLength);
 }
 
-function normalizePhone(
-  value: unknown
-): string {
-  return String(value ?? "").replace(
-    /[^0-9]/g,
-    ""
-  );
+function normalizePhone(value: unknown): string {
+  return String(value ?? "").replace(/[^0-9]/g, "");
 }
 
 function generateOrderId(): string {
-  const now = Date.now();
-
-  const random = Math.floor(
-    100000 +
-      Math.random() * 900000
-  );
-
-  return `TRX-${now}-${random}`;
+  return `BMA-${Date.now()}-${randomUUID()
+    .slice(0, 8)
+    .toUpperCase()}`;
 }
 
 function getRequiredEnvironment() {
@@ -138,9 +160,6 @@ function getRequiredEnvironment() {
 
   const qrisId =
     process.env.CASAKU_QRIS_ID?.trim();
-
-  const sanityToken =
-    process.env.SANITY_API_TOKEN?.trim();
 
   if (!licenseKey) {
     throw new Error(
@@ -154,7 +173,7 @@ function getRequiredEnvironment() {
     );
   }
 
-  if (!sanityToken) {
+  if (!SANITY_API_TOKEN) {
     throw new Error(
       "SANITY_API_TOKEN belum dikonfigurasi."
     );
@@ -167,7 +186,30 @@ function getRequiredEnvironment() {
 }
 
 // ============================================================================
-// CASAKU
+// CASAKU ERROR HANDLER
+// ============================================================================
+
+function getCasakuErrorMessage(
+  json: CasakuGenerateResponse | null,
+  rawText: string
+): string {
+  if (json?.message) {
+    return cleanText(json.message, 500);
+  }
+
+  if (json?.data?.message) {
+    return cleanText(json.data.message, 500);
+  }
+
+  if (rawText) {
+    return rawText.slice(0, 500);
+  }
+
+  return "Casaku gagal membuat transaksi QRIS.";
+}
+
+// ============================================================================
+// CREATE CASAKU QRIS TRANSACTION
 // ============================================================================
 
 async function createCasakuTransaction({
@@ -178,14 +220,12 @@ async function createCasakuTransaction({
   licenseKey: string;
   qrisId: string;
   amount: number;
-}) {
-  const controller =
-    new AbortController();
+}): Promise<CasakuTransactionResult> {
+  const controller = new AbortController();
 
-  const timeout =
-    setTimeout(() => {
-      controller.abort();
-    }, 20_000);
+  const timeout = setTimeout(() => {
+    controller.abort();
+  }, 20_000);
 
   try {
     const response = await fetch(
@@ -194,14 +234,9 @@ async function createCasakuTransaction({
         method: "POST",
 
         headers: {
-          "Content-Type":
-            "application/json",
-
-          "x-license-key":
-            licenseKey,
-
-          Accept:
-            "application/json",
+          "Content-Type": "application/json",
+          "x-license-key": licenseKey,
+          Accept: "application/json",
         },
 
         body: JSON.stringify({
@@ -209,18 +244,12 @@ async function createCasakuTransaction({
 
           amount,
 
-          // Penting untuk membedakan
-          // transaksi dengan nominal sama.
           useUniqueCode: true,
 
-          // QRIS merchant berasal
-          // dari DANA.
-          packageIds: [
-            "id.dana",
-          ],
+          // Sumber pembayaran QRIS BMA.
+          packageIds: CASAKU_PACKAGE_IDS,
 
-          expiredInMinutes:
-            CASAKU_EXPIRED_MINUTES,
+          expiredInMinutes: CASAKU_EXPIRED_MINUTES,
 
           qrType: "dynamic",
 
@@ -228,85 +257,84 @@ async function createCasakuTransaction({
 
           useQris: true,
 
+          // Prefix transaksi untuk BMA.
           prefix: CASAKU_PREFIX,
         }),
 
         cache: "no-store",
 
-        signal:
-          controller.signal,
+        signal: controller.signal,
       }
     );
 
-    const rawText =
-      await response.text();
+    const rawText = await response.text();
 
-    let json:
-      | CasakuGenerateResponse
-      | null = null;
+    let json: CasakuGenerateResponse | null = null;
 
     try {
       json = rawText
-        ? JSON.parse(rawText)
+        ? (JSON.parse(rawText) as CasakuGenerateResponse)
         : null;
     } catch {
-      json = null;
+      throw new Error(
+        "Respons Casaku bukan JSON yang valid."
+      );
     }
 
     if (!response.ok) {
-      console.error(
-        "❌ Casaku API error:",
-        {
-          status:
-            response.status,
-
-          body:
-            rawText,
-        }
-      );
+      console.error("Casaku API error BMA:", {
+        status: response.status,
+        body: rawText.slice(0, 1000),
+      });
 
       throw new Error(
-        json?.message ||
+        getCasakuErrorMessage(json, rawText) ||
           `Casaku API gagal dengan HTTP ${response.status}.`
       );
     }
 
     if (!json) {
       throw new Error(
-        "Respons Casaku tidak valid."
+        "Casaku tidak memberikan respons transaksi."
       );
     }
 
-    const data =
-      json.data &&
-      typeof json.data ===
-        "object"
+    if (json.success === false) {
+      throw new Error(
+        getCasakuErrorMessage(json, rawText)
+      );
+    }
+
+    const data: CasakuGenerateData =
+      json.data && typeof json.data === "object"
         ? json.data
-        : (json as unknown as CasakuGenerateData);
+        : json;
 
-    const transactionId =
-      cleanText(
-        data.transactionId,
-        200
-      );
+    const transactionId = cleanText(
+      data.transactionId,
+      200
+    );
 
-    const qrString =
-      cleanText(
-        data.qr_string ||
-          data.qrString,
-        10_000
-      );
+    const qrString = cleanText(
+      data.qr_string || data.qrString,
+      10_000
+    );
+
+    const returnedAmount = Number(
+      data.totalAmount ??
+        data.amount ??
+        amount
+    );
 
     const totalAmount =
-      Number(
-        data.totalAmount ??
-          data.amount ??
-          amount
-      ) || amount;
+      Number.isFinite(returnedAmount) &&
+      returnedAmount > 0
+        ? Math.round(returnedAmount)
+        : amount;
 
     if (!transactionId) {
       console.error(
-        "❌ Respons Casaku tidak memiliki transactionId:",
+        "Respons Casaku tidak memiliki transactionId:",
         json
       );
 
@@ -317,7 +345,7 @@ async function createCasakuTransaction({
 
     if (!qrString) {
       console.error(
-        "❌ Respons Casaku tidak memiliki qr_string:",
+        "Respons Casaku tidak memiliki QRIS:",
         json
       );
 
@@ -326,40 +354,34 @@ async function createCasakuTransaction({
       );
     }
 
+    if (totalAmount < amount) {
+      throw new Error(
+        "Nominal pembayaran Casaku lebih kecil dari nominal donasi."
+      );
+    }
+
     return {
       transactionId,
-
       qrString,
-
       totalAmount,
 
       status:
-        cleanText(
-          data.status ||
-            "pending",
-          50
-        ) || "pending",
+        cleanText(data.status || "pending", 50).toLowerCase() ||
+        "pending",
 
       createdAt:
-        cleanText(
-          data.createdAt,
-          100
-        ) || null,
+        cleanText(data.createdAt, 100) || null,
 
       expiredAt:
         cleanText(
-          data.expiredAt ||
-            data.expiresAt,
+          data.expiredAt || data.expiresAt,
           100
         ) || null,
-
-      raw: json,
     };
   } catch (error) {
     if (
       error instanceof Error &&
-      error.name ===
-        "AbortError"
+      error.name === "AbortError"
     ) {
       throw new Error(
         "Koneksi ke Casaku timeout. Silakan coba kembali."
@@ -373,15 +395,86 @@ async function createCasakuTransaction({
 }
 
 // ============================================================================
+// SUPABASE USER
+// ============================================================================
+
+async function getSupabaseUser() {
+  const supabaseUrl =
+    process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+
+  const supabaseAnonKey =
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+
+  if (!supabaseUrl || !supabaseAnonKey) {
+    return {
+      userId: null as string | null,
+      supabase: null,
+    };
+  }
+
+  try {
+    const cookieStore = await cookies();
+
+    const supabase = createServerClient(
+      supabaseUrl,
+      supabaseAnonKey,
+      {
+        cookies: {
+          getAll() {
+            return cookieStore.getAll();
+          },
+
+          setAll(cookiesToSet) {
+            try {
+              cookiesToSet.forEach(
+                ({ name, value, options }) => {
+                  cookieStore.set(name, value, options);
+                }
+              );
+            } catch {
+              // Tidak semua konteks Next.js
+              // mengizinkan perubahan cookie.
+            }
+          },
+        },
+      }
+    );
+
+    const {
+      data: { user },
+      error,
+    } = await supabase.auth.getUser();
+
+    if (error) {
+      console.warn(
+        "Supabase getUser error:",
+        error.message
+      );
+    }
+
+    return {
+      userId: user?.id || null,
+      supabase,
+    };
+  } catch (error) {
+    console.warn(
+      "Gagal membaca user Supabase:",
+      error
+    );
+
+    return {
+      userId: null as string | null,
+      supabase: null,
+    };
+  }
+}
+
+// ============================================================================
 // POST /api/donate
 // ============================================================================
 
-export async function POST(
-  request: Request
-) {
-  let createdSanityId:
-    | string
-    | null = null;
+export async function POST(request: Request) {
+  let createdSanityId: string | null = null;
 
   try {
     // ------------------------------------------------------------------------
@@ -391,8 +484,7 @@ export async function POST(
     const {
       licenseKey,
       qrisId,
-    } =
-      getRequiredEnvironment();
+    } = getRequiredEnvironment();
 
     // ------------------------------------------------------------------------
     // 2. BACA REQUEST
@@ -401,19 +493,14 @@ export async function POST(
     let body: DonateRequestBody;
 
     try {
-      body =
-        (await request.json()) as DonateRequestBody;
+      body = (await request.json()) as DonateRequestBody;
     } catch {
       return NextResponse.json(
         {
           success: false,
-
-          message:
-            "Payload transaksi tidak valid.",
+          message: "Payload transaksi tidak valid.",
         },
-        {
-          status: 400,
-        }
+        { status: 400 }
       );
     }
 
@@ -433,41 +520,26 @@ export async function POST(
     // 3. VALIDASI NOMINAL
     // ------------------------------------------------------------------------
 
-    const cleanAmount =
-      cleanAmountValue(amount);
+    const cleanAmount = cleanAmountValue(amount);
 
-    if (
-      !cleanAmount ||
-      cleanAmount < 1000
-    ) {
+    if (cleanAmount < MIN_DONATION_AMOUNT) {
       return NextResponse.json(
         {
           success: false,
-
-          message:
-            "Nominal donasi minimal Rp 1.000.",
+          message: "Nominal donasi minimal Rp1.000.",
         },
-        {
-          status: 400,
-        }
+        { status: 400 }
       );
     }
 
-    // Proteksi nominal tidak wajar.
-    if (
-      cleanAmount >
-      10_000_000
-    ) {
+    if (cleanAmount > MAX_DONATION_AMOUNT) {
       return NextResponse.json(
         {
           success: false,
-
           message:
-            "Nominal transaksi QRIS maksimal Rp 10.000.000.",
+            "Nominal transaksi QRIS maksimal Rp10.000.000.",
         },
-        {
-          status: 400,
-        }
+        { status: 400 }
       );
     }
 
@@ -476,380 +548,216 @@ export async function POST(
     // ------------------------------------------------------------------------
 
     const normalizedDonorName =
-      cleanText(
-        donorName,
-        150
-      ) || "Hamba Allah";
+      cleanText(donorName, 150) || "Hamba Allah";
 
     const normalizedPhone =
       normalizePhone(phone);
 
     const normalizedEmail =
-      cleanText(
-        email,
-        200
-      );
+      cleanText(email, 200);
 
     const normalizedProgramId =
-      cleanText(
-        programId,
-        200
-      );
+      cleanText(programId, 200);
 
     const normalizedProgramTitle =
-      cleanText(
-        programTitle,
-        200
-      ) ||
-      "Sedekah Umum";
+      cleanText(programTitle, 200) || "Donasi Umum";
 
     const normalizedCategory =
-      cleanText(
-        category,
-        100
-      ) ||
-      "Kemanusiaan";
+      cleanText(category, 100) || "Kemanusiaan";
 
     const normalizedFundraiserPhone =
-      normalizePhone(
-        fundraiserPhone
-      );
+      normalizePhone(fundraiserPhone);
 
     const normalizedSlug =
-      cleanText(
-        slug,
-        300
-      );
+      cleanText(slug, 300);
 
-    if (
-      normalizedPhone.length <
-      9
-    ) {
+    if (normalizedPhone.length < 9) {
       return NextResponse.json(
         {
           success: false,
-
           message:
             "Nomor WhatsApp wajib diisi dengan benar.",
         },
-        {
-          status: 400,
-        }
+        { status: 400 }
       );
     }
 
-    if (
-      !normalizedProgramId
-    ) {
+    if (!normalizedProgramId) {
       return NextResponse.json(
         {
           success: false,
-
-          message:
-            "Program donasi tidak ditemukan.",
+          message: "Program donasi tidak ditemukan.",
         },
-        {
-          status: 400,
-        }
+        { status: 400 }
       );
     }
 
     // ------------------------------------------------------------------------
-    // 5. GENERATE ORDER ID INTERNAL
+    // 5. ORDER ID INTERNAL BMA
     // ------------------------------------------------------------------------
 
-    const orderId =
-      generateOrderId();
+    const orderId = generateOrderId();
 
     // ------------------------------------------------------------------------
-    // 6. DAPATKAN USER SUPABASE JIKA LOGIN
+    // 6. USER SUPABASE JIKA LOGIN
     // ------------------------------------------------------------------------
 
-    let userId:
-      | string
-      | null = null;
-
-    let supabase:
-      | ReturnType<
-          typeof createServerClient
-        >
-      | null = null;
-
-    try {
-      const supabaseUrl =
-        process.env
-          .NEXT_PUBLIC_SUPABASE_URL;
-
-      const supabaseAnonKey =
-        process.env
-          .NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-      if (
-        supabaseUrl &&
-        supabaseAnonKey
-      ) {
-        const cookieStore =
-          await cookies();
-
-        supabase =
-          createServerClient(
-            supabaseUrl,
-
-            supabaseAnonKey,
-
-            {
-              cookies: {
-                get(
-                  name: string
-                ) {
-                  return cookieStore.get(
-                    name
-                  )?.value;
-                },
-              },
-            }
-          );
-
-        const {
-          data: {
-            user,
-          },
-        } =
-          await supabase.auth.getUser();
-
-        userId =
-          user?.id || null;
-      }
-    } catch (error) {
-      console.warn(
-        "⚠️ Gagal membaca user Supabase:",
-        error
-      );
-    }
+    const {
+      userId,
+      supabase,
+    } = await getSupabaseUser();
 
     // ------------------------------------------------------------------------
-    // 7. BUAT TRANSAKSI QRIS CASAKU
+    // 7. GENERATE QRIS CASAKU
     // ------------------------------------------------------------------------
 
-    const casaku =
-      await createCasakuTransaction(
-        {
-          licenseKey,
+    const casaku = await createCasakuTransaction({
+      licenseKey,
+      qrisId,
+      amount: cleanAmount,
+    });
 
-          qrisId,
-
-          amount:
-            cleanAmount,
-        }
-      );
-
-    // Nominal yang benar-benar
-    // harus dibayar donor.
-    //
-    // Karena unique code aktif,
-    // totalAmount bisa berbeda
-    // dari nominal donasi awal.
-    const paymentAmount =
-      casaku.totalAmount;
+    const paymentAmount = casaku.totalAmount;
 
     // ------------------------------------------------------------------------
-    // 8. SIMPAN TRANSAKSI UTAMA KE SANITY
+    // 8. SIMPAN TRANSAKSI UTAMA KE SANITY BMA
     // ------------------------------------------------------------------------
 
-    const sanityTransaction =
-      await serverClient.create({
-        _type:
-          "donationTransaction",
+    const sanityTransaction = await serverClient.create({
+      _type: "donationTransaction",
 
-        // ID internal islami.or.id
-        orderId,
+      // ID internal BMA.
+      orderId,
 
-        // ID transaksi Casaku
-        transactionId:
-          casaku.transactionId,
+      // ID transaksi dari Casaku.
+      transactionId: casaku.transactionId,
 
-        donorName:
-          normalizedDonorName,
+      donorName: normalizedDonorName,
 
-        donorPhone:
-          normalizedPhone,
+      donorPhone: normalizedPhone,
 
-        donorEmail:
-          normalizedEmail,
+      donorEmail: normalizedEmail,
 
-        // Nilai donasi asli.
-        amount:
-          cleanAmount,
+      // Nominal donasi asli.
+      amount: cleanAmount,
 
-        // Berguna untuk
-        // tracking pembayaran.
-        paymentAmount,
+      // Nominal yang harus dibayar melalui QRIS.
+      paymentAmount,
 
-        fundraiserPhone:
-          normalizedFundraiserPhone,
+      fundraiserPhone: normalizedFundraiserPhone,
 
-        programName:
-          normalizedProgramId
-            ? {
-                _type:
-                  "reference",
+      programName: {
+        _type: "reference",
+        _ref: normalizedProgramId,
+      },
 
-                _ref:
-                  normalizedProgramId,
-              }
-            : undefined,
+      status: "pending",
 
-        status:
-          "pending",
+      paymentProvider: "casaku",
 
-        paymentProvider:
-          "casaku",
+      paymentMethod: "qris",
 
-        paymentMethod:
-          "qris",
+      qrString: casaku.qrString,
 
-        qrString:
-          casaku.qrString,
+      paymentUrl: "",
 
-        paymentUrl: "",
+      expiresAt: casaku.expiredAt,
 
-        expiresAt:
-          casaku.expiredAt,
+      createdAt: new Date().toISOString(),
 
-        createdAt:
-          new Date().toISOString(),
+      campaignSlug: normalizedSlug,
+    });
 
-        campaignSlug:
-          normalizedSlug,
-      });
-
-    createdSanityId =
-      sanityTransaction._id;
+    createdSanityId = sanityTransaction._id;
 
     // ------------------------------------------------------------------------
-    // 9. SINKRONKAN KE SUPABASE
-    // ------------------------------------------------------------------------
-    //
-    // Supabase bukan sumber utama
-    // transaksi pembayaran di sini.
-    //
-    // Kalau insert gagal karena RLS
-    // atau struktur tabel berbeda,
-    // transaksi Casaku tetap valid
-    // karena sudah tersimpan di Sanity.
+    // 9. SINKRONISASI SUPABASE
     // ------------------------------------------------------------------------
 
     if (supabase) {
       try {
-        const {
-          error:
-            supabaseError,
-        } =
+        const { error: supabaseError } =
           await supabase
-            .from(
-              "donations"
-            )
+            .from("donations")
             .insert([
               {
-                user_id:
-                  userId,
+                user_id: userId,
 
-                donor_name:
-                  normalizedDonorName,
+                donor_name: normalizedDonorName,
 
-                program_name:
-                  normalizedProgramTitle,
+                program_name: normalizedProgramTitle,
 
-                category:
-                  normalizedCategory,
+                category: normalizedCategory,
 
-                amount:
-                  cleanAmount,
+                amount: cleanAmount,
 
-                status:
-                  "pending",
+                status: "pending",
 
-                payment_url:
-                  "",
+                payment_url: "",
 
-                invoice_id:
-                  orderId,
+                invoice_id: orderId,
               },
             ]);
 
-        if (
-          supabaseError
-        ) {
+        if (supabaseError) {
           console.warn(
-            "⚠️ Supabase tidak berhasil mencatat transaksi:",
+            "Supabase BMA gagal mencatat transaksi:",
             supabaseError.message
           );
         }
-      } catch (
-        supabaseError
-      ) {
+      } catch (error) {
         console.warn(
-          "⚠️ Error sinkronisasi Supabase:",
-          supabaseError
+          "Error sinkronisasi Supabase BMA:",
+          error
         );
       }
     }
 
     // ------------------------------------------------------------------------
-    // 10. RESPONSE KE FRONTEND
+    // 10. RESPONSE KE FRONTEND BMA
     // ------------------------------------------------------------------------
 
     return NextResponse.json(
       {
         success: true,
 
-        provider:
-          "casaku",
+        site: SITE_NAME,
+
+        provider: "casaku",
 
         orderId,
 
-        transactionId:
-          casaku.transactionId,
+        transactionId: casaku.transactionId,
 
-        // Nominal donasi asli
-        amount:
-          cleanAmount,
+        amount: cleanAmount,
 
-        // Nominal QRIS sebenarnya
-        totalAmount:
-          paymentAmount,
+        totalAmount: paymentAmount,
 
-        qrString:
-          casaku.qrString,
+        qrString: casaku.qrString,
 
-        status:
-          casaku.status ||
-          "pending",
+        status: casaku.status || "pending",
 
-        expiredAt:
-          casaku.expiredAt,
+        expiredAt: casaku.expiredAt,
 
-        expiredInMinutes:
-          CASAKU_EXPIRED_MINUTES,
+        expiredInMinutes: CASAKU_EXPIRED_MINUTES,
       },
       {
         status: 200,
+        headers: {
+          "Cache-Control": "no-store, no-cache, must-revalidate",
+        },
       }
     );
   } catch (error) {
     console.error(
-      "🔥 Error Transaksi Casaku:",
+      `Error API /api/donate (${SITE_NAME}):`,
       error
     );
 
-    // Jika transaksi sempat
-    // tersimpan di Sanity tapi
-    // terjadi error setelahnya,
-    // kita tidak menghapusnya
-    // agar jejak transaksi tetap ada.
     if (createdSanityId) {
-      console.warn(
-        `⚠️ Transaksi Sanity sudah dibuat: ${createdSanityId}`
+      console.error(
+        "Transaksi BMA sudah tersimpan di Sanity:",
+        createdSanityId
       );
     }
 
@@ -861,11 +769,13 @@ export async function POST(
     return NextResponse.json(
       {
         success: false,
-
         message,
       },
       {
         status: 500,
+        headers: {
+          "Cache-Control": "no-store",
+        },
       }
     );
   }

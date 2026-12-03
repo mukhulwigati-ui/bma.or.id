@@ -1,3 +1,4 @@
+
 // app/api/donation/status/route.ts
 
 import { NextResponse } from "next/server";
@@ -12,7 +13,19 @@ import {
 // ============================================================================
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 export const runtime = "nodejs";
+
+// ============================================================================
+// TYPES
+// ============================================================================
+
+interface CasakuDetectionInput {
+  paymentProvider?: string | null;
+  gateway?: string | null;
+  transactionId?: string | null;
+  casakuTransactionId?: string | null;
+}
 
 // ============================================================================
 // HELPERS
@@ -27,238 +40,198 @@ function cleanText(
     .slice(0, maxLength);
 }
 
-function isCasakuTransaction({
-  paymentProvider,
-  transactionId,
-}: {
-  paymentProvider?: string;
-  transactionId?: string;
-}): boolean {
+function jsonResponse(
+  data: unknown,
+  status = 200
+) {
+  return NextResponse.json(data, {
+    status,
+    headers: {
+      "Cache-Control":
+        "no-store, no-cache, must-revalidate, max-age=0",
+      Pragma: "no-cache",
+      Expires: "0",
+    },
+  });
+}
+
+function getErrorMessage(
+  error: unknown
+): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+
+  return "Terjadi kesalahan yang tidak diketahui.";
+}
+
+// ============================================================================
+// DETECT CASAKU TRANSACTION
+// ============================================================================
+
+function isCasakuTransaction(
+  transaction: CasakuDetectionInput
+): boolean {
   const provider = cleanText(
-    paymentProvider,
+    transaction.paymentProvider,
     50
   ).toLowerCase();
 
-  const trxId = cleanText(
-    transactionId,
+  const gateway = cleanText(
+    transaction.gateway,
+    50
+  ).toLowerCase();
+
+  const transactionId = cleanText(
+    transaction.transactionId,
+    250
+  ).toUpperCase();
+
+  const casakuTransactionId = cleanText(
+    transaction.casakuTransactionId,
     250
   );
 
   return (
     provider === "casaku" ||
-    trxId.startsWith("ISLAMI-") ||
-    trxId.startsWith("CSK-")
+    gateway === "casaku" ||
+    Boolean(casakuTransactionId) ||
+    transactionId.startsWith("CSK-") ||
+    transactionId.startsWith("ISLAMI-") ||
+    transactionId.startsWith("BMA-")
   );
 }
 
 // ============================================================================
-// GET
+// GET DONATION STATUS
 // ============================================================================
 
 export async function GET(
   request: Request
 ) {
   try {
-    // =========================================================================
-    // 1. AMBIL ORDER ID
-    // =========================================================================
+    // ========================================================================
+    // 1. VALIDATE ORDER ID
+    // ========================================================================
 
-    const url = new URL(
-      request.url
-    );
+    const url = new URL(request.url);
 
     const orderId = cleanText(
-      url.searchParams.get(
-        "orderId"
-      ),
+      url.searchParams.get("orderId"),
       250
     );
 
     if (!orderId) {
-      return NextResponse.json(
+      return jsonResponse(
         {
           success: false,
-
-          message:
-            "orderId wajib diisi.",
-
+          message: "orderId wajib diisi.",
           transaction: null,
         },
-        {
-          status: 400,
-
-          headers: {
-            "Cache-Control":
-              "no-store, no-cache, must-revalidate, max-age=0",
-          },
-        }
+        400
       );
     }
 
-    // =========================================================================
-    // 2. CARI TRANSAKSI DI SANITY
-    // =========================================================================
+    // ========================================================================
+    // 2. FIND TRANSACTION IN SANITY
+    // ========================================================================
 
     const transaction =
-      await getDonationByOrderId(
-        orderId
-      );
+      await getDonationByOrderId(orderId);
 
     if (!transaction) {
-      return NextResponse.json(
+      return jsonResponse(
         {
           success: false,
-
-          message:
-            "Transaksi tidak ditemukan.",
-
+          message: "Transaksi tidak ditemukan.",
           transaction: null,
         },
-        {
-          status: 404,
-
-          headers: {
-            "Cache-Control":
-              "no-store, no-cache, must-revalidate, max-age=0",
-          },
-        }
+        404
       );
     }
 
-    // =========================================================================
-    // 3. TRANSAKSI NON-CASAKU / LEGACY
-    //
-    // Jika masih ada transaksi lama dari gateway sebelumnya,
-    // jangan paksa diproses melalui Casaku.
-    // =========================================================================
+    // ========================================================================
+    // 3. CHECK PAYMENT PROVIDER
+    // ========================================================================
 
     const casakuTransaction =
       isCasakuTransaction({
         paymentProvider:
           transaction.paymentProvider,
 
+        gateway:
+          transaction.gateway,
+
         transactionId:
           transaction.transactionId,
+
+        casakuTransactionId:
+          transaction.casakuTransactionId,
       });
 
+    // ========================================================================
+    // 4. NON-CASAKU / LEGACY TRANSACTION
+    // ========================================================================
+
     if (!casakuTransaction) {
-      return NextResponse.json(
-        {
-          success: true,
-
-          transaction,
-
-          reconciliation: {
-            provider:
-              transaction.paymentProvider ||
-              "legacy",
-
-            processed: false,
-
-            message:
-              "Transaksi bukan Casaku.",
-          },
+      return jsonResponse({
+        success: true,
+        transaction,
+        reconciliation: {
+          processed: false,
+          provider:
+            transaction.paymentProvider ||
+            transaction.gateway ||
+            "legacy",
+          message:
+            "Transaksi bukan menggunakan Casaku.",
         },
-        {
-          status: 200,
-
-          headers: {
-            "Cache-Control":
-              "no-store, no-cache, must-revalidate, max-age=0",
-          },
-        }
-      );
+      });
     }
 
-    // =========================================================================
-    // 4. REKONSILIASI
-    //
-    // reconcileDonation() akan menangani:
-    //
-    // PENDING
-    //   ↓
-    // cek status Casaku
-    //
-    // PAID
-    //   ↓
-    // donationTransaction → success
-    //   ↓
-    // program.collectedAmount
-    //   ↓
-    // program.donors[]
-    //   ↓
-    // fundraiser
-    //   ↓
-    // Supabase mirror
-    //
-    //
-    // Jika transaction sudah SUCCESS tetapi programCreditedAt belum ada,
-    // helper tetap akan memperbaiki kredit program/fundraiser.
-    // =========================================================================
+    // ========================================================================
+    // 5. RECONCILE CASAKU TRANSACTION
+    // ========================================================================
 
     try {
-      const result =
-        await reconcileDonation(
-          transaction
-        );
+      const result = await reconcileDonation(
+        transaction
+      );
+
+      // ----------------------------------------------------------------------
+      // Baca ulang data dari Sanity.
+      // Jangan hanya mengandalkan data transaksi sebelum rekonsiliasi.
+      // ----------------------------------------------------------------------
 
       const latestTransaction =
-        result.transaction ||
-        transaction;
+        await getDonationByOrderId(orderId);
 
-      return NextResponse.json(
-        {
-          success: true,
+      const finalTransaction =
+        latestTransaction || transaction;
 
-          transaction:
-            latestTransaction,
+      return jsonResponse({
+        success: true,
 
-          reconciliation: {
-            processed: true,
+        transaction: finalTransaction,
 
-            provider:
-              "casaku",
+        reconciliation: {
+          processed: true,
+          provider: "casaku",
+          status: result.status,
+          casakuStatus:
+            result.casakuStatus ?? null,
 
-            status:
-              result.status,
+          program:
+            result.credits?.program ?? null,
 
-            casakuStatus:
-              result.casakuStatus,
-
-            program:
-              result.credits
-                ?.program ||
-              null,
-
-            fundraiser:
-              result.credits
-                ?.fundraiser ||
-              null,
-          },
+          fundraiser:
+            result.credits?.fundraiser ?? null,
         },
-        {
-          status: 200,
-
-          headers: {
-            "Cache-Control":
-              "no-store, no-cache, must-revalidate, max-age=0",
-
-            Pragma:
-              "no-cache",
-
-            Expires:
-              "0",
-          },
-        }
-      );
+      });
     } catch (reconcileError) {
-      // =======================================================================
-      // 5. CASAKU TIMEOUT / GANGGUAN SEMENTARA
-      //
-      // Jangan membuat halaman success/error rusak.
-      //
-      // Kita tetap kirim status terakhir dari Sanity.
-      // =======================================================================
+      // ======================================================================
+      // 6. CASAKU API ERROR / TIMEOUT
+      // ======================================================================
 
       console.warn(
         "[DONATION STATUS] Rekonsiliasi Casaku gagal:",
@@ -266,94 +239,72 @@ export async function GET(
           orderId,
 
           transactionId:
-            transaction.transactionId,
+            transaction.casakuTransactionId ||
+            transaction.transactionId ||
+            null,
 
           error:
-            reconcileError,
+            getErrorMessage(reconcileError),
         }
       );
 
-      return NextResponse.json(
-        {
-          success: true,
+      // ----------------------------------------------------------------------
+      // Ambil ulang status terakhir dari Sanity.
+      // ----------------------------------------------------------------------
 
-          transaction,
+      let latestTransaction = transaction;
 
-          reconciliation: {
-            processed: false,
+      try {
+        const refreshed =
+          await getDonationByOrderId(orderId);
 
-            provider:
-              "casaku",
+        if (refreshed) {
+          latestTransaction = refreshed;
+        }
+      } catch (refreshError) {
+        console.error(
+          "[DONATION STATUS] Gagal membaca ulang transaksi:",
+          getErrorMessage(refreshError)
+        );
+      }
 
-            warning:
-              reconcileError instanceof
-              Error
-                ? reconcileError.message
-                : "Rekonsiliasi pembayaran belum berhasil.",
-          },
+      return jsonResponse({
+        success: true,
+
+        transaction: latestTransaction,
+
+        reconciliation: {
+          processed: false,
+          provider: "casaku",
+
+          warning:
+            "Status pembayaran belum dapat diperbarui dari Casaku.",
+
+          message:
+            getErrorMessage(reconcileError),
         },
-        {
-          status: 200,
-
-          headers: {
-            "Cache-Control":
-              "no-store, no-cache, must-revalidate, max-age=0",
-
-            Pragma:
-              "no-cache",
-
-            Expires:
-              "0",
-          },
-        }
-      );
+      });
     }
   } catch (error) {
-    // =========================================================================
-    // 6. FATAL ERROR
-    // =========================================================================
+    // ========================================================================
+    // 7. FATAL ERROR
+    // ========================================================================
 
     console.error(
       "[DONATION STATUS] Fatal error:",
       error
     );
 
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Terjadi kesalahan sistem.";
-
-    // -------------------------------------------------------------------------
-    // Route API SELALU mengembalikan JSON.
-    //
-    // Ini mencegah error frontend:
-    //
-    // Unexpected token '<'
-    // "<!DOCTYPE html>" is not valid JSON
-    // -------------------------------------------------------------------------
-
-    return NextResponse.json(
+    return jsonResponse(
       {
         success: false,
 
-        message,
+        message:
+          getErrorMessage(error),
 
         transaction: null,
       },
-      {
-        status: 500,
-
-        headers: {
-          "Cache-Control":
-            "no-store, no-cache, must-revalidate, max-age=0",
-
-          Pragma:
-            "no-cache",
-
-          Expires:
-            "0",
-        },
-      }
+      500
     );
   }
 }
