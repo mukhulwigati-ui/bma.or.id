@@ -391,16 +391,14 @@ export async function POST(request: Request) {
 
     const orderId = generateOrderId(slug);
 
-    // ==============================================
-    // PERUBAHAN UTAMA: useUniqueCode selalu true
-    // ==============================================
+    // Unique code hanya untuk transfer bank (Casaku menolak QRIS + unique code)
     const casakuPayload: Record<string, unknown> = {
       amount,
       packageIds: CASAKU_PACKAGE_IDS,
-      useUniqueCode: true,           // selalu true
+      useUniqueCode: paymentMethod === 'ewallet',
       useQris: true,
       qrType: 'dynamic',
-      expiredInMinutes: 30,          // dinaikkan sedikit
+      expiredInMinutes: 30,
       prefix: 'BMA',
     };
 
@@ -471,8 +469,11 @@ export async function POST(request: Request) {
       }, 502);
     }
 
-    // Validasi unique code untuk semua metode
-    if (casakuData.totalAmount <= amount) {
+    // Validasi unique code hanya untuk transfer bank
+    if (
+      paymentMethod === 'ewallet' &&
+      casakuData.totalAmount <= amount
+    ) {
       console.error('[BMA Checkout] Kode unik tidak ditemukan pada respons Casaku:', {
         orderId,
         amount,
@@ -482,7 +483,7 @@ export async function POST(request: Request) {
 
       return jsonResponse({
         success: false,
-        error: 'Casaku belum memberikan nominal berkode unik. Transaksi belum dicatat. Silakan coba kembali.',
+        error: 'Casaku belum memberikan nominal transfer berkode unik. Transaksi belum dicatat. Silakan coba kembali.',
       }, 502);
     }
 
