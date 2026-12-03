@@ -1,10 +1,14 @@
+
 // app/api/payments/casaku/webhook/route.ts
 
 import { NextResponse } from "next/server";
-import crypto from "crypto";
+import {
+  createHmac,
+  timingSafeEqual,
+  randomUUID,
+} from "node:crypto";
 
 import { createClient } from "@sanity/client";
-
 import {
   createClient as createSupabaseClient,
 } from "@supabase/supabase-js";
@@ -14,27 +18,36 @@ import {
 // ============================================================================
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 export const runtime = "nodejs";
 
 // ============================================================================
-// SANITY
+// ENVIRONMENT
+// ============================================================================
+
+const SANITY_PROJECT_ID =
+  process.env.NEXT_PUBLIC_SANITY_PROJECT_ID || "im4qx3kd";
+
+const SANITY_DATASET =
+  process.env.NEXT_PUBLIC_SANITY_DATASET || "production";
+
+const SANITY_API_VERSION = "2026-08-31";
+
+const SANITY_WRITE_TOKEN =
+  process.env.SANITY_API_WRITE_TOKEN ||
+  process.env.SANITY_API_TOKEN ||
+  "";
+
+// ============================================================================
+// SANITY CLIENT
 // ============================================================================
 
 const sanityClient = createClient({
-  projectId:
-    process.env.NEXT_PUBLIC_SANITY_PROJECT_ID ||
-    "im4qx3kd",
-
-  dataset:
-    process.env.NEXT_PUBLIC_SANITY_DATASET ||
-    "production",
-
-  apiVersion: "2026-08-31",
-
+  projectId: SANITY_PROJECT_ID,
+  dataset: SANITY_DATASET,
+  apiVersion: SANITY_API_VERSION,
   useCdn: false,
-
-  token:
-    process.env.SANITY_API_TOKEN,
+  token: SANITY_WRITE_TOKEN || undefined,
 });
 
 // ============================================================================
@@ -43,7 +56,7 @@ const sanityClient = createClient({
 
 interface CasakuWebhookPayload {
   transactionId?: string;
-  amount?: number;
+  amount?: number | string;
   packageName?: string;
   appName?: string;
   status?: string;
@@ -52,7 +65,6 @@ interface CasakuWebhookPayload {
 
 interface SanityDonationTransaction {
   _id: string;
-
   _rev?: string;
 
   orderId?: string;
@@ -64,10 +76,11 @@ interface SanityDonationTransaction {
 
   amount?: number;
   paymentAmount?: number;
+  paidAmount?: number;
 
   status?: string;
-
   paidAt?: string;
+  paymentVerified?: boolean;
 
   paymentProvider?: string;
   paymentMethod?: string;
@@ -83,26 +96,47 @@ interface SanityDonationTransaction {
 
 interface FundraiserDocument {
   _id: string;
-
   _rev?: string;
 
   name?: string;
   phone?: string;
-
   status?: string;
 
   feePercentage?: number;
 
   totalDanaDihimpun?: number;
-
   totalTransaksiSukses?: number;
-
   totalFee?: number;
-
   sisaSaldoFee?: number;
-
   feePaid?: number;
 }
+
+// ============================================================================
+// GROQ PROJECTION
+// ============================================================================
+
+const DONATION_PROJECTION = `
+  _id,
+  _rev,
+  orderId,
+  transactionId,
+  donorName,
+  donorPhone,
+  donorEmail,
+  amount,
+  paymentAmount,
+  paidAmount,
+  status,
+  paidAt,
+  paymentVerified,
+  paymentProvider,
+  paymentMethod,
+  fundraiserPhone,
+  programCreditedAt,
+  fundraiserCreditedAt,
+  "programId": programName->_id,
+  "programTitle": programName->title
+`;
 
 // ============================================================================
 // HELPERS
@@ -117,33 +151,50 @@ function cleanText(
     .slice(0, maxLength);
 }
 
+function safeNumber(
+  value: unknown
+): number {
+  const number = Number(value ?? 0);
+
+  return Number.isFinite(number)
+    ? number
+    : 0;
+}
+
 function normalizePhone(
   value: unknown
 ): string {
-  let phone = cleanText(
-    value,
-    30
-  ).replace(/\D/g, "");
+  let phone = cleanText(value, 30).replace(/\D/g, "");
 
   if (!phone) {
     return "";
   }
 
   if (phone.startsWith("62")) {
-    phone =
-      "0" + phone.slice(2);
+    phone = `0${phone.slice(2)}`;
   }
 
   return phone;
 }
 
+function normalizeSignature(
+  value: string
+): string {
+  return value
+    .trim()
+    .replace(/^hmac-sha256=/i, "")
+    .trim();
+}
+
 function isValidHexSignature(
   value: string
 ): boolean {
-  return /^[a-f0-9]{64}$/i.test(
-    value
-  );
+  return /^[a-f0-9]{64}$/i.test(value);
 }
+
+// ============================================================================
+// VERIFY HMAC SHA256
+// ============================================================================
 
 function verifySignature({
   rawBody,
@@ -154,37 +205,34 @@ function verifySignature({
   receivedSignature: string;
   secret: string;
 }): boolean {
+  const signature = normalizeSignature(
+    receivedSignature
+  );
+
   if (
-    !isValidHexSignature(
-      receivedSignature
-    )
+    !secret ||
+    !signature ||
+    !isValidHexSignature(signature)
   ) {
     return false;
   }
 
-  const expectedSignature =
-    crypto
-      .createHmac(
-        "sha256",
-        secret
-      )
-      .update(
-        rawBody,
-        "utf8"
-      )
-      .digest("hex");
+  const expectedSignature = createHmac(
+    "sha256",
+    secret
+  )
+    .update(rawBody, "utf8")
+    .digest("hex");
 
-  const receivedBuffer =
-    Buffer.from(
-      receivedSignature,
-      "hex"
-    );
+  const receivedBuffer = Buffer.from(
+    signature,
+    "hex"
+  );
 
-  const expectedBuffer =
-    Buffer.from(
-      expectedSignature,
-      "hex"
-    );
+  const expectedBuffer = Buffer.from(
+    expectedSignature,
+    "hex"
+  );
 
   if (
     receivedBuffer.length !==
@@ -193,31 +241,74 @@ function verifySignature({
     return false;
   }
 
-  return crypto.timingSafeEqual(
+  return timingSafeEqual(
     receivedBuffer,
     expectedBuffer
   );
 }
 
+// ============================================================================
+// DATE FORMAT
+// ============================================================================
+
 function formatDonationDate(
   isoDate: string
 ): string {
   try {
+    const date = new Date(isoDate);
+
+    if (Number.isNaN(date.getTime())) {
+      return isoDate;
+    }
+
     return new Intl.DateTimeFormat(
       "id-ID",
       {
         day: "2-digit",
         month: "short",
         year: "numeric",
-        timeZone:
-          "Asia/Jakarta",
+        timeZone: "Asia/Jakarta",
       }
-    ).format(
-      new Date(isoDate)
-    );
+    ).format(date);
   } catch {
     return isoDate;
   }
+}
+
+// ============================================================================
+// GET DONATION TRANSACTION
+// ============================================================================
+
+async function getDonationByTransactionId(
+  transactionId: string
+): Promise<SanityDonationTransaction | null> {
+  return sanityClient.fetch<SanityDonationTransaction | null>(
+    `*[
+      _type == "donationTransaction" &&
+      transactionId == $transactionId
+    ][0]{
+      ${DONATION_PROJECTION}
+    }`,
+    {
+      transactionId,
+    }
+  );
+}
+
+async function getDonationById(
+  id: string
+): Promise<SanityDonationTransaction | null> {
+  return sanityClient.fetch<SanityDonationTransaction | null>(
+    `*[
+      _type == "donationTransaction" &&
+      _id == $id
+    ][0]{
+      ${DONATION_PROJECTION}
+    }`,
+    {
+      id,
+    }
+  );
 }
 
 // ============================================================================
@@ -226,7 +317,7 @@ function formatDonationDate(
 
 async function syncSupabaseSuccess(
   orderId?: string
-) {
+): Promise<void> {
   if (!orderId) {
     return;
   }
@@ -238,52 +329,44 @@ async function syncSupabaseSuccess(
     process.env.SUPABASE_SERVICE_ROLE_KEY;
 
   // Supabase hanya mirror.
-  // Jangan fallback ke anon key.
-  if (
-    !supabaseUrl ||
-    !serviceRoleKey
-  ) {
+  // Tidak menggunakan anon key sebagai fallback.
+
+  if (!supabaseUrl || !serviceRoleKey) {
+    console.warn(
+      "⚠️ Supabase tidak dikonfigurasi. Sinkronisasi dilewati."
+    );
+
     return;
   }
 
   try {
-    const supabaseAdmin =
-      createSupabaseClient(
-        supabaseUrl,
-        serviceRoleKey,
-        {
-          auth: {
-            autoRefreshToken:
-              false,
+    const supabaseAdmin = createSupabaseClient(
+      supabaseUrl,
+      serviceRoleKey,
+      {
+        auth: {
+          autoRefreshToken: false,
+          persistSession: false,
+        },
+      }
+    );
 
-            persistSession:
-              false,
-          },
-        }
-      );
-
-    const {
-      error,
-    } =
-      await supabaseAdmin
-        .from("donations")
-        .update({
-          status: "success",
-        })
-        .eq(
-          "invoice_id",
-          orderId
-        );
+    const { error } = await supabaseAdmin
+      .from("donations")
+      .update({
+        status: "success",
+      })
+      .eq("invoice_id", orderId);
 
     if (error) {
-      console.warn(
+      console.error(
         "⚠️ Gagal sinkron status Supabase:",
         error.message
       );
     }
   } catch (error) {
-    console.warn(
-      "⚠️ Sinkronisasi Supabase dilewati:",
+    console.error(
+      "⚠️ Error sinkronisasi Supabase:",
       error
     );
   }
@@ -302,19 +385,14 @@ async function creditProgram({
   donationAmount: number;
   paidAt: string;
 }) {
-  if (
-    transaction.programCreditedAt
-  ) {
+  if (transaction.programCreditedAt) {
     return {
       credited: false,
-      reason:
-        "already_credited",
+      reason: "already_credited",
     };
   }
 
-  if (
-    !transaction.programId
-  ) {
+  if (!transaction.programId) {
     console.warn(
       "⚠️ Transaksi tidak memiliki reference program:",
       transaction.orderId
@@ -322,116 +400,62 @@ async function creditProgram({
 
     return {
       credited: false,
-      reason:
-        "no_program",
+      reason: "no_program",
     };
   }
 
-  const donorName =
-    cleanText(
-      transaction.donorName,
-      150
-    ) ||
-    "Hamba Allah";
-
-  const donor = {
-    _key:
-      crypto.randomUUID(),
-
-    _type:
-      "verifiedDonor",
-
-    name:
-      donorName,
-
-    amount:
-      donationAmount,
-
-    date:
-      formatDonationDate(
-        paidAt
-      ),
-
-    transactionId:
-      transaction.transactionId,
-
-    orderId:
-      transaction.orderId,
-  };
-
-  // =========================================================================
-  // SANITY TRANSACTION
-  //
-  // Mutasi program + marker transaction dilakukan dalam satu transaction.
-  //
-  // ifRevisionID mencegah dua request webhook paralel
-  // mengkredit transaksi yang sama dua kali.
-  // =========================================================================
-
-  let builder =
-    sanityClient.transaction();
-
-  const programPatch =
-    sanityClient
-      .patch(
-        transaction.programId
-      )
-      .setIfMissing({
-        collectedAmount: 0,
-        collectedRaw: 0,
-        donors: [],
-      })
-      .inc({
-        collectedAmount:
-          donationAmount,
-
-        collectedRaw:
-          donationAmount,
-      })
-      .append(
-        "donors",
-        [donor]
-      );
-
-  const transactionPatch =
-    sanityClient
-      .patch(
-        transaction._id
-      )
-      .set({
-        programCreditedAt:
-          new Date().toISOString(),
-      });
-
-  if (
-    transaction._rev
-  ) {
-    transactionPatch.ifRevisionId(
-      transaction._rev
+  if (!transaction._rev) {
+    throw new Error(
+      "Revision transaksi tidak ditemukan untuk credit program."
     );
   }
 
-  builder =
-    builder
-      .patch(
-        programPatch
-      )
-      .patch(
-        transactionPatch
-      );
+  const donorName =
+    cleanText(transaction.donorName, 150) ||
+    "Hamba Allah";
+
+  const donor = {
+    _key: randomUUID(),
+    _type: "verifiedDonor",
+    name: donorName,
+    amount: donationAmount,
+    date: formatDonationDate(paidAt),
+    transactionId: transaction.transactionId,
+    orderId: transaction.orderId,
+  };
+
+  const programPatch = sanityClient
+    .patch(transaction.programId)
+    .setIfMissing({
+      collectedAmount: 0,
+      collectedRaw: 0,
+      donors: [],
+    })
+    .inc({
+      collectedAmount: donationAmount,
+      collectedRaw: donationAmount,
+    })
+    .append("donors", [donor]);
+
+  const transactionPatch = sanityClient
+    .patch(transaction._id)
+    .ifRevisionId(transaction._rev)
+    .set({
+      programCreditedAt: new Date().toISOString(),
+    });
 
   try {
-    await builder.commit();
+    await sanityClient
+      .transaction()
+      .patch(programPatch)
+      .patch(transactionPatch)
+      .commit();
 
     console.log(
       "✅ Program berhasil dikredit:",
       {
-        programId:
-          transaction.programId,
-
-        orderId:
-          transaction.orderId,
-
+        programId: transaction.programId,
+        orderId: transaction.orderId,
         donationAmount,
       }
     );
@@ -441,34 +465,27 @@ async function creditProgram({
       reason: "credited",
     };
   } catch (error) {
-    // Bisa terjadi jika request lain lebih dahulu
-    // mengubah revision transaction.
-    //
-    // Cek ulang marker sebelum menganggap error fatal.
+    // Periksa apakah webhook paralel sudah lebih dahulu
+    // menyelesaikan kredit program.
 
-    const fresh =
-      await sanityClient.fetch<{
-        programCreditedAt?: string;
-      } | null>(
-        `*[
-          _type == "donationTransaction" &&
-          _id == $id
-        ][0]{
-          programCreditedAt
-        }`,
-        {
-          id:
-            transaction._id,
-        }
-      );
+    const fresh = await sanityClient.fetch<{
+      programCreditedAt?: string;
+    } | null>(
+      `*[
+        _type == "donationTransaction" &&
+        _id == $id
+      ][0]{
+        programCreditedAt
+      }`,
+      {
+        id: transaction._id,
+      }
+    );
 
-    if (
-      fresh?.programCreditedAt
-    ) {
+    if (fresh?.programCreditedAt) {
       return {
         credited: false,
-        reason:
-          "already_credited",
+        reason: "already_credited",
       };
     }
 
@@ -487,51 +504,31 @@ async function creditFundraiser({
   transaction: SanityDonationTransaction;
   donationAmount: number;
 }) {
-  if (
-    transaction.fundraiserCreditedAt
-  ) {
+  if (transaction.fundraiserCreditedAt) {
     return {
       credited: false,
-      reason:
-        "already_credited",
+      reason: "already_credited",
     };
   }
 
-  const fundraiserPhone =
-    normalizePhone(
-      transaction.fundraiserPhone
-    );
+  const fundraiserPhone = normalizePhone(
+    transaction.fundraiserPhone
+  );
 
   if (!fundraiserPhone) {
     return {
       credited: false,
-      reason:
-        "no_fundraiser",
+      reason: "no_fundraiser",
     };
   }
 
-  // =========================================================================
-  // Cari fundraiser dengan beberapa format nomor:
-  //
-  // 0895...
-  // 62895...
-  // +62895...
-  // =========================================================================
+  const phone0 = fundraiserPhone;
 
-  const phone0 =
-    fundraiserPhone;
+  const phone62 = fundraiserPhone.startsWith("0")
+    ? `62${fundraiserPhone.slice(1)}`
+    : fundraiserPhone;
 
-  const phone62 =
-    fundraiserPhone.startsWith(
-      "0"
-    )
-      ? `62${fundraiserPhone.slice(
-          1
-        )}`
-      : fundraiserPhone;
-
-  const phonePlus62 =
-    `+${phone62}`;
+  const phonePlus62 = `+${phone62}`;
 
   const fundraiser =
     await sanityClient.fetch<FundraiserDocument | null>(
@@ -570,111 +567,43 @@ async function creditFundraiser({
 
     return {
       credited: false,
-      reason:
-        "fundraiser_not_found",
+      reason: "fundraiser_not_found",
     };
   }
 
   if (
     fundraiser.status &&
-    fundraiser.status !==
-      "active"
+    fundraiser.status !== "active"
   ) {
     console.warn(
       "⚠️ Fundraiser tidak aktif:",
       {
-        fundraiserId:
-          fundraiser._id,
-
-        status:
-          fundraiser.status,
+        fundraiserId: fundraiser._id,
+        status: fundraiser.status,
       }
     );
 
     return {
       credited: false,
-      reason:
-        "fundraiser_inactive",
+      reason: "fundraiser_inactive",
     };
   }
 
-  const feePercentage =
-    Math.max(
-      0,
-      Math.min(
-        100,
-        Number(
-          fundraiser.feePercentage ||
-            0
-        )
-      )
-    );
+  const feePercentage = Math.max(
+    0,
+    Math.min(
+      100,
+      safeNumber(fundraiser.feePercentage)
+    )
+  );
 
-  const feeAmount =
-    Math.round(
-      donationAmount *
-        (feePercentage /
-          100)
-    );
+  const feeAmount = Math.round(
+    donationAmount * (feePercentage / 100)
+  );
 
-  // =========================================================================
-  // Kredit fundraiser + marker transaksi dalam atomic Sanity transaction.
-  // =========================================================================
+  // Ambil revision transaksi terbaru.
+  // Credit program mungkin sudah mengubah revision.
 
-  let builder =
-    sanityClient.transaction();
-
-  const fundraiserPatch =
-    sanityClient
-      .patch(
-        fundraiser._id
-      )
-      .setIfMissing({
-        totalDanaDihimpun:
-          0,
-
-        totalTransaksiSukses:
-          0,
-
-        totalFee:
-          0,
-
-        sisaSaldoFee:
-          0,
-
-        feePaid:
-          0,
-      })
-      .inc({
-        totalDanaDihimpun:
-          donationAmount,
-
-        totalTransaksiSukses:
-          1,
-
-        totalFee:
-          feeAmount,
-
-        sisaSaldoFee:
-          feeAmount,
-      })
-      .set({
-        updatedAt:
-          new Date().toISOString(),
-      });
-
-  const transactionPatch =
-    sanityClient
-      .patch(
-        transaction._id
-      )
-      .set({
-        fundraiserCreditedAt:
-          new Date().toISOString(),
-      });
-
-  // Ambil revision terbaru karena creditProgram
-  // mungkin sudah mengubah donationTransaction.
   const freshTransaction =
     await sanityClient.fetch<{
       _rev?: string;
@@ -688,55 +617,70 @@ async function creditFundraiser({
         fundraiserCreditedAt
       }`,
       {
-        id:
-          transaction._id,
+        id: transaction._id,
       }
     );
 
-  if (
-    freshTransaction
-      ?.fundraiserCreditedAt
-  ) {
+  if (freshTransaction?.fundraiserCreditedAt) {
     return {
       credited: false,
-      reason:
-        "already_credited",
+      reason: "already_credited",
     };
   }
 
-  if (
-    freshTransaction?._rev
-  ) {
-    transactionPatch.ifRevisionId(
-      freshTransaction._rev
+  if (!freshTransaction?._rev) {
+    throw new Error(
+      "Revision transaksi tidak ditemukan untuk credit fundraiser."
     );
   }
 
-  builder =
-    builder
-      .patch(
-        fundraiserPatch
-      )
-      .patch(
-        transactionPatch
-      );
+  if (!fundraiser._rev) {
+    throw new Error(
+      "Revision fundraiser tidak ditemukan."
+    );
+  }
+
+  const fundraiserPatch = sanityClient
+    .patch(fundraiser._id)
+    .ifRevisionId(fundraiser._rev)
+    .setIfMissing({
+      totalDanaDihimpun: 0,
+      totalTransaksiSukses: 0,
+      totalFee: 0,
+      sisaSaldoFee: 0,
+      feePaid: 0,
+    })
+    .inc({
+      totalDanaDihimpun: donationAmount,
+      totalTransaksiSukses: 1,
+      totalFee: feeAmount,
+      sisaSaldoFee: feeAmount,
+    })
+    .set({
+      updatedAt: new Date().toISOString(),
+    });
+
+  const transactionPatch = sanityClient
+    .patch(transaction._id)
+    .ifRevisionId(freshTransaction._rev)
+    .set({
+      fundraiserCreditedAt: new Date().toISOString(),
+    });
 
   try {
-    await builder.commit();
+    await sanityClient
+      .transaction()
+      .patch(fundraiserPatch)
+      .patch(transactionPatch)
+      .commit();
 
     console.log(
       "✅ Fundraiser berhasil dikredit:",
       {
-        fundraiserId:
-          fundraiser._id,
-
-        orderId:
-          transaction.orderId,
-
+        fundraiserId: fundraiser._id,
+        orderId: transaction.orderId,
         donationAmount,
-
         feePercentage,
-
         feeAmount,
       }
     );
@@ -747,29 +691,24 @@ async function creditFundraiser({
       feeAmount,
     };
   } catch (error) {
-    const fresh =
-      await sanityClient.fetch<{
-        fundraiserCreditedAt?: string;
-      } | null>(
-        `*[
-          _type == "donationTransaction" &&
-          _id == $id
-        ][0]{
-          fundraiserCreditedAt
-        }`,
-        {
-          id:
-            transaction._id,
-        }
-      );
+    const fresh = await sanityClient.fetch<{
+      fundraiserCreditedAt?: string;
+    } | null>(
+      `*[
+        _type == "donationTransaction" &&
+        _id == $id
+      ][0]{
+        fundraiserCreditedAt
+      }`,
+      {
+        id: transaction._id,
+      }
+    );
 
-    if (
-      fresh?.fundraiserCreditedAt
-    ) {
+    if (fresh?.fundraiserCreditedAt) {
       return {
         credited: false,
-        reason:
-          "already_credited",
+        reason: "already_credited",
       };
     }
 
@@ -778,22 +717,25 @@ async function creditFundraiser({
 }
 
 // ============================================================================
-// POST
+// POST WEBHOOK
 // ============================================================================
 
 export async function POST(
   request: Request
 ) {
   try {
-    // =========================================================================
-    // 1. ENV
-    // =========================================================================
+    // ========================================================================
+    // 1. CHECK ENVIRONMENT
+    // ========================================================================
 
     const webhookSecret =
       process.env.CASAKU_WEBHOOK_SECRET?.trim();
 
-    const sanityToken =
-      process.env.SANITY_API_TOKEN?.trim();
+    const sanityToken = (
+      process.env.SANITY_API_WRITE_TOKEN ||
+      process.env.SANITY_API_TOKEN ||
+      ""
+    ).trim();
 
     if (!webhookSecret) {
       console.error(
@@ -803,8 +745,7 @@ export async function POST(
       return NextResponse.json(
         {
           success: false,
-          message:
-            "Server configuration error.",
+          message: "Server configuration error: webhook secret missing.",
         },
         {
           status: 500,
@@ -814,14 +755,13 @@ export async function POST(
 
     if (!sanityToken) {
       console.error(
-        "❌ SANITY_API_TOKEN belum dikonfigurasi."
+        "❌ SANITY_API_WRITE_TOKEN / SANITY_API_TOKEN belum dikonfigurasi."
       );
 
       return NextResponse.json(
         {
           success: false,
-          message:
-            "Server configuration error.",
+          message: "Server configuration error: Sanity write token missing.",
         },
         {
           status: 500,
@@ -829,26 +769,22 @@ export async function POST(
       );
     }
 
-    // =========================================================================
-    // 2. SIGNATURE
-    // =========================================================================
+    // ========================================================================
+    // 2. READ SIGNATURE HEADER
+    // ========================================================================
 
     const receivedSignature =
-      request.headers
-        .get(
-          "x-casaku-signature"
-        )
-        ?.trim() ||
-      "";
+      request.headers.get("x-casaku-signature")?.trim() || "";
 
-    if (
-      !receivedSignature
-    ) {
+    if (!receivedSignature) {
+      console.warn(
+        "⚠️ Webhook Casaku tidak menyertakan signature."
+      );
+
       return NextResponse.json(
         {
           success: false,
-          message:
-            "Missing signature.",
+          message: "Missing signature.",
         },
         {
           status: 401,
@@ -856,19 +792,19 @@ export async function POST(
       );
     }
 
-    // =========================================================================
-    // 3. RAW BODY
-    // =========================================================================
+    // ========================================================================
+    // 3. READ RAW BODY
+    //
+    // Jangan parse JSON sebelum signature diverifikasi.
+    // ========================================================================
 
-    const rawBody =
-      await request.text();
+    const rawBody = await request.text();
 
     if (!rawBody) {
       return NextResponse.json(
         {
           success: false,
-          message:
-            "Empty webhook payload.",
+          message: "Empty webhook payload.",
         },
         {
           status: 400,
@@ -876,18 +812,17 @@ export async function POST(
       );
     }
 
-    // =========================================================================
-    // 4. VERIFY HMAC
-    // =========================================================================
+    // ========================================================================
+    // 4. VERIFY HMAC SHA256
+    // ========================================================================
 
-    if (
-      !verifySignature({
-        rawBody,
-        receivedSignature,
-        secret:
-          webhookSecret,
-      })
-    ) {
+    const signatureValid = verifySignature({
+      rawBody,
+      receivedSignature,
+      secret: webhookSecret,
+    });
+
+    if (!signatureValid) {
       console.warn(
         "⚠️ Signature webhook Casaku tidak valid."
       );
@@ -895,8 +830,7 @@ export async function POST(
       return NextResponse.json(
         {
           success: false,
-          message:
-            "Invalid signature.",
+          message: "Invalid signature.",
         },
         {
           status: 401,
@@ -904,24 +838,19 @@ export async function POST(
       );
     }
 
-    // =========================================================================
+    // ========================================================================
     // 5. PARSE JSON
-    // =========================================================================
+    // ========================================================================
 
-    let payload:
-      CasakuWebhookPayload;
+    let payload: CasakuWebhookPayload;
 
     try {
-      payload =
-        JSON.parse(
-          rawBody
-        ) as CasakuWebhookPayload;
+      payload = JSON.parse(rawBody) as CasakuWebhookPayload;
     } catch {
       return NextResponse.json(
         {
           success: false,
-          message:
-            "Invalid JSON payload.",
+          message: "Invalid JSON payload.",
         },
         {
           status: 400,
@@ -929,52 +858,44 @@ export async function POST(
       );
     }
 
-    // =========================================================================
-    // 6. VALIDASI PAYLOAD
-    // =========================================================================
+    // ========================================================================
+    // 6. VALIDATE PAYLOAD
+    // ========================================================================
 
-    const transactionId =
-      cleanText(
-        payload.transactionId,
-        250
-      );
+    const transactionId = cleanText(
+      payload.transactionId,
+      250
+    );
 
-    const webhookStatus =
-      cleanText(
-        payload.status,
-        30
-      ).toLowerCase();
+    const webhookStatus = cleanText(
+      payload.status,
+      30
+    ).toLowerCase();
 
-    const webhookAmount =
-      Number(
-        payload.amount ??
-          0
-      );
+    const webhookAmount = Number(
+      payload.amount ?? 0
+    );
 
-    const packageName =
-      cleanText(
-        payload.packageName,
-        150
-      );
+    const packageName = cleanText(
+      payload.packageName,
+      150
+    );
 
-    const appName =
-      cleanText(
-        payload.appName,
-        150
-      );
+    const appName = cleanText(
+      payload.appName,
+      150
+    );
 
-    const paidAt =
-      cleanText(
-        payload.paidAt,
-        100
-      );
+    const paidAt = cleanText(
+      payload.paidAt,
+      100
+    );
 
     if (!transactionId) {
       return NextResponse.json(
         {
           success: false,
-          message:
-            "transactionId tidak ditemukan.",
+          message: "transactionId tidak ditemukan.",
         },
         {
           status: 400,
@@ -982,18 +903,25 @@ export async function POST(
       );
     }
 
-    if (
-      webhookStatus !==
-      "paid"
-    ) {
+    // Webhook non-paid tidak mengubah transaksi.
+    // Respons 200 agar tidak dilakukan retry yang tidak diperlukan.
+
+    if (webhookStatus !== "paid") {
+      console.log(
+        "ℹ️ Webhook non-paid diabaikan:",
+        {
+          transactionId,
+          status: webhookStatus,
+        }
+      );
+
       return NextResponse.json(
         {
           success: true,
-
           ignored: true,
-
-          message:
-            "Webhook bukan status paid.",
+          message: "Webhook bukan status paid.",
+          transactionId,
+          status: webhookStatus,
         },
         {
           status: 200,
@@ -1002,18 +930,13 @@ export async function POST(
     }
 
     if (
-      !Number.isFinite(
-        webhookAmount
-      ) ||
-      webhookAmount <=
-        0
+      !Number.isFinite(webhookAmount) ||
+      webhookAmount <= 0
     ) {
       return NextResponse.json(
         {
           success: false,
-
-          message:
-            "Nominal webhook tidak valid.",
+          message: "Nominal webhook tidak valid.",
         },
         {
           status: 400,
@@ -1021,53 +944,25 @@ export async function POST(
       );
     }
 
-    // =========================================================================
-    // 7. AMBIL TRANSAKSI
-    // =========================================================================
+    // ========================================================================
+    // 7. FIND SANITY TRANSACTION
+    // ========================================================================
 
     let transaction =
-      await sanityClient.fetch<SanityDonationTransaction | null>(
-        `*[
-          _type == "donationTransaction" &&
-          transactionId == $transactionId
-        ][0]{
-          _id,
-          _rev,
-          orderId,
-          transactionId,
-          donorName,
-          donorPhone,
-          donorEmail,
-          amount,
-          paymentAmount,
-          status,
-          paidAt,
-          paymentProvider,
-          paymentMethod,
-          fundraiserPhone,
-          programCreditedAt,
-          fundraiserCreditedAt,
-          "programId": programName->_id,
-          "programTitle": programName->title
-        }`,
-        {
-          transactionId,
-        }
-      );
+      await getDonationByTransactionId(transactionId);
 
     if (!transaction) {
       console.error(
-        "❌ Transaksi Casaku tidak ditemukan:",
+        "❌ Transaksi Casaku tidak ditemukan di Sanity:",
         transactionId
       );
 
-      // Non-2xx agar Casaku dapat retry.
+      // Non-2xx agar Casaku dapat melakukan retry.
       return NextResponse.json(
         {
           success: false,
-
-          message:
-            "Transaction not found.",
+          message: "Transaction not found.",
+          transactionId,
         },
         {
           status: 404,
@@ -1075,42 +970,39 @@ export async function POST(
       );
     }
 
-    // =========================================================================
-    // 8. VERIFIKASI NOMINAL PEMBAYARAN
-    // =========================================================================
+    // ========================================================================
+    // 8. VERIFY PAYMENT AMOUNT
+    //
+    // amount dari webhook harus cocok dengan paymentAmount.
+    // paymentAmount adalah nominal QRIS yang benar-benar dibayar.
+    // ========================================================================
 
-    const paymentAmount =
-      Number(
-        transaction.paymentAmount ??
-          transaction.amount ??
-          0
-      );
+    const expectedPaymentAmount = safeNumber(
+      transaction.paymentAmount ??
+      transaction.amount
+    );
 
     if (
-      paymentAmount <=
-        0 ||
-      paymentAmount !==
-        webhookAmount
+      expectedPaymentAmount <= 0 ||
+      expectedPaymentAmount !== webhookAmount
     ) {
       console.error(
-        "❌ Nominal Casaku tidak cocok:",
+        "❌ Nominal pembayaran Casaku tidak cocok:",
         {
           transactionId,
-
-          expected:
-            paymentAmount,
-
-          received:
-            webhookAmount,
+          expected: expectedPaymentAmount,
+          received: webhookAmount,
+          orderId: transaction.orderId,
         }
       );
 
       return NextResponse.json(
         {
           success: false,
-
-          message:
-            "Payment amount mismatch.",
+          message: "Payment amount mismatch.",
+          transactionId,
+          expectedAmount: expectedPaymentAmount,
+          receivedAmount: webhookAmount,
         },
         {
           status: 409,
@@ -1118,35 +1010,26 @@ export async function POST(
       );
     }
 
-    // =========================================================================
-    // 9. NOMINAL DONASI ASLI
+    // ========================================================================
+    // 9. GET ORIGINAL DONATION AMOUNT
     //
-    // PENTING:
-    // program/fundraiser menggunakan amount,
-    // BUKAN paymentAmount.
-    //
-    // Jadi kode unik QRIS tidak ikut dihitung sebagai donasi.
-    // =========================================================================
+    // Gunakan amount, bukan paymentAmount.
+    // Kode unik QRIS tidak ikut menjadi donasi.
+    // ========================================================================
 
-    const donationAmount =
-      Number(
-        transaction.amount ??
-          0
-      );
+    const donationAmount = safeNumber(
+      transaction.amount
+    );
 
     if (
-      !Number.isFinite(
-        donationAmount
-      ) ||
-      donationAmount <=
-        0
+      !Number.isFinite(donationAmount) ||
+      donationAmount <= 0
     ) {
       return NextResponse.json(
         {
           success: false,
-
-          message:
-            "Donation amount invalid.",
+          message: "Donation amount invalid.",
+          transactionId,
         },
         {
           status: 409,
@@ -1159,148 +1042,76 @@ export async function POST(
       transaction.paidAt ||
       new Date().toISOString();
 
-    // =========================================================================
-    // 10. PASTIKAN DONATION TRANSACTION SUCCESS
+    // ========================================================================
+    // 10. ENSURE PAYMENT SUCCESS
     //
-    // JANGAN RETURN hanya karena sudah success.
-    //
-    // Bisa saja /api/donation/status lebih dulu menandainya success,
-    // sementara program belum dikredit.
-    // =========================================================================
+    // Tetap lengkapi paymentVerified meskipun status sudah success.
+    // Ini penting jika status sebelumnya diubah oleh endpoint lain.
+    // ========================================================================
 
-    if (
-      transaction.status !==
-      "success"
-    ) {
-      const paymentPatch: Record<
-        string,
-        unknown
-      > = {
-        status:
-          "success",
+    const needsPaymentUpdate =
+      transaction.status !== "success" ||
+      transaction.paymentVerified !== true ||
+      transaction.paymentProvider !== "casaku" ||
+      transaction.paymentMethod !== "qris" ||
+      safeNumber(transaction.paidAmount) !== webhookAmount ||
+      !transaction.paidAt;
 
-        paymentProvider:
-          "casaku",
-
-        paymentMethod:
-          "qris",
-
-        paymentVerified:
-          true,
-
-        paidAt:
-          verifiedPaidAt,
-
-        paidAmount:
-          webhookAmount,
-
-        updatedAt:
-          new Date().toISOString(),
+    if (needsPaymentUpdate) {
+      const paymentPatch: Record<string, unknown> = {
+        status: "success",
+        paymentProvider: "casaku",
+        paymentMethod: "qris",
+        paymentVerified: true,
+        paidAt: verifiedPaidAt,
+        paidAmount: webhookAmount,
+        updatedAt: new Date().toISOString(),
       };
 
       if (packageName) {
-        paymentPatch.paymentPackageName =
-          packageName;
+        paymentPatch.paymentPackageName = packageName;
       }
 
       if (appName) {
-        paymentPatch.paymentAppName =
-          appName;
+        paymentPatch.paymentAppName = appName;
       }
 
       await sanityClient
-        .patch(
-          transaction._id
-        )
-        .set(
-          paymentPatch
-        )
+        .patch(transaction._id)
+        .set(paymentPatch)
         .commit();
 
-      // Ambil revision terbaru.
-      transaction =
-        await sanityClient.fetch<SanityDonationTransaction | null>(
-          `*[
-            _type == "donationTransaction" &&
-            _id == $id
-          ][0]{
-            _id,
-            _rev,
-            orderId,
-            transactionId,
-            donorName,
-            donorPhone,
-            donorEmail,
-            amount,
-            paymentAmount,
-            status,
-            paidAt,
-            paymentProvider,
-            paymentMethod,
-            fundraiserPhone,
-            programCreditedAt,
-            fundraiserCreditedAt,
-            "programId": programName->_id,
-            "programTitle": programName->title
-          }`,
-          {
-            id:
-              transaction._id,
-          }
-        );
+      transaction = await getDonationById(
+        transaction._id
+      );
 
       if (!transaction) {
         throw new Error(
-          "Transaksi hilang setelah update."
+          "Transaksi tidak ditemukan setelah update status success."
         );
       }
     }
 
-    // =========================================================================
+    // ========================================================================
     // 11. CREDIT PROGRAM
-    // =========================================================================
+    // ========================================================================
 
-    const programResult =
-      await creditProgram({
-        transaction,
+    const programResult = await creditProgram({
+      transaction,
+      donationAmount,
+      paidAt: verifiedPaidAt,
+    });
 
-        donationAmount,
+    // ========================================================================
+    // 12. REFRESH TRANSACTION
+    //
+    // Credit program mengubah revision transaksi.
+    // Ambil ulang sebelum kredit fundraiser.
+    // ========================================================================
 
-        paidAt:
-          verifiedPaidAt,
-      });
-
-    // Ambil ulang karena revision dan marker berubah.
-    transaction =
-      await sanityClient.fetch<SanityDonationTransaction | null>(
-        `*[
-          _type == "donationTransaction" &&
-          _id == $id
-        ][0]{
-          _id,
-          _rev,
-          orderId,
-          transactionId,
-          donorName,
-          donorPhone,
-          donorEmail,
-          amount,
-          paymentAmount,
-          status,
-          paidAt,
-          paymentProvider,
-          paymentMethod,
-          fundraiserPhone,
-          programCreditedAt,
-          fundraiserCreditedAt,
-          "programId": programName->_id,
-          "programTitle": programName->title
-        }`,
-        {
-          id:
-            transaction._id,
-        }
-      );
+    transaction = await getDonationById(
+      transaction._id
+    );
 
     if (!transaction) {
       throw new Error(
@@ -1308,71 +1119,50 @@ export async function POST(
       );
     }
 
-    // =========================================================================
-    // 12. CREDIT FUNDRAISER
-    // =========================================================================
+    // ========================================================================
+    // 13. CREDIT FUNDRAISER
+    // ========================================================================
 
-    const fundraiserResult =
-      await creditFundraiser({
-        transaction,
+    const fundraiserResult = await creditFundraiser({
+      transaction,
+      donationAmount,
+    });
 
-        donationAmount,
-      });
-
-    // =========================================================================
-    // 13. SUPABASE MIRROR
-    // =========================================================================
+    // ========================================================================
+    // 14. SYNC SUPABASE
+    // ========================================================================
 
     await syncSupabaseSuccess(
       transaction.orderId
     );
 
-    // =========================================================================
-    // 14. RESPONSE
-    // =========================================================================
+    // ========================================================================
+    // 15. SUCCESS RESPONSE
+    // ========================================================================
 
     console.log(
-      "✅ Webhook Casaku selesai:",
+      "✅ Webhook Casaku berhasil diproses:",
       {
         transactionId,
-
-        orderId:
-          transaction.orderId,
-
+        orderId: transaction.orderId,
         donationAmount,
-
-        paymentAmount,
-
-        program:
-          programResult,
-
-        fundraiser:
-          fundraiserResult,
+        paymentAmount: webhookAmount,
+        program: programResult,
+        fundraiser: fundraiserResult,
       }
     );
 
     return NextResponse.json(
       {
         success: true,
-
-        message:
-          "Webhook processed.",
-
+        message: "Webhook processed.",
         transactionId,
-
-        orderId:
-          transaction.orderId ||
-          null,
-
+        orderId: transaction.orderId || null,
+        status: "success",
         donationAmount,
-
-        paymentAmount,
-
-        program:
-          programResult,
-
-        fundraiser:
-          fundraiserResult,
+        paymentAmount: webhookAmount,
+        program: programResult,
+        fundraiser: fundraiserResult,
       },
       {
         status: 200,
@@ -1387,14 +1177,13 @@ export async function POST(
     return NextResponse.json(
       {
         success: false,
-
         message:
           error instanceof Error
             ? error.message
             : "Internal server error.",
       },
       {
-        // Casaku akan retry bila proses penting gagal.
+        // Non-2xx agar Casaku dapat retry.
         status: 500,
       }
     );
