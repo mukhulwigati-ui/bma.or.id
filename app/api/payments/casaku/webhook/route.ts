@@ -1,6 +1,4 @@
 
-// app/api/payments/casaku/webhook/route.ts
-
 import { NextResponse } from "next/server";
 import {
   createHmac,
@@ -37,6 +35,17 @@ const SANITY_WRITE_TOKEN =
   process.env.SANITY_API_WRITE_TOKEN ||
   process.env.SANITY_API_TOKEN ||
   "";
+
+const FONNTE_TOKEN =
+  process.env.FONNTE_TOKEN ||
+  process.env.FONNTE_API_TOKEN ||
+  "";
+
+const FONNTE_SEND_URL = "https://api.fonnte.com/send";
+
+// Jika status sending lebih dari 5 menit, callback berikutnya
+// boleh mengambil alih dan mencoba mengirim ulang.
+const WHATSAPP_LOCK_TIMEOUT_MS = 5 * 60 * 1000;
 
 // ============================================================================
 // SANITY CLIENT
@@ -92,6 +101,11 @@ interface SanityDonationTransaction {
 
   programCreditedAt?: string;
   fundraiserCreditedAt?: string;
+
+  thankYouWhatsappStatus?: string;
+  thankYouWhatsappSentAt?: string;
+  thankYouWhatsappSendingAt?: string;
+  thankYouWhatsappError?: string;
 }
 
 interface FundraiserDocument {
@@ -109,6 +123,13 @@ interface FundraiserDocument {
   totalFee?: number;
   sisaSaldoFee?: number;
   feePaid?: number;
+}
+
+interface FonnteResponse {
+  status?: boolean;
+  detail?: string;
+  reason?: string;
+  id?: string;
 }
 
 // ============================================================================
@@ -134,6 +155,10 @@ const DONATION_PROJECTION = `
   fundraiserPhone,
   programCreditedAt,
   fundraiserCreditedAt,
+  thankYouWhatsappStatus,
+  thankYouWhatsappSentAt,
+  thankYouWhatsappSendingAt,
+  thankYouWhatsappError,
   "programId": programName->_id,
   "programTitle": programName->title
 `;
@@ -151,24 +176,16 @@ function cleanText(
     .slice(0, maxLength);
 }
 
-function safeNumber(
-  value: unknown
-): number {
+function safeNumber(value: unknown): number {
   const number = Number(value ?? 0);
 
-  return Number.isFinite(number)
-    ? number
-    : 0;
+  return Number.isFinite(number) ? number : 0;
 }
 
-function normalizePhone(
-  value: unknown
-): string {
+function normalizePhone(value: unknown): string {
   let phone = cleanText(value, 30).replace(/\D/g, "");
 
-  if (!phone) {
-    return "";
-  }
+  if (!phone) return "";
 
   if (phone.startsWith("62")) {
     phone = `0${phone.slice(2)}`;
@@ -177,18 +194,29 @@ function normalizePhone(
   return phone;
 }
 
-function normalizeSignature(
-  value: string
-): string {
+// Format nomor untuk Fonnte: 08xxxx menjadi 628xxxx.
+function toFonntePhone(value: unknown): string {
+  let phone = cleanText(value, 30).replace(/\D/g, "");
+
+  if (!phone) return "";
+
+  if (phone.startsWith("0")) {
+    phone = `62${phone.slice(1)}`;
+  } else if (!phone.startsWith("62")) {
+    phone = `62${phone}`;
+  }
+
+  return phone;
+}
+
+function normalizeSignature(value: string): string {
   return value
     .trim()
-    .replace(/^hmac-sha256=/i, "")
+    .replace(/^(hmac-sha256|sha256)=/i, "")
     .trim();
 }
 
-function isValidHexSignature(
-  value: string
-): boolean {
+function isValidHexSignature(value: string): boolean {
   return /^[a-f0-9]{64}$/i.test(value);
 }
 
@@ -205,9 +233,7 @@ function verifySignature({
   receivedSignature: string;
   secret: string;
 }): boolean {
-  const signature = normalizeSignature(
-    receivedSignature
-  );
+  const signature = normalizeSignature(receivedSignature);
 
   if (
     !secret ||
@@ -217,43 +243,25 @@ function verifySignature({
     return false;
   }
 
-  const expectedSignature = createHmac(
-    "sha256",
-    secret
-  )
+  const expectedSignature = createHmac("sha256", secret)
     .update(rawBody, "utf8")
     .digest("hex");
 
-  const receivedBuffer = Buffer.from(
-    signature,
-    "hex"
-  );
+  const receivedBuffer = Buffer.from(signature, "hex");
+  const expectedBuffer = Buffer.from(expectedSignature, "hex");
 
-  const expectedBuffer = Buffer.from(
-    expectedSignature,
-    "hex"
-  );
-
-  if (
-    receivedBuffer.length !==
-    expectedBuffer.length
-  ) {
+  if (receivedBuffer.length !== expectedBuffer.length) {
     return false;
   }
 
-  return timingSafeEqual(
-    receivedBuffer,
-    expectedBuffer
-  );
+  return timingSafeEqual(receivedBuffer, expectedBuffer);
 }
 
 // ============================================================================
-// DATE FORMAT
+// DATE AND CURRENCY FORMAT
 // ============================================================================
 
-function formatDonationDate(
-  isoDate: string
-): string {
+function formatDonationDate(isoDate: string): string {
   try {
     const date = new Date(isoDate);
 
@@ -261,18 +269,23 @@ function formatDonationDate(
       return isoDate;
     }
 
-    return new Intl.DateTimeFormat(
-      "id-ID",
-      {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-        timeZone: "Asia/Jakarta",
-      }
-    ).format(date);
+    return new Intl.DateTimeFormat("id-ID", {
+      day: "2-digit",
+      month: "long",
+      year: "numeric",
+      timeZone: "Asia/Jakarta",
+    }).format(date);
   } catch {
     return isoDate;
   }
+}
+
+function formatRupiah(amount: number): string {
+  return new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    maximumFractionDigits: 0,
+  }).format(amount);
 }
 
 // ============================================================================
@@ -289,9 +302,7 @@ async function getDonationByTransactionId(
     ][0]{
       ${DONATION_PROJECTION}
     }`,
-    {
-      transactionId,
-    }
+    { transactionId }
   );
 }
 
@@ -305,9 +316,7 @@ async function getDonationById(
     ][0]{
       ${DONATION_PROJECTION}
     }`,
-    {
-      id,
-    }
+    { id }
   );
 }
 
@@ -318,9 +327,7 @@ async function getDonationById(
 async function syncSupabaseSuccess(
   orderId?: string
 ): Promise<void> {
-  if (!orderId) {
-    return;
-  }
+  if (!orderId) return;
 
   const supabaseUrl =
     process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -328,14 +335,10 @@ async function syncSupabaseSuccess(
   const serviceRoleKey =
     process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-  // Supabase hanya mirror.
-  // Tidak menggunakan anon key sebagai fallback.
-
   if (!supabaseUrl || !serviceRoleKey) {
     console.warn(
       "⚠️ Supabase tidak dikonfigurasi. Sinkronisasi dilewati."
     );
-
     return;
   }
 
@@ -353,9 +356,7 @@ async function syncSupabaseSuccess(
 
     const { error } = await supabaseAdmin
       .from("donations")
-      .update({
-        status: "success",
-      })
+      .update({ status: "success" })
       .eq("invoice_id", orderId);
 
     if (error) {
@@ -411,8 +412,7 @@ async function creditProgram({
   }
 
   const donorName =
-    cleanText(transaction.donorName, 150) ||
-    "Hamba Allah";
+    cleanText(transaction.donorName, 150) || "Hamba Allah";
 
   const donor = {
     _key: randomUUID(),
@@ -451,23 +451,17 @@ async function creditProgram({
       .patch(transactionPatch)
       .commit();
 
-    console.log(
-      "✅ Program berhasil dikredit:",
-      {
-        programId: transaction.programId,
-        orderId: transaction.orderId,
-        donationAmount,
-      }
-    );
+    console.log("✅ Program berhasil dikredit:", {
+      programId: transaction.programId,
+      orderId: transaction.orderId,
+      donationAmount,
+    });
 
     return {
       credited: true,
       reason: "credited",
     };
   } catch (error) {
-    // Periksa apakah webhook paralel sudah lebih dahulu
-    // menyelesaikan kredit program.
-
     const fresh = await sanityClient.fetch<{
       programCreditedAt?: string;
     } | null>(
@@ -477,9 +471,7 @@ async function creditProgram({
       ][0]{
         programCreditedAt
       }`,
-      {
-        id: transaction._id,
-      }
+      { id: transaction._id }
     );
 
     if (fresh?.programCreditedAt) {
@@ -591,18 +583,12 @@ async function creditFundraiser({
 
   const feePercentage = Math.max(
     0,
-    Math.min(
-      100,
-      safeNumber(fundraiser.feePercentage)
-    )
+    Math.min(100, safeNumber(fundraiser.feePercentage))
   );
 
   const feeAmount = Math.round(
     donationAmount * (feePercentage / 100)
   );
-
-  // Ambil revision transaksi terbaru.
-  // Credit program mungkin sudah mengubah revision.
 
   const freshTransaction =
     await sanityClient.fetch<{
@@ -616,9 +602,7 @@ async function creditFundraiser({
         _rev,
         fundraiserCreditedAt
       }`,
-      {
-        id: transaction._id,
-      }
+      { id: transaction._id }
     );
 
   if (freshTransaction?.fundraiserCreditedAt) {
@@ -674,16 +658,13 @@ async function creditFundraiser({
       .patch(transactionPatch)
       .commit();
 
-    console.log(
-      "✅ Fundraiser berhasil dikredit:",
-      {
-        fundraiserId: fundraiser._id,
-        orderId: transaction.orderId,
-        donationAmount,
-        feePercentage,
-        feeAmount,
-      }
-    );
+    console.log("✅ Fundraiser berhasil dikredit:", {
+      fundraiserId: fundraiser._id,
+      orderId: transaction.orderId,
+      donationAmount,
+      feePercentage,
+      feeAmount,
+    });
 
     return {
       credited: true,
@@ -700,9 +681,7 @@ async function creditFundraiser({
       ][0]{
         fundraiserCreditedAt
       }`,
-      {
-        id: transaction._id,
-      }
+      { id: transaction._id }
     );
 
     if (fresh?.fundraiserCreditedAt) {
@@ -717,12 +696,303 @@ async function creditFundraiser({
 }
 
 // ============================================================================
+// BUILD THANK YOU MESSAGE
+// ============================================================================
+
+function buildThankYouMessage({
+  transaction,
+  donationAmount,
+  paidAt,
+}: {
+  transaction: SanityDonationTransaction;
+  donationAmount: number;
+  paidAt: string;
+}): string {
+  const donorName =
+    cleanText(transaction.donorName, 100) || "Hamba Allah";
+
+  const programTitle =
+    cleanText(transaction.programTitle, 150);
+
+  const orderId =
+    cleanText(transaction.orderId, 100);
+
+  const dateText = formatDonationDate(paidAt);
+
+  const lines = [
+    `Assalamu'alaikum warahmatullahi wabarakatuh.`,
+    ``,
+    `Yth. Bapak/Ibu ${donorName},`,
+    ``,
+    `Alhamdulillah, donasi Anda telah kami terima dengan baik.`,
+    ``,
+    `Terima kasih atas kepercayaan dan kepedulian Anda untuk mendukung program kebaikan BMA.`,
+    ``,
+    `*Rincian donasi:*`,
+    `Nominal: ${formatRupiah(donationAmount)}`,
+  ];
+
+  if (programTitle) {
+    lines.push(`Program: ${programTitle}`);
+  }
+
+  lines.push(`Tanggal: ${dateText}`);
+
+  if (orderId) {
+    lines.push(`ID transaksi: ${orderId}`);
+  }
+
+  lines.push(
+    ``,
+    `Semoga Allah SWT menerima amal kebaikan Anda, melipatgandakan pahala, serta memberikan keberkahan pada harta dan keluarga.`,
+    ``,
+    `Jazakumullahu khairan.`,
+    ``,
+    `Hormat kami,`,
+    `*BMA*`
+  );
+
+  return lines.join("\n");
+}
+
+// ============================================================================
+// SEND WHATSAPP THANK YOU VIA FONNTE
+// ============================================================================
+
+async function sendThankYouWhatsapp({
+  transaction,
+  donationAmount,
+  paidAt,
+}: {
+  transaction: SanityDonationTransaction;
+  donationAmount: number;
+  paidAt: string;
+}): Promise<{
+  sent: boolean;
+  reason: string;
+  phone?: string;
+}> {
+  const token = (
+    process.env.FONNTE_TOKEN ||
+    process.env.FONNTE_API_TOKEN ||
+    ""
+  ).trim();
+
+  if (!token) {
+    throw new Error(
+      "Token Fonnte belum dikonfigurasi. Isi FONNTE_TOKEN di Vercel."
+    );
+  }
+
+  const phone = toFonntePhone(transaction.donorPhone);
+
+  if (!phone) {
+    console.warn(
+      "⚠️ WhatsApp tidak dikirim: nomor donorPhone kosong.",
+      transaction.orderId
+    );
+
+    return {
+      sent: false,
+      reason: "donor_phone_empty",
+    };
+  }
+
+  // Ambil dokumen terbaru agar revision dan status pengiriman akurat.
+  const fresh = await getDonationById(transaction._id);
+
+  if (!fresh) {
+    throw new Error(
+      "Transaksi tidak ditemukan saat menyiapkan WhatsApp."
+    );
+  }
+
+  if (fresh.thankYouWhatsappSentAt) {
+    return {
+      sent: false,
+      reason: "already_sent",
+      phone,
+    };
+  }
+
+  const sendingAt = fresh.thankYouWhatsappSendingAt
+    ? new Date(fresh.thankYouWhatsappSendingAt).getTime()
+    : 0;
+
+  const lockIsActive =
+    fresh.thankYouWhatsappStatus === "sending" &&
+    sendingAt > 0 &&
+    Date.now() - sendingAt < WHATSAPP_LOCK_TIMEOUT_MS;
+
+  if (lockIsActive) {
+    console.log(
+      "ℹ️ WhatsApp sedang diproses callback lain:",
+      fresh.orderId
+    );
+
+    return {
+      sent: false,
+      reason: "sending_in_progress",
+      phone,
+    };
+  }
+
+  if (!fresh._rev) {
+    throw new Error(
+      "Revision transaksi tidak ditemukan untuk penguncian WhatsApp."
+    );
+  }
+
+  // Claim pengiriman menggunakan revision Sanity.
+  // Mencegah dua callback normal mengirim pesan bersamaan.
+  try {
+    await sanityClient
+      .patch(fresh._id)
+      .ifRevisionId(fresh._rev)
+      .set({
+        thankYouWhatsappStatus: "sending",
+        thankYouWhatsappSendingAt: new Date().toISOString(),
+        thankYouWhatsappError: "",
+      })
+      .commit();
+  } catch (error) {
+    const latest = await getDonationById(fresh._id);
+
+    if (latest?.thankYouWhatsappSentAt) {
+      return {
+        sent: false,
+        reason: "already_sent",
+        phone,
+      };
+    }
+
+    if (
+      latest?.thankYouWhatsappStatus === "sending"
+    ) {
+      return {
+        sent: false,
+        reason: "sending_in_progress",
+        phone,
+      };
+    }
+
+    throw error;
+  }
+
+  const message = buildThankYouMessage({
+    transaction: fresh,
+    donationAmount,
+    paidAt,
+  });
+
+  try {
+    const formData = new URLSearchParams();
+
+    formData.set("target", phone);
+    formData.set("message", message);
+
+    const response = await fetch(FONNTE_SEND_URL, {
+      method: "POST",
+      headers: {
+        Authorization: token,
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: formData.toString(),
+      cache: "no-store",
+      signal: AbortSignal.timeout(15000),
+    });
+
+    const responseText = await response.text();
+
+    let result: FonnteResponse = {};
+
+    try {
+      result = JSON.parse(responseText) as FonnteResponse;
+    } catch {
+      throw new Error(
+        `Respons Fonnte bukan JSON: ${responseText.slice(0, 300)}`
+      );
+    }
+
+    if (!response.ok || result.status !== true) {
+      throw new Error(
+        cleanText(
+          result.detail || result.reason ||
+          responseText ||
+          `HTTP ${response.status}`,
+          500
+        )
+      );
+    }
+
+    const sentAt = new Date().toISOString();
+
+    await sanityClient
+      .patch(fresh._id)
+      .set({
+        thankYouWhatsappStatus: "sent",
+        thankYouWhatsappSentAt: sentAt,
+        thankYouWhatsappSendingAt: "",
+        thankYouWhatsappError: "",
+        thankYouWhatsappMessageId: cleanText(result.id, 150),
+        thankYouWhatsappTarget: phone,
+      })
+      .commit();
+
+    console.log("✅ WhatsApp ucapan terima kasih berhasil dikirim:", {
+      orderId: fresh.orderId,
+      phone,
+      messageId: result.id || null,
+    });
+
+    return {
+      sent: true,
+      reason: "sent",
+      phone,
+    };
+  } catch (error) {
+    const errorMessage =
+      error instanceof Error
+        ? error.message
+        : "Gagal mengirim WhatsApp.";
+
+    console.error(
+      "❌ Gagal mengirim WhatsApp Fonnte:",
+      {
+        orderId: fresh.orderId,
+        phone,
+        error: errorMessage,
+      }
+    );
+
+    // Tandai gagal. Callback berikutnya dapat mencoba ulang.
+    try {
+      await sanityClient
+        .patch(fresh._id)
+        .set({
+          thankYouWhatsappStatus: "failed",
+          thankYouWhatsappSendingAt: "",
+          thankYouWhatsappError: errorMessage.slice(0, 500),
+        })
+        .commit();
+    } catch (patchError) {
+      console.error(
+        "❌ Gagal menyimpan status WhatsApp failed:",
+        patchError
+      );
+    }
+
+    throw new Error(
+      `Pembayaran sukses, tetapi pengiriman WhatsApp Fonnte gagal: ${errorMessage}`
+    );
+  }
+}
+
+// ============================================================================
 // POST WEBHOOK
 // ============================================================================
 
-export async function POST(
-  request: Request
-) {
+export async function POST(request: Request) {
   try {
     // ========================================================================
     // 1. CHECK ENVIRONMENT
@@ -747,9 +1017,7 @@ export async function POST(
           success: false,
           message: "Server configuration error: webhook secret missing.",
         },
-        {
-          status: 500,
-        }
+        { status: 500 }
       );
     }
 
@@ -763,9 +1031,7 @@ export async function POST(
           success: false,
           message: "Server configuration error: Sanity write token missing.",
         },
-        {
-          status: 500,
-        }
+        { status: 500 }
       );
     }
 
@@ -786,16 +1052,12 @@ export async function POST(
           success: false,
           message: "Missing signature.",
         },
-        {
-          status: 401,
-        }
+        { status: 401 }
       );
     }
 
     // ========================================================================
     // 3. READ RAW BODY
-    //
-    // Jangan parse JSON sebelum signature diverifikasi.
     // ========================================================================
 
     const rawBody = await request.text();
@@ -806,9 +1068,7 @@ export async function POST(
           success: false,
           message: "Empty webhook payload.",
         },
-        {
-          status: 400,
-        }
+        { status: 400 }
       );
     }
 
@@ -832,9 +1092,7 @@ export async function POST(
           success: false,
           message: "Invalid signature.",
         },
-        {
-          status: 401,
-        }
+        { status: 401 }
       );
     }
 
@@ -852,9 +1110,7 @@ export async function POST(
           success: false,
           message: "Invalid JSON payload.",
         },
-        {
-          status: 400,
-        }
+        { status: 400 }
       );
     }
 
@@ -872,9 +1128,7 @@ export async function POST(
       30
     ).toLowerCase();
 
-    const webhookAmount = Number(
-      payload.amount ?? 0
-    );
+    const webhookAmount = Number(payload.amount ?? 0);
 
     const packageName = cleanText(
       payload.packageName,
@@ -897,23 +1151,15 @@ export async function POST(
           success: false,
           message: "transactionId tidak ditemukan.",
         },
-        {
-          status: 400,
-        }
+        { status: 400 }
       );
     }
 
-    // Webhook non-paid tidak mengubah transaksi.
-    // Respons 200 agar tidak dilakukan retry yang tidak diperlukan.
-
     if (webhookStatus !== "paid") {
-      console.log(
-        "ℹ️ Webhook non-paid diabaikan:",
-        {
-          transactionId,
-          status: webhookStatus,
-        }
-      );
+      console.log("ℹ️ Webhook non-paid diabaikan:", {
+        transactionId,
+        status: webhookStatus,
+      });
 
       return NextResponse.json(
         {
@@ -923,9 +1169,7 @@ export async function POST(
           transactionId,
           status: webhookStatus,
         },
-        {
-          status: 200,
-        }
+        { status: 200 }
       );
     }
 
@@ -938,9 +1182,7 @@ export async function POST(
           success: false,
           message: "Nominal webhook tidak valid.",
         },
-        {
-          status: 400,
-        }
+        { status: 400 }
       );
     }
 
@@ -957,29 +1199,22 @@ export async function POST(
         transactionId
       );
 
-      // Non-2xx agar Casaku dapat melakukan retry.
       return NextResponse.json(
         {
           success: false,
           message: "Transaction not found.",
           transactionId,
         },
-        {
-          status: 404,
-        }
+        { status: 404 }
       );
     }
 
     // ========================================================================
     // 8. VERIFY PAYMENT AMOUNT
-    //
-    // amount dari webhook harus cocok dengan paymentAmount.
-    // paymentAmount adalah nominal QRIS yang benar-benar dibayar.
     // ========================================================================
 
     const expectedPaymentAmount = safeNumber(
-      transaction.paymentAmount ??
-      transaction.amount
+      transaction.paymentAmount ?? transaction.amount
     );
 
     if (
@@ -1004,49 +1239,32 @@ export async function POST(
           expectedAmount: expectedPaymentAmount,
           receivedAmount: webhookAmount,
         },
-        {
-          status: 409,
-        }
+        { status: 409 }
       );
     }
 
     // ========================================================================
     // 9. GET ORIGINAL DONATION AMOUNT
-    //
-    // Gunakan amount, bukan paymentAmount.
-    // Kode unik QRIS tidak ikut menjadi donasi.
     // ========================================================================
 
-    const donationAmount = safeNumber(
-      transaction.amount
-    );
+    const donationAmount = safeNumber(transaction.amount);
 
-    if (
-      !Number.isFinite(donationAmount) ||
-      donationAmount <= 0
-    ) {
+    if (donationAmount <= 0) {
       return NextResponse.json(
         {
           success: false,
           message: "Donation amount invalid.",
           transactionId,
         },
-        {
-          status: 409,
-        }
+        { status: 409 }
       );
     }
 
     const verifiedPaidAt =
-      paidAt ||
-      transaction.paidAt ||
-      new Date().toISOString();
+      paidAt || transaction.paidAt || new Date().toISOString();
 
     // ========================================================================
     // 10. ENSURE PAYMENT SUCCESS
-    //
-    // Tetap lengkapi paymentVerified meskipun status sudah success.
-    // Ini penting jika status sebelumnya diubah oleh endpoint lain.
     // ========================================================================
 
     const needsPaymentUpdate =
@@ -1081,9 +1299,7 @@ export async function POST(
         .set(paymentPatch)
         .commit();
 
-      transaction = await getDonationById(
-        transaction._id
-      );
+      transaction = await getDonationById(transaction._id);
 
       if (!transaction) {
         throw new Error(
@@ -1104,14 +1320,9 @@ export async function POST(
 
     // ========================================================================
     // 12. REFRESH TRANSACTION
-    //
-    // Credit program mengubah revision transaksi.
-    // Ambil ulang sebelum kredit fundraiser.
     // ========================================================================
 
-    transaction = await getDonationById(
-      transaction._id
-    );
+    transaction = await getDonationById(transaction._id);
 
     if (!transaction) {
       throw new Error(
@@ -1132,25 +1343,40 @@ export async function POST(
     // 14. SYNC SUPABASE
     // ========================================================================
 
-    await syncSupabaseSuccess(
-      transaction.orderId
-    );
+    await syncSupabaseSuccess(transaction.orderId);
 
     // ========================================================================
-    // 15. SUCCESS RESPONSE
+    // 15. SEND WHATSAPP THANK YOU
     // ========================================================================
 
-    console.log(
-      "✅ Webhook Casaku berhasil diproses:",
-      {
-        transactionId,
-        orderId: transaction.orderId,
-        donationAmount,
-        paymentAmount: webhookAmount,
-        program: programResult,
-        fundraiser: fundraiserResult,
-      }
-    );
+    // Ambil transaksi terbaru sebelum memproses WhatsApp.
+    transaction = await getDonationById(transaction._id);
+
+    if (!transaction) {
+      throw new Error(
+        "Transaksi tidak ditemukan sebelum pengiriman WhatsApp."
+      );
+    }
+
+    const whatsappResult = await sendThankYouWhatsapp({
+      transaction,
+      donationAmount,
+      paidAt: verifiedPaidAt,
+    });
+
+    // ========================================================================
+    // 16. SUCCESS RESPONSE
+    // ========================================================================
+
+    console.log("✅ Webhook Casaku selesai:", {
+      transactionId,
+      orderId: transaction.orderId,
+      donationAmount,
+      paymentAmount: webhookAmount,
+      program: programResult,
+      fundraiser: fundraiserResult,
+      whatsapp: whatsappResult,
+    });
 
     return NextResponse.json(
       {
@@ -1163,10 +1389,9 @@ export async function POST(
         paymentAmount: webhookAmount,
         program: programResult,
         fundraiser: fundraiserResult,
+        whatsapp: whatsappResult,
       },
-      {
-        status: 200,
-      }
+      { status: 200 }
     );
   } catch (error) {
     console.error(
@@ -1183,7 +1408,7 @@ export async function POST(
             : "Internal server error.",
       },
       {
-        // Non-2xx agar Casaku dapat retry.
+        // Non-2xx agar Casaku dapat melakukan retry.
         status: 500,
       }
     );
