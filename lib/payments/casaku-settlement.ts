@@ -53,6 +53,7 @@ export const paymentSanityClient = createClient({
 export type CasakuStatus =
   | "pending"
   | "paid"
+  | "success"
   | "expired"
   | "cancel";
 
@@ -217,7 +218,7 @@ function normalizeCasakuStatus(
       "completed",
     ].includes(status)
   ) {
-    return "paid";
+    return "paid"; // atau bisa dikembalikan "success" jika ingin konsisten, tetapi "paid" / "success" kini aman di tipe data
   }
 
   if (["expired", "expire"].includes(status)) {
