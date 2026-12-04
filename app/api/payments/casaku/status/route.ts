@@ -1,9 +1,8 @@
-
 import { NextResponse } from "next/server";
 
 import {
   getDonationByTransactionId,
-  reconcileDonation,
+  verifyAndSyncCasakuTransaction,
 } from "@/lib/payments/casaku-settlement";
 
 export const dynamic = "force-dynamic";
@@ -190,22 +189,10 @@ export async function POST(request: Request) {
     }
 
     // --------------------------------------------------------
-    // 4. RECONCILE DONATION
+    // 4. VERIFY AND SYNC TRANSACTION (DARI SETTLEMENT MODULE)
     // --------------------------------------------------------
-    //
-    // reconcileDonation bertanggung jawab untuk:
-    // - Memeriksa status langsung ke Casaku.
-    // - Memverifikasi nominal pembayaran.
-    // - Memperbarui status Sanity.
-    // - Mengkredit program satu kali.
-    // - Mengkredit fundraiser satu kali.
-    // - Sinkronisasi status Supabase.
-    //
-    // Jangan melakukan settlement kedua di route ini.
 
-    const result = await reconcileDonation(transaction);
-
-    const latestTransaction = result.transaction;
+    const result = await verifyAndSyncCasakuTransaction(transaction);
 
     // --------------------------------------------------------
     // 5. NORMALIZE FINAL BMA STATUS
@@ -216,7 +203,7 @@ export async function POST(request: Request) {
     );
 
     const providerStatus = normalizeStatus(
-      result.casakuStatus
+      result.status
     );
 
     let message =
@@ -239,21 +226,15 @@ export async function POST(request: Request) {
     // --------------------------------------------------------
 
     console.log(
-      "[CASAKU STATUS] Reconciliation selesai:",
+      "[CASAKU STATUS] Sinkronisasi selesai:",
       {
-        orderId:
-          latestTransaction?.orderId ||
-          transaction.orderId,
-
+        orderId: transaction.orderId,
         transactionId,
-
         providerStatus,
-
         paymentStatus,
-
+        updated: result.updated,
         programCredit:
           result.credits?.program?.reason,
-
         fundraiserCredit:
           result.credits?.fundraiser?.reason,
       }
@@ -265,47 +246,25 @@ export async function POST(request: Request) {
 
     return jsonResponse({
       success: true,
-
       transactionId,
-
-      orderId:
-        latestTransaction?.orderId ||
-        transaction.orderId ||
-        null,
-
-      // STATUS UTAMA:
-      // Status final internal BMA.
-      // Poller membaca properti ini.
+      orderId: transaction.orderId || null,
       status: paymentStatus,
-
-      // Status asli yang dikembalikan Casaku.
-      // Dipisahkan agar tidak tertukar dengan status BMA.
       providerStatus,
-
       paymentStatus,
-
-      paidAt:
-        latestTransaction?.paidAt || null,
-
-      expiredAt:
-        latestTransaction?.expiredAt ||
-        latestTransaction?.expiresAt ||
-        null,
-
+      paidAt: transaction.paidAt || null,
+      expiredAt: transaction.expiredAt || transaction.expiresAt || null,
       amount:
-        latestTransaction?.paidAmount ??
-        latestTransaction?.totalAmount ??
-        latestTransaction?.paymentAmount ??
-        latestTransaction?.amount ??
+        transaction.paidAmount ??
+        transaction.totalAmount ??
+        transaction.paymentAmount ??
+        transaction.amount ??
         null,
-
       credits: result.credits
         ? {
             program: result.credits.program,
             fundraiser: result.credits.fundraiser,
           }
         : null,
-
       message,
     });
   } catch (error) {
@@ -316,12 +275,7 @@ export async function POST(request: Request) {
       errorMessage
     );
 
-    const normalizedError =
-      errorMessage.toLowerCase();
-
-    // --------------------------------------------------------
-    // AMOUNT VERIFICATION ERROR
-    // --------------------------------------------------------
+    const normalizedError = errorMessage.toLowerCase();
 
     if (
       normalizedError.includes("nominal pembayaran") ||
@@ -337,10 +291,6 @@ export async function POST(request: Request) {
       );
     }
 
-    // --------------------------------------------------------
-    // TRANSACTION VERIFICATION ERROR
-    // --------------------------------------------------------
-
     if (
       normalizedError.includes("id transaksi") ||
       normalizedError.includes("transaction id")
@@ -354,10 +304,6 @@ export async function POST(request: Request) {
         409
       );
     }
-
-    // --------------------------------------------------------
-    // GENERAL ERROR
-    // --------------------------------------------------------
 
     return jsonResponse(
       {

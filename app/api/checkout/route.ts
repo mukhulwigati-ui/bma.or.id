@@ -1,4 +1,3 @@
-
 import { NextResponse } from 'next/server';
 import { createClient } from '@sanity/client';
 import { randomBytes } from 'node:crypto';
@@ -19,11 +18,12 @@ const SITE_URL = (
 const CASAKU_API_URL = 'https://api.casaku.id';
 
 const CASAKU_LICENSE_KEY =
-  process.env.CASAKU_LICENSE_KEY || '';
+  process.env.CASAKU_LICENSE_KEY?.trim() || '';
 
 const CASAKU_QRIS_ID =
-  process.env.CASAKU_QRIS_ID || '';
+  process.env.CASAKU_QRIS_ID?.trim() || '';
 
+// Mendukung multiple package IDs (pisahkan dengan koma di .env, contoh: id.dana,id.dana.merchant)
 const CASAKU_PACKAGE_IDS = (
   process.env.CASAKU_PACKAGE_IDS || 'id.dana'
 )
@@ -38,7 +38,7 @@ const CASAKU_PACKAGE_IDS = (
 const CASAKU_BANK_ACCOUNTS = {
   bri: {
     accountId:
-      process.env.CASAKU_BRI_ACCOUNT_ID ||
+      process.env.CASAKU_BRI_ACCOUNT_ID?.trim() ||
       'f973cc9c-43c3-45be-8f5e-467aabaa5ba2',
     bankName: 'BRI',
     accountNumber: '002201028443533',
@@ -47,7 +47,7 @@ const CASAKU_BANK_ACCOUNTS = {
 
   bsi: {
     accountId:
-      process.env.CASAKU_BSI_ACCOUNT_ID ||
+      process.env.CASAKU_BSI_ACCOUNT_ID?.trim() ||
       'fd26cd98-72fc-4cc7-bcda-b02a76777868',
     bankName: 'BSI',
     accountNumber: '7120202043',
@@ -84,15 +84,15 @@ type CasakuTransaction = {
 // ============================================================
 
 const SANITY_WRITE_TOKEN =
-  process.env.SANITY_API_WRITE_TOKEN ||
-  process.env.SANITY_API_TOKEN ||
+  process.env.SANITY_API_WRITE_TOKEN?.trim() ||
+  process.env.SANITY_API_TOKEN?.trim() ||
   '';
 
 const SANITY_PROJECT_ID =
-  process.env.NEXT_PUBLIC_SANITY_PROJECT_ID || 'im4qx3kd';
+  process.env.NEXT_PUBLIC_SANITY_PROJECT_ID?.trim() || 'im4qx3kd';
 
 const SANITY_DATASET =
-  process.env.NEXT_PUBLIC_SANITY_DATASET || 'production';
+  process.env.NEXT_PUBLIC_SANITY_DATASET?.trim() || 'production';
 
 const sanityClient = createClient({
   projectId: SANITY_PROJECT_ID,
@@ -117,7 +117,7 @@ class CasakuApiError extends Error {
 }
 
 // ============================================================
-// HELPER OBJECT
+// HELPER OBJECT & STRING
 // ============================================================
 
 function asRecord(value: unknown): AnyRecord | null {
@@ -128,13 +128,8 @@ function asRecord(value: unknown): AnyRecord | null {
   ) {
     return value as AnyRecord;
   }
-
   return null;
 }
-
-// ============================================================
-// HELPER STRING
-// ============================================================
 
 function cleanString(
   value: unknown,
@@ -143,14 +138,12 @@ function cleanString(
   if (typeof value === 'string') {
     return value.trim() || fallback;
   }
-
   if (
     typeof value === 'number' &&
     Number.isFinite(value)
   ) {
     return String(value);
   }
-
   return fallback;
 }
 
@@ -160,28 +153,15 @@ function firstString(
 ): string {
   for (const key of keys) {
     const value = source[key];
-
-    if (
-      typeof value === 'string' &&
-      value.trim()
-    ) {
+    if (typeof value === 'string' && value.trim()) {
       return value.trim();
     }
-
-    if (
-      typeof value === 'number' &&
-      Number.isFinite(value)
-    ) {
+    if (typeof value === 'number' && Number.isFinite(value)) {
       return String(value);
     }
   }
-
   return '';
 }
-
-// ============================================================
-// HELPER NOMINAL
-// ============================================================
 
 function cleanNumber(value: unknown): number {
   if (typeof value === 'number') {
@@ -189,30 +169,21 @@ function cleanNumber(value: unknown): number {
       ? value
       : 0;
   }
-
   if (typeof value === 'string') {
     const normalized = value.replace(/[^0-9]/g, '');
     const parsed = Number(normalized);
-
     return Number.isSafeInteger(parsed) && parsed >= 0
       ? parsed
       : 0;
   }
-
   return 0;
 }
-
-// ============================================================
-// HELPER ERROR
-// ============================================================
 
 function getErrorMessage(error: unknown): string {
   if (error instanceof Error) {
     return error.message;
   }
-
   const record = asRecord(error);
-
   return cleanString(
     record?.message,
     'Terjadi kesalahan pada layanan pembayaran.'
@@ -221,7 +192,6 @@ function getErrorMessage(error: unknown): string {
 
 function getCasakuErrorMessage(data: unknown): string {
   const root = asRecord(data);
-
   if (!root) return '';
 
   const directMessage = firstString(root, [
@@ -231,7 +201,6 @@ function getCasakuErrorMessage(data: unknown): string {
     'description',
     'error_description',
   ]);
-
   if (directMessage) return directMessage;
 
   const nestedData =
@@ -245,12 +214,10 @@ function getCasakuErrorMessage(data: unknown): string {
       'detail',
       'description',
     ]);
-
     if (nestedMessage) return nestedMessage;
   }
 
   const nestedError = asRecord(root.error);
-
   if (nestedError) {
     return firstString(nestedError, [
       'message',
@@ -262,16 +229,12 @@ function getCasakuErrorMessage(data: unknown): string {
   return '';
 }
 
-// ============================================================
-// HELPER NOMOR TELEPON
-// ============================================================
-
 function cleanPhoneNumber(value: unknown): string {
   return String(value ?? '').replace(/[^0-9]/g, '');
 }
 
 // ============================================================
-// INVOICE
+// INVOICE GENERATOR
 // ============================================================
 
 function buildInvoicePrefix(slug: string): string {
@@ -310,10 +273,6 @@ function generateOrderId(slug: string): string {
   );
 }
 
-// ============================================================
-// JSON RESPONSE
-// ============================================================
-
 function jsonResponse(
   data: Record<string, unknown>,
   status = 200
@@ -328,24 +287,17 @@ function jsonResponse(
 }
 
 // ============================================================
-// NORMALISASI METODE PEMBAYARAN
+// NORMALISASI METODE & BANK
 // ============================================================
 
 function normalizePaymentMethod(
   value: unknown
 ): PaymentMethod | null {
   const method = cleanString(value).toLowerCase();
-
-  if (method === 'qris') {
-    return 'qris';
-  }
-
-  if (
-    ['ewallet', 'bank', 'bank_transfer'].includes(method)
-  ) {
+  if (method === 'qris') return 'qris';
+  if (['ewallet', 'bank', 'bank_transfer'].includes(method)) {
     return 'ewallet';
   }
-
   return null;
 }
 
@@ -353,10 +305,8 @@ function normalizeBankProvider(
   value: unknown
 ): BankProvider | null {
   const provider = cleanString(value).toLowerCase();
-
   if (provider === 'bri') return 'bri';
   if (provider === 'bsi') return 'bsi';
-
   return null;
 }
 
@@ -370,7 +320,6 @@ function normalizeCasakuResponse(
   bankProvider: BankProvider | null
 ): CasakuTransaction | null {
   const root = asRecord(response);
-
   if (!root) return null;
 
   const data =
@@ -511,23 +460,18 @@ function normalizeCasakuResponse(
     transactionId,
     qrString,
     totalAmount: returnedTotalAmount || amount,
-
     expiredAt: firstString(data, [
       'expiredAt',
       'expired_at',
       'expiryTime',
       'expiry_time',
     ]),
-
     accountNumber:
       accountNumber || configuredBank?.accountNumber || '',
-
     accountName:
       accountName || configuredBank?.accountName || '',
-
     bankName:
       bankName || configuredBank?.bankName || '',
-
     paymentReference,
     paymentInstruction,
   };
@@ -577,7 +521,6 @@ async function generateCasakuTransaction(
   }
 
   const responseText = await response.text();
-
   let responseData: unknown;
 
   try {
@@ -615,19 +558,13 @@ async function generateCasakuTransaction(
   }
 
   const apiStatus = record?.status;
-
   const apiFailed =
     apiStatus === false ||
-    (
-      typeof apiStatus === 'number' &&
-      apiStatus >= 400
-    ) ||
-    (
-      typeof apiStatus === 'string' &&
+    (typeof apiStatus === 'number' && apiStatus >= 400) ||
+    (typeof apiStatus === 'string' &&
       ['error', 'failed', 'failure', 'rejected'].includes(
         apiStatus.toLowerCase()
-      )
-    ) ||
+      )) ||
     record?.success === false;
 
   if (apiFailed) {
@@ -665,47 +602,28 @@ async function getProgramBySlug(
     { slug }
   );
 
-  if (!program?._id) {
-    return null;
-  }
-
-  return program;
+  return program?._id ? program : null;
 }
-
-// ============================================================
-// URL PEMBAYARAN
-// ============================================================
 
 function buildPaymentUrls(orderId: string) {
   return {
-    paymentUrl:
-      `${SITE_URL}/payment?order_id=${encodeURIComponent(orderId)}`,
-
-    returnUrl:
-      `${SITE_URL}/thank-you?order_id=${encodeURIComponent(orderId)}`,
+    paymentUrl: `${SITE_URL}/payment?order_id=${encodeURIComponent(orderId)}`,
+    returnUrl: `${SITE_URL}/thank-you?order_id=${encodeURIComponent(orderId)}`,
   };
 }
 
-// ============================================================
-// NORMALISASI WAKTU KEDALUWARSA
-// ============================================================
-
 function getExpiryDate(value: string): string {
-  const fallbackDate = new Date(
-    Date.now() + 30 * 60 * 1000
-  );
+  const fallbackDate = new Date(Date.now() + 30 * 60 * 1000);
 
   if (!value) {
     return fallbackDate.toISOString();
   }
 
   const parsedDate = new Date(value);
-
   if (Number.isNaN(parsedDate.getTime())) {
     console.warn(
       '[BMA Checkout] Format expiredAt dari Casaku tidak valid. Menggunakan 30 menit.'
     );
-
     return fallbackDate.toISOString();
   }
 
@@ -811,10 +729,7 @@ export async function POST(request: Request) {
     // 4. VALIDASI DATA
     // --------------------------------------------------------
 
-    if (
-      !slug ||
-      !/^[a-zA-Z0-9_-]+$/.test(slug)
-    ) {
+    if (!slug || !/^[a-zA-Z0-9_-]+$/.test(slug)) {
       return jsonResponse({
         success: false,
         error: 'Program donasi tidak valid.',
@@ -881,20 +796,14 @@ export async function POST(request: Request) {
     // 6. VALIDASI METODE PEMBAYARAN
     // --------------------------------------------------------
 
-    if (
-      paymentMethod === 'qris' &&
-      !CASAKU_QRIS_ID
-    ) {
+    if (paymentMethod === 'qris' && !CASAKU_QRIS_ID) {
       return jsonResponse({
         success: false,
         error: 'CASAKU_QRIS_ID belum dikonfigurasi di Vercel.',
       }, 500);
     }
 
-    if (
-      paymentMethod === 'ewallet' &&
-      !bankProvider
-    ) {
+    if (paymentMethod === 'ewallet' && !bankProvider) {
       return jsonResponse({
         success: false,
         error: 'Pilih rekening tujuan BRI atau BSI.',
@@ -905,10 +814,7 @@ export async function POST(request: Request) {
       ? CASAKU_BANK_ACCOUNTS[bankProvider]
       : null;
 
-    if (
-      paymentMethod === 'ewallet' &&
-      !bankConfig?.accountId
-    ) {
+    if (paymentMethod === 'ewallet' && !bankConfig?.accountId) {
       return jsonResponse({
         success: false,
         error: 'Account ID bank belum dikonfigurasi.',
@@ -925,10 +831,15 @@ export async function POST(request: Request) {
     // 8. PAYLOAD CASAKU
     // --------------------------------------------------------
 
+    // Gunakan unique code untuk QRIS juga jika diset di ENV (opsional, default true agar aman dari nominal kembar)
+    const useUniqueCodeForQris =
+      process.env.CASAKU_QRIS_UNIQUE_CODE !== 'false';
+
     const casakuPayload: Record<string, unknown> = {
       amount,
       packageIds: CASAKU_PACKAGE_IDS,
-      useUniqueCode: paymentMethod === 'ewallet',
+      useUniqueCode:
+        paymentMethod === 'ewallet' ? true : useUniqueCodeForQris,
       useQris: true,
       qrType: 'dynamic',
       expiredInMinutes: 30,
@@ -960,16 +871,11 @@ export async function POST(request: Request) {
     let rawCasakuResult: unknown;
 
     try {
-      rawCasakuResult = await generateCasakuTransaction(
-        casakuPayload
-      );
+      rawCasakuResult = await generateCasakuTransaction(casakuPayload);
     } catch (error) {
       const message = getErrorMessage(error);
-
       const httpStatus =
-        error instanceof CasakuApiError
-          ? error.httpStatus
-          : 502;
+        error instanceof CasakuApiError ? error.httpStatus : 502;
 
       console.error('[BMA Checkout] Casaku generate gagal:', {
         message,
@@ -983,9 +889,7 @@ export async function POST(request: Request) {
       return jsonResponse({
         success: false,
         error: `Casaku gagal membuat ${
-          paymentMethod === 'qris'
-            ? 'QRIS'
-            : 'transaksi bank'
+          paymentMethod === 'qris' ? 'QRIS' : 'transaksi bank'
         }: ${message}`,
         errorCode: httpStatus,
         orderId,
@@ -1022,10 +926,7 @@ export async function POST(request: Request) {
     // 11. VALIDASI QRIS
     // --------------------------------------------------------
 
-    if (
-      paymentMethod === 'qris' &&
-      !casakuData.qrString
-    ) {
+    if (paymentMethod === 'qris' && !casakuData.qrString) {
       console.error('[BMA Checkout] QR String kosong:', {
         orderId,
         transactionId: casakuData.transactionId,
@@ -1088,20 +989,10 @@ export async function POST(request: Request) {
     // 14. URL PEMBAYARAN DAN WAKTU
     // --------------------------------------------------------
 
-    const { paymentUrl, returnUrl } =
-      buildPaymentUrls(orderId);
-
+    const { paymentUrl, returnUrl } = buildPaymentUrls(orderId);
     const createdAt = new Date().toISOString();
-
-    // FIX: updatedAt harus dideklarasikan sebelum digunakan.
     const updatedAt = createdAt;
-
-    // Ambil waktu kedaluwarsa dari Casaku.
-    // Jika kosong atau format tidak valid, gunakan 30 menit.
     const expiresAt = getExpiryDate(casakuData.expiredAt);
-
-    // Kompatibilitas dengan field expiredAt di Sanity.
-    // Kedua field menggunakan waktu kedaluwarsa yang sama.
     const expiredAt = expiresAt;
 
     // --------------------------------------------------------
@@ -1159,11 +1050,8 @@ export async function POST(request: Request) {
         accountName: casakuData.accountName || '',
 
         // Instruksi pembayaran
-        paymentReference:
-          casakuData.paymentReference || '',
-
-        paymentInstruction:
-          casakuData.paymentInstruction || '',
+        paymentReference: casakuData.paymentReference || '',
+        paymentInstruction: casakuData.paymentInstruction || '',
 
         // Masa berlaku
         expiredAt,
@@ -1190,7 +1078,6 @@ export async function POST(request: Request) {
         createdAt,
         updatedAt,
       });
-
     } catch (error) {
       console.error('[BMA Checkout] Gagal menyimpan Sanity:', {
         message: getErrorMessage(error),
@@ -1212,59 +1099,53 @@ export async function POST(request: Request) {
     // --------------------------------------------------------
 
     const googleSheetScriptUrl =
-      process.env.GOOGLE_SHEET_WEBHOOK_URL || '';
+      process.env.GOOGLE_SHEET_WEBHOOK_URL?.trim() || '';
 
-    if (googleSheetScriptUrl.trim()) {
+    if (googleSheetScriptUrl) {
       try {
-        const sheetResponse = await fetch(
-          googleSheetScriptUrl.trim(),
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              orderId,
-              txnId: casakuData.transactionId,
-              casakuTransactionId: casakuData.transactionId,
+        const sheetResponse = await fetch(googleSheetScriptUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            orderId,
+            txnId: casakuData.transactionId,
+            casakuTransactionId: casakuData.transactionId,
 
-              donorName,
-              donorPhone: `'${donorPhone}`,
+            donorName,
+            donorPhone: `'${donorPhone}`,
 
-              amount,
-              paymentAmount: casakuData.totalAmount,
-              totalAmount: casakuData.totalAmount,
+            amount,
+            paymentAmount: casakuData.totalAmount,
+            totalAmount: casakuData.totalAmount,
 
-              programId: program._id,
-              programTitle: program.title,
-              programSlug: slug,
+            programId: program._id,
+            programTitle: program.title,
+            programSlug: slug,
 
-              paymentMethod,
-              gatewayPaymentMethod: paymentMethod,
+            paymentMethod,
+            gatewayPaymentMethod: paymentMethod,
 
-              bankProvider: bankProvider || '',
-              bankName: casakuData.bankName || '',
-              accountNumber: casakuData.accountNumber || '',
+            bankProvider: bankProvider || '',
+            bankName: casakuData.bankName || '',
+            accountNumber: casakuData.accountNumber || '',
 
-              fundraiserPhone: fundraiserPhone
-                ? `'${fundraiserPhone}`
-                : '-',
+            fundraiserPhone: fundraiserPhone
+              ? `'${fundraiserPhone}`
+              : '-',
 
-              status: 'pending',
-              source: 'bma.or.id',
-              gateway: 'casaku',
+            status: 'pending',
+            source: 'bma.or.id',
+            gateway: 'casaku',
 
-              createdAt: new Date().toLocaleString(
-                'id-ID',
-                {
-                  timeZone: 'Asia/Jakarta',
-                }
-              ),
+            createdAt: new Date().toLocaleString('id-ID', {
+              timeZone: 'Asia/Jakarta',
             }),
-            cache: 'no-store',
-            signal: AbortSignal.timeout(7000),
-          }
-        );
+          }),
+          cache: 'no-store',
+          signal: AbortSignal.timeout(7000),
+        });
 
         if (!sheetResponse.ok) {
           console.warn(
@@ -1288,21 +1169,16 @@ export async function POST(request: Request) {
       sanityId: transactionDocument._id,
       orderId,
       casakuTransactionId: casakuData.transactionId,
-
       programId: program._id,
       programTitle: program.title,
       programSlug: slug,
-
       amount,
       paymentAmount: casakuData.totalAmount,
       totalAmount: casakuData.totalAmount,
-
       paymentMethod,
       bankProvider,
-
       expiredAt,
       expiresAt,
-
       status: 'pending',
     });
 
@@ -1312,58 +1188,34 @@ export async function POST(request: Request) {
 
     return jsonResponse({
       success: true,
-
       sanityId: transactionDocument._id,
-
       orderId,
-
       txnId: casakuData.transactionId,
       transactionId: casakuData.transactionId,
       casakuTransactionId: casakuData.transactionId,
-
       amount,
       paymentAmount: casakuData.totalAmount,
       totalAmount: casakuData.totalAmount,
-
       paymentMethod,
       bankProvider: bankProvider || '',
-
       bankName: casakuData.bankName,
       accountNumber: casakuData.accountNumber,
       accountName: casakuData.accountName,
       accountId: bankConfig?.accountId || '',
-
-      paymentReference: casakuData.paymentReference,
-      paymentInstruction: casakuData.paymentInstruction,
-
       qrString: casakuData.qrString || '',
-
+      paymentReference: casakuData.paymentReference || '',
+      paymentInstruction: casakuData.paymentInstruction || '',
       expiredAt,
       expiresAt,
-
       paymentUrl,
       returnUrl,
-
-      programId: program._id,
-      programTitle: program.title,
-      programSlug: slug,
-
-      gateway: 'casaku',
-
       status: 'pending',
     });
-
   } catch (error) {
-    console.error('[BMA Checkout] CRITICAL ERROR:', {
-      message: getErrorMessage(error),
-      stack: error instanceof Error
-        ? error.stack
-        : undefined,
-    });
-
+    console.error('[BMA Checkout] Unhandled error:', error);
     return jsonResponse({
       success: false,
-      error: 'Terjadi kesalahan internal saat membuat transaksi pembayaran.',
+      error: getErrorMessage(error),
     }, 500);
   }
 }
