@@ -1,4 +1,3 @@
-
 import { defineField, defineType } from 'sanity';
 
 export default defineType({
@@ -103,18 +102,16 @@ export default defineType({
       name: 'paidAmount',
       title: 'Nominal Terbayar',
       type: 'number',
-      readOnly: true,
     }),
 
     // =========================================================
-    // STATUS PEMBAYARAN
+    // STATUS PEMBAYARAN (DIBEBASKAN DARI READONLY AGAR BISA DIUBAH ADMIN)
     // =========================================================
 
     defineField({
       name: 'status',
       title: 'Status Pembayaran',
       type: 'string',
-      readOnly: true,
       initialValue: 'pending',
       options: {
         list: [
@@ -124,13 +121,13 @@ export default defineType({
         ],
         layout: 'radio',
       },
+      description: 'Admin dapat mengubah status secara manual jika verifikasi QRIS dilakukan via mutasi manual.',
     }),
 
     defineField({
       name: 'paymentVerified',
       title: 'Pembayaran Terverifikasi',
       type: 'boolean',
-      readOnly: true,
       initialValue: false,
     }),
 
@@ -138,7 +135,6 @@ export default defineType({
       name: 'paidAt',
       title: 'Waktu Pembayaran Berhasil',
       type: 'datetime',
-      readOnly: true,
     }),
 
     defineField({
@@ -177,7 +173,6 @@ export default defineType({
       name: 'paymentMethod',
       title: 'Metode Pembayaran',
       type: 'string',
-      readOnly: true,
     }),
 
     defineField({
@@ -191,14 +186,12 @@ export default defineType({
       name: 'bankProvider',
       title: 'Provider Bank / E-Wallet',
       type: 'string',
-      readOnly: true,
     }),
 
     defineField({
       name: 'bankName',
       title: 'Nama Bank',
       type: 'string',
-      readOnly: true,
     }),
 
     defineField({
@@ -212,14 +205,12 @@ export default defineType({
       name: 'accountNumber',
       title: 'Nomor Rekening / Akun',
       type: 'string',
-      readOnly: true,
     }),
 
     defineField({
       name: 'accountName',
       title: 'Nama Pemilik Rekening',
       type: 'string',
-      readOnly: true,
     }),
 
     // =========================================================
@@ -276,7 +267,6 @@ export default defineType({
       name: 'fundraiserCreditedAt',
       title: 'Waktu Kredit Fundraiser',
       type: 'datetime',
-      readOnly: true,
     }),
 
     // =========================================================
@@ -287,7 +277,6 @@ export default defineType({
       name: 'programCreditedAt',
       title: 'Waktu Kredit Program',
       type: 'datetime',
-      readOnly: true,
       description: 'Penanda bahwa nominal donasi sudah ditambahkan ke program.',
     }),
 
@@ -299,7 +288,6 @@ export default defineType({
       name: 'fonnteNotificationStatus',
       title: 'Status Notifikasi WhatsApp',
       type: 'string',
-      readOnly: true,
     }),
 
     // =========================================================
@@ -328,7 +316,6 @@ export default defineType({
       name: 'updatedAt',
       title: 'Terakhir Diperbarui',
       type: 'datetime',
-      readOnly: true,
     }),
   ],
 
