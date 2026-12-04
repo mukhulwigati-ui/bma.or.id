@@ -1,3 +1,4 @@
+
 'use client';
 
 import { useEffect, useState } from 'react';
@@ -7,95 +8,231 @@ interface PaymentStatusPollerProps {
   initialStatus?: string;
 }
 
+type PollStatus =
+  | 'pending'
+  | 'success'
+  | 'expired'
+  | 'cancel';
+
+function normalizeStatus(value: unknown): string {
+  return String(value ?? '').trim().toLowerCase();
+}
+
+function getTerminalStatus(value: unknown): PollStatus | null {
+  const status = normalizeStatus(value);
+
+  if (
+    ['success', 'paid', 'completed', 'settlement', 'settled'].includes(status)
+  ) {
+    return 'success';
+  }
+
+  if (['expired', 'expire'].includes(status)) {
+    return 'expired';
+  }
+
+  if (['cancel', 'cancelled', 'canceled'].includes(status)) {
+    return 'cancel';
+  }
+
+  return null;
+}
+
 export default function PaymentStatusPoller({
   casakuTransactionId,
   initialStatus = 'pending',
 }: PaymentStatusPollerProps) {
-  const [status, setStatus] = useState(initialStatus);
+  const [status, setStatus] = useState<PollStatus>(
+    getTerminalStatus(initialStatus) || 'pending'
+  );
+
   const [checking, setChecking] = useState(false);
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState(
+    'Memeriksa status pembayaran...'
+  );
 
   useEffect(() => {
-    if (!casakuTransactionId) return;
-    if (status === 'success' || status === 'paid') return;
+    const transactionId = casakuTransactionId.trim();
 
-    let intervalId: NodeJS.Timeout;
+    if (!transactionId) {
+      setMessage('ID transaksi Casaku tidak tersedia.');
+      return;
+    }
+
     let stopped = false;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    let controller: AbortController | null = null;
+
+    const initialTerminalStatus =
+      getTerminalStatus(initialStatus);
+
+    if (initialTerminalStatus) {
+      setStatus(initialTerminalStatus);
+      return;
+    }
+
+    const scheduleNextCheck = () => {
+      if (stopped) return;
+
+      timeoutId = setTimeout(() => {
+        void checkStatus();
+      }, 5000);
+    };
 
     const checkStatus = async () => {
       if (stopped) return;
 
+      controller = new AbortController();
+
+      const requestController = controller;
+
+      const requestTimeout = setTimeout(() => {
+        requestController.abort();
+      }, 12000);
+
       setChecking(true);
 
       try {
-        const response = await fetch('/api/payments/casaku/status', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            transactionId: casakuTransactionId,
-          }),
-          cache: 'no-store',
-        });
+        const response = await fetch(
+          '/api/payments/casaku/status',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            body: JSON.stringify({
+              transactionId,
+            }),
+            cache: 'no-store',
+            signal: requestController.signal,
+          }
+        );
 
-        const json = await response.json();
+        const rawResponse = await response.text();
 
-        if (!response.ok || !json?.success) {
-          setMessage('Gagal memeriksa status...');
+        let json: any;
+
+        try {
+          json = rawResponse
+            ? JSON.parse(rawResponse)
+            : null;
+        } catch {
+          throw new Error(
+            `Respons server bukan JSON valid. HTTP ${response.status}.`
+          );
+        }
+
+        if (!response.ok) {
+          throw new Error(
+            json?.message ||
+              json?.error ||
+              `Server mengembalikan HTTP ${response.status}.`
+          );
+        }
+
+        if (!json || json.success !== true) {
+          throw new Error(
+            json?.message ||
+              json?.error ||
+              'Server belum berhasil memeriksa transaksi.'
+          );
+        }
+
+        if (stopped) return;
+
+        // Mendukung respons status maupun casakuStatus.
+        const returnedStatus =
+          json.casakuStatus ??
+          json.status ??
+          json.data?.status;
+
+        const terminalStatus =
+          getTerminalStatus(returnedStatus);
+
+        if (terminalStatus === 'success') {
+          stopped = true;
+          setStatus('success');
+          setMessage('Pembayaran berhasil terdeteksi!');
+
+          timeoutId = setTimeout(() => {
+            window.location.reload();
+          }, 1500);
+
           return;
         }
 
-        const newStatus = String(json.status || '').toLowerCase();
-
-        if (newStatus === 'paid' || newStatus === 'success') {
-          setStatus('success');
-          setMessage('Pembayaran berhasil terdeteksi!');
+        if (terminalStatus === 'expired') {
           stopped = true;
-
-          // Refresh halaman setelah 1.5 detik agar status terbaru tampil
-          setTimeout(() => {
-            window.location.reload();
-          }, 1500);
-        } else if (newStatus === 'expired') {
           setStatus('expired');
           setMessage('Transaksi telah kedaluwarsa.');
-          stopped = true;
-        } else if (newStatus === 'cancel' || newStatus === 'cancelled') {
-          setStatus('cancel');
-          setMessage('Transaksi dibatalkan.');
-          stopped = true;
-        } else {
-          setMessage('Menunggu pembayaran...');
+          return;
         }
+
+        if (terminalStatus === 'cancel') {
+          stopped = true;
+          setStatus('cancel');
+          setMessage('Transaksi telah dibatalkan.');
+          return;
+        }
+
+        // Pending atau status yang belum dikenali tidak boleh
+        // dianggap lunas.
+        setStatus('pending');
+
+        setMessage(
+          normalizeStatus(returnedStatus) === 'pending'
+            ? 'Menunggu pembayaran...'
+            : 'Pembayaran belum terkonfirmasi. Memeriksa kembali...'
+        );
       } catch (error) {
-        console.error('Polling error:', error);
-        setMessage('Koneksi terganggu, mencoba lagi...');
+        if (stopped) return;
+
+        console.error(
+          '[BMA PAYMENT POLLER] Pemeriksaan status gagal:',
+          error
+        );
+
+        setMessage(
+          error instanceof Error &&
+            error.name === 'AbortError'
+            ? 'Pemeriksaan timeout. Mencoba kembali...'
+            : 'Koneksi terganggu. Mencoba kembali...'
+        );
       } finally {
-        setChecking(false);
+        clearTimeout(requestTimeout);
+
+        if (!stopped) {
+          setChecking(false);
+          scheduleNextCheck();
+        }
       }
     };
 
-    // Cek pertama kali segera
-    checkStatus();
-
-    // Lalu polling setiap 4 detik
-    intervalId = setInterval(checkStatus, 4000);
+    // Pemeriksaan pertama langsung dijalankan.
+    void checkStatus();
 
     return () => {
       stopped = true;
-      clearInterval(intervalId);
-    };
-  }, [casakuTransactionId, status]);
 
-  if (status === 'success' || status === 'paid') {
+      if (timeoutId) {
+        clearTimeout(timeoutId);
+      }
+
+      if (controller) {
+        controller.abort();
+      }
+    };
+  }, [casakuTransactionId, initialStatus]);
+
+  if (status === 'success') {
     return (
       <div className="mt-4 rounded-xl border border-green-200 bg-green-50 p-4 text-center">
         <p className="text-sm font-bold text-green-800">
           Pembayaran berhasil terdeteksi!
         </p>
         <p className="mt-1 text-xs text-green-700">
-          Memperbarui halaman...
+          Memperbarui halaman pembayaran...
         </p>
       </div>
     );
@@ -107,6 +244,19 @@ export default function PaymentStatusPoller({
         <p className="text-sm font-semibold text-red-800">
           Transaksi kedaluwarsa
         </p>
+        <p className="mt-1 text-xs text-red-700">
+          Silakan buat transaksi pembayaran baru.
+        </p>
+      </div>
+    );
+  }
+
+  if (status === 'cancel') {
+    return (
+      <div className="mt-4 rounded-xl border border-gray-200 bg-gray-50 p-4 text-center">
+        <p className="text-sm font-semibold text-gray-800">
+          Transaksi dibatalkan
+        </p>
       </div>
     );
   }
@@ -117,12 +267,14 @@ export default function PaymentStatusPoller({
         {checking && (
           <div className="h-4 w-4 animate-spin rounded-full border-2 border-amber-600 border-t-transparent" />
         )}
+
         <p className="text-sm font-medium text-amber-800">
-          {message || 'Memeriksa status pembayaran...'}
+          {message}
         </p>
       </div>
+
       <p className="mt-1 text-xs text-amber-700">
-        Status akan diperbarui otomatis
+        Status akan diperbarui otomatis.
       </p>
     </div>
   );
