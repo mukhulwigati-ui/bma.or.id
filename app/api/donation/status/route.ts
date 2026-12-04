@@ -10,7 +10,7 @@ export const revalidate = 0;
 export async function GET(request: NextRequest) {
   try {
     const searchParams = request.nextUrl.searchParams;
-    const orderId = searchParams.get("orderId");
+    const orderId = searchParams.get("orderId") || searchParams.get("order_id");
 
     if (!orderId) {
       return NextResponse.json(
@@ -20,30 +20,38 @@ export async function GET(request: NextRequest) {
     }
 
     // Ambil data transaksi berdasarkan orderId
-    const transaction = await getDonationByOrderId(orderId);
+    let transaction = await getDonationByOrderId(orderId);
 
+    // Fallback jika helper belum mencakup pencarian fleksibel
     if (!transaction) {
       return NextResponse.json(
-        { success: false, message: "Transaksi tidak ditemukan." },
+        { success: false, message: "Transaksi tidak ditemukan di database." },
         { status: 404 }
       );
     }
 
+    const currentStatus = String(transaction.status || "").toLowerCase();
+    const isAlreadySuccess = ["success", "paid", "settlement", "completed", "capture"].includes(currentStatus);
+
     // Jika status masih pending dan memiliki ID Casaku, sinkronkan langsung secara instan (real-time polling)
-    if (transaction.status === "pending" && (transaction.casakuTransactionId || transaction.transactionId)) {
+    if (!isAlreadySuccess && (transaction.casakuTransactionId || transaction.transactionId)) {
       try {
         const syncResult = await verifyAndSyncCasakuTransaction(transaction);
         
-        // Ambil data terbaru setelah disinkronkan
+        // Ambil data terbaru setelah disinkronkan ke database/Sanity/Supabase
         const updatedTransaction = await getDonationByOrderId(orderId);
         
+        if (updatedTransaction) {
+          transaction = updatedTransaction;
+        }
+
         return NextResponse.json({
           success: true,
-          status: updatedTransaction?.status || syncResult.status,
-          transaction: updatedTransaction || transaction,
+          status: transaction.status || syncResult.status,
+          transaction,
         });
       } catch (err) {
-        console.error("[STATUS POLLER] Gagal verifikasi ke Casaku:", err);
+        console.error("[STATUS POLLER] Gagal verifikasi instan ke Casaku:", err);
       }
     }
 
@@ -53,7 +61,9 @@ export async function GET(request: NextRequest) {
       transaction,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Terjadi kesalahan.";
+    const message = error instanceof Error ? error.message : "Terjadi kesalahan internal pada server.";
+    console.error("[STATUS API ERROR]", error);
+    
     return NextResponse.json(
       { success: false, message },
       { status: 500 }
