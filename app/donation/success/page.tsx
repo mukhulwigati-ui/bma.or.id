@@ -9,52 +9,56 @@ import { Loader2, CheckCircle2, Clock } from 'lucide-react';
 function DonationSuccessContent() {
   const searchParams = useSearchParams();
   
-  // Menangkap parameter order id atau transaction status dari Midtrans Snap redirect
-  const orderId = searchParams.get('order_id') || searchParams.get('orderId') || searchParams.get('id') || '';
-  const transactionStatus = searchParams.get('transaction_status') || '';
+  // Menangkap parameter order id atau transaction id dari URL (Casaku)
+  const orderId = searchParams.get('orderId') || searchParams.get('order_id') || searchParams.get('id') || '';
 
   const [status, setStatus] = useState<'loading' | 'success' | 'pending' | 'failed'>('loading');
 
   useEffect(() => {
-    async function verifyTransaction() {
-      // JIKA TIDAK ADA ORDER ID SAMA SEKALI (Artinya user masuk manual atau habis tutup popup)
-      if (!orderId) {
-        setStatus('pending');
-        return;
-      }
+    let isMounted = true;
+    let intervalId: NodeJS.Timeout;
 
-      // Jika Midtrans mengirimkan status langsung via URL redirect callback
-      if (transactionStatus === 'settlement' || transactionStatus === 'success' || transactionStatus === 'capture') {
-        setStatus('success');
-        return;
-      } else if (transactionStatus === 'pending') {
-        setStatus('pending');
+    async function verifyTransaction() {
+      if (!orderId) {
+        if (isMounted) setStatus('pending');
         return;
       }
 
       try {
-        // Cek status real-time ke backend Anda jika ada
+        // Cek status real-time ke backend Anda
         const res = await fetch(`/api/donation/status?orderId=${orderId}`, { cache: 'no-store' });
         const json = await res.json();
 
+        if (!isMounted) return;
+
         if (json.success && json.transaction) {
-          if (['success', 'paid', 'settlement', 'capture'].includes(json.transaction.status)) {
+          if (['success', 'paid', 'settlement', 'completed'].includes(json.transaction.status)) {
             setStatus('success');
-          } else {
-            setStatus('pending');
+            // Jika sudah sukses, hentikan polling
+            if (intervalId) clearInterval(intervalId);
+            return;
           }
-        } else {
-          // Jika tidak ditemukan di DB, jangan langsung vonis sukses jika tidak ada parameter status valid
-          setStatus('pending');
         }
+        setStatus('pending');
       } catch (err) {
         console.error('Gagal memverifikasi status:', err);
-        setStatus('pending');
+        if (isMounted) setStatus('pending');
       }
     }
 
+    // Cek pertama kali saat halaman dimuat
     verifyTransaction();
-  }, [orderId, transactionStatus]);
+
+    // Lakukan Polling setiap 5 detik agar otomatis terkonfirmasi begitu lunas
+    intervalId = setInterval(() => {
+      verifyTransaction();
+    }, 5000);
+
+    return () => {
+      isMounted = false;
+      if (intervalId) clearInterval(intervalId);
+    };
+  }, [orderId]);
 
   if (status === 'loading') {
     return (
@@ -75,7 +79,7 @@ function DonationSuccessContent() {
           </div>
         ) : (
           <div className="w-14 h-14 bg-amber-50 text-amber-600 border border-amber-200 flex items-center justify-center mx-auto mb-4 shadow-inner rounded-full">
-            <Clock className="w-7 h-7" />
+            <Clock className="w-7 h-7 animate-pulse" />
           </div>
         )}
 
@@ -84,14 +88,14 @@ function DonationSuccessContent() {
           {status === 'success' ? 'Alhamdulillah!' : 'Menunggu Pembayaran'}
         </h1>
         <p className={`text-xs sm:text-sm font-extrabold uppercase tracking-wider mt-1 ${status === 'success' ? 'text-emerald-600' : 'text-amber-600'}`}>
-          {status === 'success' ? 'Donasi Terverifikasi Otomatis' : 'Transaksi Belum Diselesaikan'}
+          {status === 'success' ? 'Donasi Terverifikasi Otomatis' : 'Silakan Selesaikan Pembayaran QRIS'}
         </p>
         
         <p className="text-xs sm:text-sm text-slate-700 mt-3 mb-5 leading-relaxed font-normal">
           {status === 'success' ? (
-            <>Infak/Sedekah Anda telah berhasil diproses melalui sistem pembayaran resmi <span className="font-semibold text-slate-900">islami.or.id</span>. Terima kasih banyak atas kepercayaan Anda menyalurkan dana kebajikan melalui kami, semoga menjadi aliran amal jariyah yang berlipat ganda. Aamiin.</>
+            <>Infak/Sedekah Anda telah berhasil diproses dan dikonfirmasi secara otomatis oleh sistem <span className="font-semibold text-slate-900">BMA</span>. Terima kasih banyak atas kepercayaan Anda, semoga menjadi amal jariyah yang berlipat ganda. Aamiin.</>
           ) : (
-            <>Transaksi dengan nomor invoice di bawah ini belum menyelesaikan proses pembayaran atau dibatalkan. Silakan cek kembali atau buat donasi baru jika diperlukan.</>
+            <>Halaman ini akan otomatis memperbarui statusnya begitu pembayaran QRIS Anda berhasil dideteksi oleh sistem. Anda tidak perlu menutup halaman ini.</>
           )}
         </p>
 
@@ -105,18 +109,18 @@ function DonationSuccessContent() {
             <span className="text-slate-400 uppercase tracking-wider">Status Dana</span>
             {status === 'success' ? (
               <span className="bg-emerald-50 text-emerald-700 px-2.5 py-1 font-black text-xs uppercase tracking-wider border border-emerald-200 rounded-md">
-                Paid / Success
+                Success / Paid
               </span>
             ) : (
               <span className="bg-amber-50 text-amber-700 px-2.5 py-1 font-black text-xs uppercase tracking-wider border border-amber-200 rounded-md">
-                Pending / Unpaid
+                Pending...
               </span>
             )}
           </div>
           <div className="flex justify-between items-center text-xs sm:text-sm font-medium border-t border-slate-200 pt-2.5">
             <span className="text-slate-400 uppercase tracking-wider">Metode Pembayaran</span>
             <span className="text-slate-800 font-bold uppercase tracking-wider text-xs">
-              Midtrans Snap Resmi
+              QRIS Casaku
             </span>
           </div>
         </div>
