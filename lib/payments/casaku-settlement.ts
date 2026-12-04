@@ -55,7 +55,8 @@ export type CasakuStatus =
   | "paid"
   | "success"
   | "expired"
-  | "cancel";
+  | "cancel"
+  | "failed";
 
 export interface DonationTransaction {
   _id: string;
