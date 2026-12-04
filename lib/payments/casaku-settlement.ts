@@ -1,3 +1,4 @@
+
 import { randomUUID } from "node:crypto";
 import { createClient } from "@sanity/client";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
@@ -77,13 +78,14 @@ export interface DonationTransaction {
   status?: string;
 
   paymentProvider?: string;
-
-  // Mendukung data transaksi lama maupun baru.
   gateway?: string;
 
   paymentMethod?: string;
   gatewayPaymentMethod?: string;
   paymentVerified?: boolean;
+
+  paymentPackageName?: string;
+  paymentAppName?: string;
 
   paidAt?: string | null;
   expiresAt?: string | null;
@@ -100,6 +102,8 @@ export interface DonationTransaction {
 
   programCreditedAt?: string;
   fundraiserCreditedAt?: string;
+
+  lastCasakuCheckAt?: string;
 }
 
 interface ProgramDocument {
@@ -156,7 +160,15 @@ function cleanText(
 }
 
 function safeNumber(value: unknown): number {
-  const number = Number(value ?? 0);
+  if (
+    value === null ||
+    value === undefined ||
+    value === ""
+  ) {
+    return 0;
+  }
+
+  const number = Number(value);
 
   if (!Number.isFinite(number) || number < 0) {
     return 0;
@@ -193,7 +205,7 @@ function normalizePhone(value: unknown): string {
 
 function normalizeCasakuStatus(
   value: unknown
-): CasakuStatus {
+): CasakuStatus | null {
   const status = cleanText(value, 50).toLowerCase();
 
   if (
@@ -219,7 +231,12 @@ function normalizeCasakuStatus(
     return "cancel";
   }
 
-  return "pending";
+  if (status === "pending") {
+    return "pending";
+  }
+
+  // Status tidak dikenal tidak boleh dianggap pending.
+  return null;
 }
 
 function formatDonationDate(value: string): string {
@@ -241,6 +258,13 @@ function formatDonationDate(value: string): string {
   }
 }
 
+/**
+ * Prioritaskan ID transaksi khusus Casaku.
+ *
+ * transactionId hanya fallback untuk transaksi lama.
+ * Pastikan field tersebut memang berisi ID Casaku,
+ * bukan nomor invoice internal.
+ */
 function getCasakuTransactionId(
   transaction: DonationTransaction
 ): string {
@@ -257,6 +281,13 @@ function getDonationAmount(
   return safeNumber(transaction.amount);
 }
 
+/**
+ * Prioritas nominal yang harus dibayar:
+ * totalAmount -> paymentAmount -> amount.
+ *
+ * Pastikan totalAmount memang merupakan nominal QRIS
+ * yang diminta Casaku, termasuk biaya jika ada.
+ */
 function getExpectedPaymentAmount(
   transaction: DonationTransaction
 ): number {
@@ -296,6 +327,30 @@ function getErrorMessage(error: unknown): string {
     : String(error);
 }
 
+function isPaymentSuccess(
+  transaction: DonationTransaction
+): boolean {
+  return (
+    cleanText(transaction.status, 30).toLowerCase() ===
+    "success"
+  );
+}
+
+function isCasakuProvider(
+  transaction: DonationTransaction
+): boolean {
+  return (
+    cleanText(
+      transaction.paymentProvider,
+      50
+    ).toLowerCase() === "casaku" ||
+    cleanText(
+      transaction.gateway,
+      50
+    ).toLowerCase() === "casaku"
+  );
+}
+
 // ============================================================================
 // DONATION PROJECTION
 // ============================================================================
@@ -325,6 +380,9 @@ const DONATION_PROJECTION = `
   gatewayPaymentMethod,
   paymentVerified,
 
+  paymentPackageName,
+  paymentAppName,
+
   paidAt,
   expiresAt,
   expiredAt,
@@ -337,6 +395,8 @@ const DONATION_PROJECTION = `
 
   programCreditedAt,
   fundraiserCreditedAt,
+
+  lastCasakuCheckAt,
 
   "programId": programName->_id,
   "programTitle": programName->title
@@ -381,13 +441,29 @@ export async function getDonationByTransactionId(
     return null;
   }
 
+  // Cari ID Casaku pada field khusus terlebih dahulu.
+  const byCasakuId =
+    await paymentSanityClient.fetch<DonationTransaction | null>(
+      `*[
+        _type == "donationTransaction" &&
+        casakuTransactionId == $transactionId
+      ][0]{
+        ${DONATION_PROJECTION}
+      }`,
+      {
+        transactionId: normalizedId,
+      }
+    );
+
+  if (byCasakuId) {
+    return byCasakuId;
+  }
+
+  // Fallback transaksi lama.
   return paymentSanityClient.fetch<DonationTransaction | null>(
     `*[
       _type == "donationTransaction" &&
-      (
-        casakuTransactionId == $transactionId ||
-        transactionId == $transactionId
-      )
+      transactionId == $transactionId
     ][0]{
       ${DONATION_PROJECTION}
     }`,
@@ -536,9 +612,7 @@ export async function checkCasakuTransaction(
   const normalizedId = cleanText(transactionId, 250);
 
   if (!normalizedId) {
-    throw new Error(
-      "ID transaksi Casaku kosong."
-    );
+    throw new Error("ID transaksi Casaku kosong.");
   }
 
   const controller = new AbortController();
@@ -550,17 +624,14 @@ export async function checkCasakuTransaction(
   try {
     const response = await fetch(CASAKU_STATUS_URL, {
       method: "POST",
-
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json",
         "x-license-key": licenseKey,
       },
-
       body: JSON.stringify({
         transactionId: normalizedId,
       }),
-
       cache: "no-store",
       signal: controller.signal,
     });
@@ -644,11 +715,22 @@ export async function checkCasakuTransaction(
     );
 
     const statusValue =
-      data.status ||
-      data.paymentStatus ||
-      data.payment_status ||
-      data.transactionStatus ||
+      data.status ??
+      data.paymentStatus ??
+      data.payment_status ??
+      data.transactionStatus ??
       data.transaction_status;
+
+    const normalizedStatus =
+      normalizeCasakuStatus(statusValue);
+
+    if (!normalizedStatus) {
+      throw new Error(
+        `Status Casaku tidak dikenali: ${
+          cleanText(statusValue, 100) || "kosong"
+        }. Transaksi tidak akan diubah.`
+      );
+    }
 
     const paidAtValue =
       data.paidAt ||
@@ -661,10 +743,8 @@ export async function checkCasakuTransaction(
       data.expired_at;
 
     return {
-      status: normalizeCasakuStatus(statusValue),
-
+      status: normalizedStatus,
       transactionId: normalizedId,
-
       amount: returnedAmount,
 
       paidAt:
@@ -775,9 +855,7 @@ async function markTransactionSuccess(
     getExpectedPaymentAmount(transaction);
 
   if (donationAmount <= 0) {
-    throw new Error(
-      "Nominal donasi tidak valid."
-    );
+    throw new Error("Nominal donasi tidak valid.");
   }
 
   if (expectedAmount <= 0) {
@@ -808,7 +886,8 @@ async function markTransactionSuccess(
     );
   }
 
-  if (latest.status === "success") {
+  // Jangan menurunkan atau mengubah transaksi yang sudah success.
+  if (isPaymentSuccess(latest)) {
     await syncSupabaseStatus(
       latest.orderId,
       "success"
@@ -827,6 +906,7 @@ async function markTransactionSuccess(
     paymentProvider: "casaku",
     gateway: "casaku",
     paymentVerified: true,
+    paymentMethod: "qris",
     paidAt,
     paidAmount: result.amount,
     updatedAt: new Date().toISOString(),
@@ -840,6 +920,16 @@ async function markTransactionSuccess(
       latest.transactionId;
   }
 
+  if (result.packageName) {
+    patch.paymentPackageName =
+      result.packageName;
+  }
+
+  if (result.appName) {
+    patch.paymentAppName =
+      result.appName;
+  }
+
   try {
     await paymentSanityClient
       .patch(latest._id)
@@ -849,7 +939,7 @@ async function markTransactionSuccess(
   } catch (error) {
     const after = await getDonationById(latest._id);
 
-    if (after?.status !== "success") {
+    if (!after || !isPaymentSuccess(after)) {
       throw error;
     }
   }
@@ -858,6 +948,109 @@ async function markTransactionSuccess(
     latest.orderId,
     "success"
   );
+}
+
+// ============================================================================
+// SETTLE PAYMENT FROM VERIFIED CASAKU WEBHOOK
+// ============================================================================
+
+export async function settleCasakuWebhook({
+  transactionId,
+  amount,
+  paidAt,
+  packageName,
+  appName,
+}: {
+  transactionId: string;
+  amount: number;
+  paidAt?: string | null;
+  packageName?: string;
+  appName?: string;
+}) {
+  const normalizedTransactionId = cleanText(
+    transactionId,
+    250
+  );
+
+  const receivedAmount = safeNumber(amount);
+
+  if (!normalizedTransactionId) {
+    throw new Error(
+      "ID transaksi Casaku dari webhook kosong."
+    );
+  }
+
+  if (receivedAmount <= 0) {
+    throw new Error(
+      "Nominal pembayaran dari webhook tidak valid."
+    );
+  }
+
+  const transaction = await getDonationByTransactionId(
+    normalizedTransactionId
+  );
+
+  if (!transaction) {
+    throw new Error(
+      "Transaksi Casaku tidak ditemukan di Sanity."
+    );
+  }
+
+  const expectedAmount = getExpectedPaymentAmount(
+    transaction
+  );
+
+  if (expectedAmount <= 0) {
+    throw new Error(
+      "Nominal pembayaran yang tersimpan tidak valid."
+    );
+  }
+
+  if (receivedAmount !== expectedAmount) {
+    throw new Error(
+      `Nominal pembayaran tidak cocok. Tersimpan: ${expectedAmount}, Casaku: ${receivedAmount}.`
+    );
+  }
+
+  // Gunakan fungsi settlement yang sama dengan reconciliation.
+  await markTransactionSuccess(transaction, {
+    status: "paid",
+    transactionId: normalizedTransactionId,
+    amount: receivedAmount,
+    paidAt: cleanText(paidAt, 100) || null,
+    expiredAt: null,
+    packageName: cleanText(packageName, 150),
+    appName: cleanText(appName, 150),
+  });
+
+  const latest = await getDonationById(
+    transaction._id
+  );
+
+  if (!latest) {
+    throw new Error(
+      "Transaksi tidak ditemukan setelah settlement webhook."
+    );
+  }
+
+  if (!isPaymentSuccess(latest)) {
+    throw new Error(
+      "Status pembayaran belum berhasil diperbarui di Sanity."
+    );
+  }
+
+  // Pastikan kredit tercatat.
+  const credits = await ensureDonationCredits(latest);
+
+  const finalTransaction = await getDonationById(
+    latest._id
+  );
+
+  return {
+    success: true as const,
+    transaction: finalTransaction,
+    credits,
+  };
 }
 
 // ============================================================================
@@ -879,7 +1072,7 @@ async function markTransactionFailed(
   }
 
   // Jangan pernah menurunkan status success menjadi failed.
-  if (latest.status === "success") {
+  if (isPaymentSuccess(latest)) {
     await syncSupabaseStatus(
       latest.orderId,
       "success"
@@ -909,7 +1102,7 @@ async function markTransactionFailed(
   } catch (error) {
     const after = await getDonationById(latest._id);
 
-    if (after?.status === "success") {
+    if (after && isPaymentSuccess(after)) {
       await syncSupabaseStatus(
         after.orderId,
         "success"
@@ -1002,7 +1195,7 @@ async function creditProgram(
     };
   }
 
-  if (current.status !== "success") {
+  if (!isPaymentSuccess(current)) {
     return {
       credited: false,
       reason: "payment_not_success",
@@ -1151,7 +1344,7 @@ async function creditFundraiser(
     };
   }
 
-  if (current.status !== "success") {
+  if (!isPaymentSuccess(current)) {
     return {
       credited: false,
       reason: "payment_not_success",
@@ -1335,7 +1528,7 @@ export async function ensureDonationCredits(
     );
   }
 
-  if (current.status !== "success") {
+  if (!isPaymentSuccess(current)) {
     return {
       program: {
         credited: false,
@@ -1389,11 +1582,18 @@ export async function reconcileDonation(
     );
   }
 
-  // ==========================================================================
-  // SUDAH SUCCESS
-  // ==========================================================================
+  // Hanya transaksi Casaku yang boleh diproses.
+  if (!isCasakuProvider(current)) {
+    throw new Error(
+      "Transaksi ini bukan transaksi dengan provider Casaku."
+    );
+  }
 
-  if (current.status === "success") {
+  // ========================================================================
+  // SUDAH SUCCESS: PERBAIKI KREDIT YANG BELUM TERCATAT
+  // ========================================================================
+
+  if (isPaymentSuccess(current)) {
     const credits =
       await ensureDonationCredits(current);
 
@@ -1405,9 +1605,9 @@ export async function reconcileDonation(
     };
   }
 
-  // ==========================================================================
+  // ========================================================================
   // VALIDASI ID CASAKU
-  // ==========================================================================
+  // ========================================================================
 
   const transactionId =
     getCasakuTransactionId(current);
@@ -1418,17 +1618,17 @@ export async function reconcileDonation(
     );
   }
 
-  // ==========================================================================
+  // ========================================================================
   // CHECK STATUS KE CASAKU
-  // ==========================================================================
+  // ========================================================================
 
   const casaku = await checkCasakuTransaction(
     transactionId
   );
 
-  // ==========================================================================
+  // ========================================================================
   // PAID
-  // ==========================================================================
+  // ========================================================================
 
   if (casaku.status === "paid") {
     await markTransactionSuccess(
@@ -1444,7 +1644,7 @@ export async function reconcileDonation(
       );
     }
 
-    if (current.status !== "success") {
+    if (!isPaymentSuccess(current)) {
       throw new Error(
         "Status pembayaran belum berhasil diperbarui di Sanity."
       );
@@ -1461,9 +1661,9 @@ export async function reconcileDonation(
     };
   }
 
-  // ==========================================================================
+  // ========================================================================
   // EXPIRED / CANCEL
-  // ==========================================================================
+  // ========================================================================
 
   if (
     casaku.status === "expired" ||
@@ -1478,7 +1678,9 @@ export async function reconcileDonation(
       current._id
     );
 
-    if (latest?.status === "success") {
+    // Jika pembayaran berhasil secara bersamaan,
+    // jangan mengembalikan status gagal.
+    if (latest && isPaymentSuccess(latest)) {
       const credits =
         await ensureDonationCredits(latest);
 
@@ -1498,9 +1700,25 @@ export async function reconcileDonation(
     };
   }
 
-  // ==========================================================================
+  // ========================================================================
   // PENDING
-  // ==========================================================================
+  // ========================================================================
+
+  // Catat waktu pemeriksaan agar transaksi ini berpindah
+  // ke belakang antrean pemeriksaan berikutnya.
+  try {
+    await paymentSanityClient
+      .patch(current._id)
+      .set({
+        lastCasakuCheckAt: new Date().toISOString(),
+      })
+      .commit();
+  } catch (error) {
+    console.warn(
+      "[CASAKU] Gagal mencatat waktu pemeriksaan pending:",
+      getErrorMessage(error)
+    );
+  }
 
   return {
     status: "pending" as const,
@@ -1535,6 +1753,45 @@ export async function getPendingCasakuDonations(
         defined(transactionId)
       )
     ]
+    | order(lastCasakuCheckAt asc, _createdAt asc)
+    [0...$limit] {
+      ${DONATION_PROJECTION}
+    }`,
+    {
+      limit: safeLimit,
+    }
+  );
+}
+
+// ============================================================================
+// GET SUCCESS CASAKU DONATIONS WITH MISSING CREDIT MARKERS
+// ============================================================================
+
+export async function getSuccessCasakuDonationsNeedingCredit(
+  limit = 50
+): Promise<DonationTransaction[]> {
+  const safeLimit = Math.max(
+    1,
+    Math.min(100, Math.floor(limit))
+  );
+
+  return paymentSanityClient.fetch<DonationTransaction[]>(
+    `*[
+      _type == "donationTransaction" &&
+      status == "success" &&
+      (
+        lower(paymentProvider) == "casaku" ||
+        lower(gateway) == "casaku"
+      ) &&
+      (
+        !defined(programCreditedAt) ||
+        (
+          defined(fundraiserPhone) &&
+          fundraiserPhone != "" &&
+          !defined(fundraiserCreditedAt)
+        )
+      )
+    ]
     | order(_createdAt asc)
     [0...$limit] {
       ${DONATION_PROJECTION}
@@ -1565,24 +1822,13 @@ export interface CasakuBatchResult {
 }
 
 // ============================================================================
-// RECONCILE ALL PENDING CASAKU DONATIONS
+// RECONCILE TRANSACTION LIST
 // ============================================================================
 
-export async function reconcilePendingCasakuDonations(
-  limit = 50
-): Promise<CasakuBatchResult> {
-  const transactions =
-    await getPendingCasakuDonations(limit);
-
-  const summary: CasakuBatchResult = {
-    checked: 0,
-    paid: 0,
-    pending: 0,
-    failed: 0,
-    errors: 0,
-    results: [],
-  };
-
+async function reconcileTransactionList(
+  transactions: DonationTransaction[],
+  summary: CasakuBatchResult
+): Promise<void> {
   for (const transaction of transactions) {
     const orderId = cleanText(
       transaction.orderId,
@@ -1624,7 +1870,7 @@ export async function reconcilePendingCasakuDonations(
       });
 
       console.error(
-        "[CASAKU CRON] Gagal merekonsiliasi transaksi:",
+        "[CASAKU RECONCILE] Gagal memproses transaksi:",
         {
           orderId,
           transactionId,
@@ -1632,6 +1878,110 @@ export async function reconcilePendingCasakuDonations(
         }
       );
     }
+  }
+}
+
+// ============================================================================
+// RECONCILE ALL PENDING CASAKU DONATIONS
+// ============================================================================
+
+export async function reconcilePendingCasakuDonations(
+  limit = 50
+): Promise<CasakuBatchResult> {
+  const transactions =
+    await getPendingCasakuDonations(limit);
+
+  const summary: CasakuBatchResult = {
+    checked: 0,
+    paid: 0,
+    pending: 0,
+    failed: 0,
+    errors: 0,
+    results: [],
+  };
+
+  await reconcileTransactionList(
+    transactions,
+    summary
+  );
+
+  return summary;
+}
+
+// ============================================================================
+// REPAIR SUCCESS TRANSACTIONS
+// ============================================================================
+
+export async function repairSuccessfulCasakuDonations(
+  limit = 50
+): Promise<CasakuBatchResult> {
+  const transactions =
+    await getSuccessCasakuDonationsNeedingCredit(limit);
+
+  const summary: CasakuBatchResult = {
+    checked: 0,
+    paid: 0,
+    pending: 0,
+    failed: 0,
+    errors: 0,
+    results: [],
+  };
+
+  await reconcileTransactionList(
+    transactions,
+    summary
+  );
+
+  return summary;
+}
+
+// ============================================================================
+// RUN FULL CASAKU RECONCILIATION
+// ============================================================================
+
+export async function runCasakuReconciliation(
+  limit = 50
+): Promise<CasakuBatchResult> {
+  const safeLimit = Math.max(
+    1,
+    Math.min(100, Math.floor(limit))
+  );
+
+  const summary: CasakuBatchResult = {
+    checked: 0,
+    paid: 0,
+    pending: 0,
+    failed: 0,
+    errors: 0,
+    results: [],
+  };
+
+  // Prioritaskan transaksi pending.
+  const pendingTransactions =
+    await getPendingCasakuDonations(safeLimit);
+
+  await reconcileTransactionList(
+    pendingTransactions,
+    summary
+  );
+
+  // Gunakan sisa kapasitas untuk memperbaiki
+  // transaksi success yang kreditnya belum lengkap.
+  const remaining = Math.max(
+    0,
+    safeLimit - summary.checked
+  );
+
+  if (remaining > 0) {
+    const successTransactions =
+      await getSuccessCasakuDonationsNeedingCredit(
+        remaining
+      );
+
+    await reconcileTransactionList(
+      successTransactions,
+      summary
+    );
   }
 
   return summary;
