@@ -256,11 +256,6 @@ function formatDonationDate(value: string): string {
   }
 }
 
-/**
- * Prioritaskan ID transaksi khusus Casaku.
- * transactionId hanya fallback untuk transaksi lama.
- * Fallback ini tetap wajib melewati pemeriksaan provider.
- */
 function getCasakuTransactionId(
   transaction: DonationTransaction
 ): string {
@@ -277,10 +272,6 @@ function getDonationAmount(
   return safeNumber(transaction.amount);
 }
 
-/**
- * Nominal yang wajib dibayar ke Casaku.
- * Prioritas: totalAmount -> paymentAmount -> amount.
- */
 function getExpectedPaymentAmount(
   transaction: DonationTransaction
 ): number {
@@ -344,10 +335,6 @@ function isCasakuProvider(
   );
 }
 
-/**
- * Pastikan transaksi benar-benar milik provider Casaku.
- * Tidak boleh mengandalkan transactionId saja.
- */
 function assertCasakuProvider(
   transaction: DonationTransaction
 ): void {
@@ -410,7 +397,7 @@ const DONATION_PROJECTION = `
 `;
 
 // ============================================================================
-// GET DONATION BY ORDER ID
+// GETTERS
 // ============================================================================
 
 export async function getDonationByOrderId(
@@ -434,10 +421,6 @@ export async function getDonationByOrderId(
     }
   );
 }
-
-// ============================================================================
-// GET DONATION BY CASAKU TRANSACTION ID
-// ============================================================================
 
 export async function getDonationByTransactionId(
   transactionId: string
@@ -478,10 +461,6 @@ export async function getDonationByTransactionId(
   );
 }
 
-// ============================================================================
-// GET DONATION BY SANITY ID
-// ============================================================================
-
 export async function getDonationById(
   id: string
 ): Promise<DonationTransaction | null> {
@@ -503,10 +482,6 @@ export async function getDonationById(
     }
   );
 }
-
-// ============================================================================
-// GET PROGRAM BY SLUG
-// ============================================================================
 
 async function getProgramBySlug(
   slug: string
@@ -532,10 +507,6 @@ async function getProgramBySlug(
     }
   );
 }
-
-// ============================================================================
-// REPAIR PROGRAM REFERENCE
-// ============================================================================
 
 async function ensureProgramReference(
   transaction: DonationTransaction
@@ -1695,6 +1666,16 @@ export async function verifyAndSyncCasakuTransaction(
     status: "pending",
     updated: false,
   };
+}
+
+// ============================================================================
+// ALIAS / WRAPPER UNTUK RECONCILE DONATION (MENGATASI ERROR IMPORT DI STATUS ROUTE)
+// ============================================================================
+
+export async function reconcileDonation(
+  transaction: DonationTransaction
+) {
+  return verifyAndSyncCasakuTransaction(transaction);
 }
 
 // ============================================================================
