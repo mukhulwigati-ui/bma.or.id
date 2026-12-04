@@ -1689,6 +1689,13 @@ export async function reconcilePendingCasakuDonations(limit = 20): Promise<{
   pending: number;
   failed: number;
   errors: number;
+  results: Array<{
+    orderId?: string;
+    transactionId?: string;
+    status: string;
+    updated: boolean;
+    error?: string;
+  }>;
 }> {
   const pendingTransactions = await paymentSanityClient.fetch<DonationTransaction[]>(
     `*[
@@ -1707,8 +1714,17 @@ export async function reconcilePendingCasakuDonations(limit = 20): Promise<{
   let pendingCount = 0;
   let failedCount = 0;
   let errorCount = 0;
+  
+  const results: Array<{
+    orderId?: string;
+    transactionId?: string;
+    status: string;
+    updated: boolean;
+    error?: string;
+  }> = [];
 
   for (const tx of pendingTransactions) {
+    const txnId = getCasakuTransactionId(tx);
     try {
       const result = await verifyAndSyncCasakuTransaction(tx);
       
@@ -1723,13 +1739,30 @@ export async function reconcilePendingCasakuDonations(limit = 20): Promise<{
       } else {
         pendingCount++;
       }
+
+      results.push({
+        orderId: tx.orderId,
+        transactionId: txnId,
+        status: result.status,
+        updated: result.updated,
+      });
     } catch (err) {
       errorCount++;
       pendingCount++;
+      const errorMessage = getErrorMessage(err);
+      
       console.error(
         `[CASAKU CRON] Gagal merekonsiliasi transaksi ${tx.orderId}:`,
-        getErrorMessage(err)
+        errorMessage
       );
+
+      results.push({
+        orderId: tx.orderId,
+        transactionId: txnId,
+        status: "error",
+        updated: false,
+        error: errorMessage,
+      });
     }
   }
 
@@ -1740,5 +1773,6 @@ export async function reconcilePendingCasakuDonations(limit = 20): Promise<{
     pending: pendingCount,
     failed: failedCount,
     errors: errorCount,
+    results,
   };
 }
