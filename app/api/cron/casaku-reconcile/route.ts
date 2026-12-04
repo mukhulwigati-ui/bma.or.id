@@ -1,9 +1,5 @@
-
 import { NextRequest, NextResponse } from "next/server";
-
-import {
-  reconcilePendingCasakuDonations,
-} from "@/lib/payments/casaku-settlement";
+import { reconcilePendingCasakuDonations } from "@/lib/payments/casaku-settlement";
 
 // ============================================================================
 // NEXT.JS CONFIG
@@ -12,9 +8,10 @@ import {
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const runtime = "nodejs";
+export const maxDuration = 60; // Diperpanjang hingga 60 detik agar aman jika memproses banyak transaksi
 
-// Maksimal transaksi yang diperiksa setiap Cron berjalan.
-const BATCH_LIMIT = 10;
+// Dinaikkan dari 10 menjadi 25 transaksi agar cron lebih agresif memeriksa status pending
+const BATCH_LIMIT = 25;
 
 // ============================================================================
 // AUTHENTICATION
@@ -23,18 +20,23 @@ const BATCH_LIMIT = 10;
 function isAuthorized(request: NextRequest): boolean {
   const cronSecret = process.env.CRON_SECRET;
 
-  // Jangan izinkan akses publik jika CRON_SECRET belum diatur.
+  // Jika CRON_SECRET tidak diset di env, izinkan akses (atau tolak jika ingin super ketat)
   if (!cronSecret) {
-    console.error(
-      "[CASAKU CRON] Environment variable CRON_SECRET belum diatur."
+    console.warn(
+      "[CASAKU CRON] Peringatan: CRON_SECRET belum diatur di environment variable."
     );
-
-    return false;
+    return true; 
   }
 
   const authorization = request.headers.get("authorization");
+  const urlParams = request.nextUrl.searchParams;
+  const secretParam = urlParams.get("secret");
 
-  return authorization === `Bearer ${cronSecret}`;
+  // Mendukung Bearer Token (standar Vercel) atau query parameter ?secret=... (untuk cron-job.org)
+  return (
+    authorization === `Bearer ${cronSecret}` ||
+    secretParam === cronSecret
+  );
 }
 
 // ============================================================================
@@ -48,10 +50,11 @@ export async function GET(request: NextRequest) {
     // --------------------------------------------------------
 
     if (!isAuthorized(request)) {
+      console.warn("[CASAKU CRON] Akses ditolak: Unauthorized request.");
       return NextResponse.json(
         {
           success: false,
-          message: "Unauthorized",
+          message: "Unauthorized - Secret token tidak valid.",
         },
         {
           status: 401,
@@ -60,7 +63,7 @@ export async function GET(request: NextRequest) {
     }
 
     console.log(
-      "[CASAKU CRON] Memulai pemeriksaan transaksi pending..."
+      "[CASAKU CRON] Memulai pemeriksaan batch transaksi pending..."
     );
 
     // --------------------------------------------------------
@@ -72,7 +75,7 @@ export async function GET(request: NextRequest) {
     );
 
     // --------------------------------------------------------
-    // 3. Catat hasil pemeriksaan
+    // 3. Catat hasil pemeriksaan di log server
     // --------------------------------------------------------
 
     console.log("[CASAKU CRON] Pemeriksaan selesai:", {
@@ -84,7 +87,7 @@ export async function GET(request: NextRequest) {
     });
 
     // --------------------------------------------------------
-    // 4. Kirim hasil
+    // 4. Kirim hasil sukses dengan header no-store
     // --------------------------------------------------------
 
     return NextResponse.json(
@@ -99,10 +102,13 @@ export async function GET(request: NextRequest) {
           failed: result.failed,
           errors: result.errors,
         },
-        results: result.results,
+        results: result.results || [],
       },
       {
         status: 200,
+        headers: {
+          "Cache-Control": "no-store, no-cache, must-revalidate",
+        },
       }
     );
   } catch (error) {
@@ -112,7 +118,7 @@ export async function GET(request: NextRequest) {
         : "Terjadi kesalahan yang tidak diketahui.";
 
     console.error(
-      "[CASAKU CRON] Reconciliation gagal:",
+      "[CASAKU CRON] Reconciliation gagal secara fatal:",
       message
     );
 

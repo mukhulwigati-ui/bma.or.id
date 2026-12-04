@@ -1,8 +1,0 @@
-{
-  "crons": [
-    {
-      "path": "/api/payments/casaku/reconcile",
-      "schedule": "0 2 * * *"
-    }
-  ]
-}
