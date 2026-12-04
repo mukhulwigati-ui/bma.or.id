@@ -1557,6 +1557,7 @@ export async function verifyAndSyncCasakuTransaction(
   transaction: DonationTransaction
 ): Promise<{
   status: CasakuStatus;
+  casakuStatus: CasakuStatus;
   updated: boolean;
   credits?: {
     program: CreditResult;
@@ -1607,6 +1608,7 @@ export async function verifyAndSyncCasakuTransaction(
 
     return {
       status: "paid",
+      casakuStatus: checkResult.status,
       updated: false,
       credits,
     };
@@ -1633,6 +1635,7 @@ export async function verifyAndSyncCasakuTransaction(
 
     return {
       status: "paid",
+      casakuStatus: checkResult.status,
       updated: true,
       credits,
     };
@@ -1646,6 +1649,7 @@ export async function verifyAndSyncCasakuTransaction(
 
     return {
       status: checkResult.status,
+      casakuStatus: checkResult.status,
       updated: true,
     };
   }
@@ -1664,6 +1668,7 @@ export async function verifyAndSyncCasakuTransaction(
 
   return {
     status: "pending",
+    casakuStatus: checkResult.status,
     updated: false,
   };
 }
