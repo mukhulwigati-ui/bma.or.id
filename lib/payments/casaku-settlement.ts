@@ -219,7 +219,7 @@ function normalizeCasakuStatus(
       "completed",
     ].includes(status)
   ) {
-    return "paid"; // atau bisa dikembalikan "success" jika ingin konsisten, tetapi "paid" / "success" kini aman di tipe data
+    return "paid";
   }
 
   if (["expired", "expire"].includes(status)) {
@@ -1574,58 +1574,49 @@ export async function verifyAndSyncCasakuTransaction(
 
   if (!casakuTransactionId) {
     throw new Error(
-      "ID transaksi Casaku tidak tersedia pada data transaksi."
+      "ID transaksi Casaku tidak ditemukan pada data transaksi."
     );
+  }
+
+  const currentStatus = cleanText(
+    transaction.status,
+    30
+  ).toLowerCase();
+
+  if (currentStatus === "success") {
+    return {
+      status: "success",
+      casakuStatus: "success",
+      updated: false,
+    };
   }
 
   const checkResult = await checkCasakuTransaction(
     casakuTransactionId
   );
 
-  const latest = await getDonationById(
-    transaction._id
-  );
-
-  if (!latest) {
-    throw new Error(
-      "Transaksi tidak ditemukan saat sinkronisasi."
-    );
+  try {
+    await paymentSanityClient
+      .patch(transaction._id)
+      .ifRevisionId(requireRevision(transaction))
+      .set({
+        lastCasakuCheckAt: new Date().toISOString(),
+      })
+      .commit();
+  } catch {
+    // Abaikan error patch timestamp
   }
 
-  assertCasakuProvider(latest);
-
-  if (isPaymentSuccess(latest)) {
-    await syncSupabaseStatus(latest.orderId, "success");
-
-    let credits:
-      | {
-          program: CreditResult;
-          fundraiser: CreditResult;
-        }
-      | undefined;
-
-    if (!latest.programCreditedAt) {
-      credits = await ensureDonationCredits(latest);
-    }
-
-    return {
-      status: "paid",
-      casakuStatus: checkResult.status,
-      updated: false,
-      credits,
-    };
-  }
-
-  if (checkResult.status === "paid") {
-    await markTransactionSuccess(latest, checkResult);
+  if (checkResult.status === "paid" || checkResult.status === "success") {
+    await markTransactionSuccess(transaction, checkResult);
 
     const updatedTransaction = await getDonationById(
-      latest._id
+      transaction._id
     );
 
     if (!updatedTransaction) {
       throw new Error(
-        "Transaksi tidak ditemukan setelah penandaan sukses."
+        "Transaksi tidak ditemukan setelah penyesuaian sukses."
       );
     }
 
@@ -1636,7 +1627,7 @@ export async function verifyAndSyncCasakuTransaction(
     );
 
     return {
-      status: "paid",
+      status: "success",
       casakuStatus: checkResult.status,
       updated: true,
       credits,
@@ -1645,121 +1636,108 @@ export async function verifyAndSyncCasakuTransaction(
 
   if (
     checkResult.status === "expired" ||
-    checkResult.status === "cancel"
+    checkResult.status === "cancel" ||
+    checkResult.status === "failed"
   ) {
-    await markTransactionFailed(latest, checkResult);
+    await markTransactionFailed(transaction, checkResult);
 
     return {
-      status: checkResult.status,
+      status: "failed",
       casakuStatus: checkResult.status,
       updated: true,
     };
   }
 
-  try {
-    await paymentSanityClient
-      .patch(latest._id)
-      .ifRevisionId(requireRevision(latest))
-      .set({
-        lastCasakuCheckAt: new Date().toISOString(),
-      })
-      .commit();
-  } catch {
-    // Abaikan error patch timestamp jika terjadi konflik revision ringan
-  }
-
   return {
-    status: "pending",
+    status: (currentStatus as CasakuStatus) || "pending",
     casakuStatus: checkResult.status,
     updated: false,
   };
 }
 
 // ============================================================================
-// ALIAS / WRAPPER UNTUK RECONCILE DONATION
-// ============================================================================
-
-export async function reconcileDonation(
-  transaction: DonationTransaction
-) {
-  return verifyAndSyncCasakuTransaction(transaction);
-}
-
-// ============================================================================
 // RECONCILE PENDING CASAKU DONATIONS (UNTUK CRON JOB)
 // ============================================================================
 
-export async function reconcilePendingCasakuDonations(limit = 20): Promise<{
+export async function reconcilePendingCasakuDonations(
+  limit = 25
+): Promise<{
   checked: number;
-  updated: number;
   paid: number;
   pending: number;
   failed: number;
   errors: number;
   results: Array<{
     orderId?: string;
-    transactionId?: string;
+    transactionId: string;
     status: string;
-    updated: boolean;
     error?: string;
   }>;
 }> {
-  const pendingTransactions = await paymentSanityClient.fetch<DonationTransaction[]>(
-    `*[
-      _type == "donationTransaction" &&
-      status == "pending" &&
-      (paymentProvider == "casaku" || gateway == "casaku") &&
-      defined(casakuTransactionId)
-    ][0...$limit]{
-      ${DONATION_PROJECTION}
-    }`,
-    { limit }
-  );
+  const pendingTransactions =
+    await paymentSanityClient.fetch<DonationTransaction[]>(
+      `*[
+        _type == "donationTransaction" &&
+        (
+          paymentProvider == "casaku" ||
+          gateway == "casaku"
+        ) &&
+        status == "pending" &&
+        defined(casakuTransactionId) &&
+        casakuTransactionId != ""
+      ][0...$limit]{
+        ${DONATION_PROJECTION}
+      }`,
+      { limit }
+    );
 
-  let updatedCount = 0;
-  let paidCount = 0;
-  let pendingCount = 0;
-  let failedCount = 0;
-  let errorCount = 0;
-  
   const results: Array<{
     orderId?: string;
-    transactionId?: string;
+    transactionId: string;
     status: string;
-    updated: boolean;
     error?: string;
   }> = [];
 
+  let checked = 0;
+  let paid = 0;
+  let pending = 0;
+  let failed = 0;
+  let errors = 0;
+
   for (const tx of pendingTransactions) {
+    checked++;
     const txnId = getCasakuTransactionId(tx);
+
     try {
-      const result = await verifyAndSyncCasakuTransaction(tx);
-      
-      if (result.updated) {
-        updatedCount++;
-      }
+      const syncResult = await verifyAndSyncCasakuTransaction(tx);
 
-      if (result.status === "paid") {
-        paidCount++;
-      } else if (result.status === "expired" || result.status === "cancel") {
-        failedCount++;
+      if (syncResult.status === "success") {
+        paid++;
+        results.push({
+          orderId: tx.orderId,
+          transactionId: txnId,
+          status: "success",
+        });
+      } else if (syncResult.status === "failed") {
+        failed++;
+        results.push({
+          orderId: tx.orderId,
+          transactionId: txnId,
+          status: "failed",
+        });
       } else {
-        pendingCount++;
+        pending++;
+        results.push({
+          orderId: tx.orderId,
+          transactionId: txnId,
+          status: "pending",
+        });
       }
-
-      results.push({
-        orderId: tx.orderId,
-        transactionId: txnId,
-        status: result.status,
-        updated: result.updated,
-      });
     } catch (err) {
-      errorCount++;
-      pendingCount++;
+      errors++;
       const errorMessage = getErrorMessage(err);
-      
       console.error(
-        `[CASAKU CRON] Gagal merekonsiliasi transaksi ${tx.orderId}:`,
+        `[CASAKU RECONCILE] Gagal memeriksa transaksi ${txnId}:`,
         errorMessage
       );
 
@@ -1767,19 +1745,17 @@ export async function reconcilePendingCasakuDonations(limit = 20): Promise<{
         orderId: tx.orderId,
         transactionId: txnId,
         status: "error",
-        updated: false,
         error: errorMessage,
       });
     }
   }
 
   return {
-    checked: pendingTransactions.length,
-    updated: updatedCount,
-    paid: paidCount,
-    pending: pendingCount,
-    failed: failedCount,
-    errors: errorCount,
+    checked,
+    paid,
+    pending,
+    failed,
+    errors,
     results,
   };
 }
