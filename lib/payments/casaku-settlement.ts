@@ -1669,7 +1669,7 @@ export async function verifyAndSyncCasakuTransaction(
 }
 
 // ============================================================================
-// ALIAS / WRAPPER UNTUK RECONCILE DONATION (MENGATASI ERROR IMPORT DI STATUS ROUTE)
+// ALIAS / WRAPPER UNTUK RECONCILE DONATION
 // ============================================================================
 
 export async function reconcileDonation(
@@ -1685,6 +1685,9 @@ export async function reconcileDonation(
 export async function reconcilePendingCasakuDonations(limit = 20): Promise<{
   checked: number;
   updated: number;
+  paid: number;
+  pending: number;
+  failed: number;
   errors: number;
 }> {
   const pendingTransactions = await paymentSanityClient.fetch<DonationTransaction[]>(
@@ -1700,16 +1703,29 @@ export async function reconcilePendingCasakuDonations(limit = 20): Promise<{
   );
 
   let updatedCount = 0;
+  let paidCount = 0;
+  let pendingCount = 0;
+  let failedCount = 0;
   let errorCount = 0;
 
   for (const tx of pendingTransactions) {
     try {
       const result = await verifyAndSyncCasakuTransaction(tx);
+      
       if (result.updated) {
         updatedCount++;
       }
+
+      if (result.status === "paid") {
+        paidCount++;
+      } else if (result.status === "expired" || result.status === "cancel") {
+        failedCount++;
+      } else {
+        pendingCount++;
+      }
     } catch (err) {
       errorCount++;
+      pendingCount++;
       console.error(
         `[CASAKU CRON] Gagal merekonsiliasi transaksi ${tx.orderId}:`,
         getErrorMessage(err)
@@ -1720,6 +1736,9 @@ export async function reconcilePendingCasakuDonations(limit = 20): Promise<{
   return {
     checked: pendingTransactions.length,
     updated: updatedCount,
+    paid: paidCount,
+    pending: pendingCount,
+    failed: failedCount,
     errors: errorCount,
   };
 }
