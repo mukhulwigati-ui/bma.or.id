@@ -1,19 +1,24 @@
 
-// app/api/donate/route.ts
-
 import { NextResponse } from "next/server";
-import { createClient } from "@sanity/client";
+import { createClient as createSanityClient } from "@sanity/client";
+import {
+  createClient as createSupabaseAdminClient,
+} from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { randomUUID } from "node:crypto";
 
 // ============================================================================
-// CONFIG BMA
+// NEXT CONFIG
 // ============================================================================
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const runtime = "nodejs";
+
+// ============================================================================
+// CONFIG BMA
+// ============================================================================
 
 const SITE_NAME = "BMA";
 const SITE_URL = "https://www.bma.or.id";
@@ -31,7 +36,7 @@ const MIN_DONATION_AMOUNT = 1_000;
 const MAX_DONATION_AMOUNT = 10_000_000;
 
 // ============================================================================
-// SANITY CLIENT BMA
+// SANITY CONFIG
 // ============================================================================
 
 const SANITY_PROJECT_ID =
@@ -45,13 +50,42 @@ const SANITY_DATASET =
 const SANITY_API_TOKEN =
   process.env.SANITY_API_TOKEN?.trim();
 
-const serverClient = createClient({
+const sanityClient = createSanityClient({
   projectId: SANITY_PROJECT_ID,
   dataset: SANITY_DATASET,
   useCdn: false,
   apiVersion: "2024-01-01",
   token: SANITY_API_TOKEN,
 });
+
+// ============================================================================
+// SUPABASE CONFIG
+// ============================================================================
+
+const SUPABASE_URL =
+  process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+
+const SUPABASE_ANON_KEY =
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+
+const SUPABASE_SERVICE_ROLE_KEY =
+  process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+
+// Client admin hanya dibuat di server.
+// Jangan pernah mengirim service role key ke browser.
+const supabaseAdmin =
+  SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY
+    ? createSupabaseAdminClient(
+        SUPABASE_URL,
+        SUPABASE_SERVICE_ROLE_KEY,
+        {
+          auth: {
+            autoRefreshToken: false,
+            persistSession: false,
+          },
+        }
+      )
+    : null;
 
 // ============================================================================
 // TYPES
@@ -73,9 +107,6 @@ interface DonateRequestBody {
   slug?: string;
 }
 
-// Respons data transaksi Casaku.
-// Field status dibuat unknown karena respons API dapat berupa
-// string, number, atau bentuk lain.
 interface CasakuGenerateData {
   transactionId?: string;
 
@@ -96,7 +127,6 @@ interface CasakuGenerateData {
   [key: string]: unknown;
 }
 
-// Respons utama API Casaku.
 interface CasakuGenerateResponse {
   status?: unknown;
   success?: boolean;
@@ -127,22 +157,25 @@ interface CasakuTransactionResult {
   expiredAt: string | null;
 }
 
+interface SupabaseUserContext {
+  userId: string | null;
+  userEmail: string | null;
+  authenticatedClient: any | null;
+}
+
 // ============================================================================
-// HELPERS
+// GENERAL HELPERS
 // ============================================================================
 
 function cleanAmountValue(value: unknown): number {
   if (typeof value === "number") {
-    return Number.isFinite(value)
-      ? Math.floor(value)
-      : 0;
+    return Number.isSafeInteger(value) ? value : 0;
   }
 
-  return (
-    Number(
-      String(value ?? "").replace(/[^0-9]/g, "")
-    ) || 0
-  );
+  const cleaned = String(value ?? "").replace(/[^0-9]/g, "");
+  const amount = Number(cleaned);
+
+  return Number.isSafeInteger(amount) ? amount : 0;
 }
 
 function cleanText(
@@ -162,6 +195,21 @@ function generateOrderId(): string {
   return `BMA-${Date.now()}-${randomUUID()
     .slice(0, 8)
     .toUpperCase()}`;
+}
+
+function jsonResponse(
+  data: unknown,
+  status = 200
+) {
+  return NextResponse.json(data, {
+    status,
+    headers: {
+      "Cache-Control":
+        "no-store, no-cache, must-revalidate, max-age=0",
+      Pragma: "no-cache",
+      Expires: "0",
+    },
+  });
 }
 
 function normalizeCasakuStatus(value: unknown): string {
@@ -193,6 +241,10 @@ function normalizeCasakuStatus(value: unknown): string {
   return "pending";
 }
 
+// ============================================================================
+// ENVIRONMENT VALIDATION
+// ============================================================================
+
 function getRequiredEnvironment() {
   const licenseKey =
     process.env.CASAKU_LICENSE_KEY?.trim();
@@ -218,6 +270,12 @@ function getRequiredEnvironment() {
     );
   }
 
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+    throw new Error(
+      "Konfigurasi Supabase URL atau ANON KEY belum lengkap."
+    );
+  }
+
   return {
     licenseKey,
     qrisId,
@@ -225,7 +283,7 @@ function getRequiredEnvironment() {
 }
 
 // ============================================================================
-// CASAKU RESPONSE HELPERS
+// CASAKU ERROR HELPER
 // ============================================================================
 
 function getCasakuErrorMessage(
@@ -275,36 +333,23 @@ async function createCasakuTransaction({
       CASAKU_GENERATE_ENDPOINT,
       {
         method: "POST",
-
         headers: {
           "Content-Type": "application/json",
           "x-license-key": licenseKey,
           Accept: "application/json",
         },
-
         body: JSON.stringify({
           qr_id: qrisId,
-
           amount,
-
           useUniqueCode: true,
-
           packageIds: CASAKU_PACKAGE_IDS,
-
-          expiredInMinutes:
-            CASAKU_EXPIRED_MINUTES,
-
+          expiredInMinutes: CASAKU_EXPIRED_MINUTES,
           qrType: "dynamic",
-
           paymentMethod: "qris",
-
           useQris: true,
-
           prefix: CASAKU_PREFIX,
         }),
-
         cache: "no-store",
-
         signal: controller.signal,
       }
     );
@@ -335,8 +380,7 @@ async function createCasakuTransaction({
       });
 
       throw new Error(
-        getCasakuErrorMessage(json, rawText) ||
-          `Casaku API gagal dengan HTTP ${response.status}.`
+        getCasakuErrorMessage(json, rawText)
       );
     }
 
@@ -351,20 +395,6 @@ async function createCasakuTransaction({
         getCasakuErrorMessage(json, rawText)
       );
     }
-
-    // ------------------------------------------------------------------------
-    // NORMALISASI DATA RESPONS
-    //
-    // Data Casaku dapat berbentuk:
-    //
-    // { data: { transactionId, qr_string, ... } }
-    //
-    // atau:
-    //
-    // { transactionId, qr_string, ... }
-    //
-    // Gunakan tipe CasakuGenerateData untuk kedua bentuk.
-    // ------------------------------------------------------------------------
 
     const data: CasakuGenerateData =
       json.data &&
@@ -432,10 +462,7 @@ async function createCasakuTransaction({
       );
     }
 
-    if (
-      totalAmount >
-      amount + 100_000
-    ) {
+    if (totalAmount > amount + 100_000) {
       console.warn(
         "[BMA CASAKU] Selisih nominal pembayaran cukup besar:",
         {
@@ -447,18 +474,15 @@ async function createCasakuTransaction({
 
     return {
       transactionId,
-
       qrString,
-
       totalAmount,
 
-      status: normalizeCasakuStatus(
-        data.status || "pending"
-      ),
+      // Pembuatan QRIS bukan bukti pembayaran.
+      // Status transaksi selalu dimulai dari pending.
+      status: "pending",
 
       createdAt:
-        cleanText(data.createdAt, 100) ||
-        null,
+        cleanText(data.createdAt, 100) || null,
 
       expiredAt:
         cleanText(
@@ -483,81 +507,160 @@ async function createCasakuTransaction({
 }
 
 // ============================================================================
-// SUPABASE USER
+// GET AUTHENTICATED SUPABASE USER
 // ============================================================================
 
-async function getSupabaseUser() {
-  const supabaseUrl =
-    process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-
-  const supabaseAnonKey =
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
-
-  if (!supabaseUrl || !supabaseAnonKey) {
-    return {
-      userId: null as string | null,
-      supabase: null,
-    };
+async function getSupabaseUser(): Promise<SupabaseUserContext> {
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+    throw new Error(
+      "Konfigurasi Supabase belum lengkap."
+    );
   }
 
-  try {
-    const cookieStore = await cookies();
+  const cookieStore = await cookies();
 
-    const supabase = createServerClient(
-      supabaseUrl,
-      supabaseAnonKey,
-      {
-        cookies: {
-          getAll() {
-            return cookieStore.getAll();
-          },
-
-          setAll(cookiesToSet) {
-            try {
-              cookiesToSet.forEach(
-                ({ name, value, options }) => {
-                  cookieStore.set(
-                    name,
-                    value,
-                    options
-                  );
-                }
-              );
-            } catch {
-              // Tidak semua konteks Next.js
-              // mengizinkan perubahan cookie.
-            }
-          },
+  const authenticatedClient = createServerClient(
+    SUPABASE_URL,
+    SUPABASE_ANON_KEY,
+    {
+      cookies: {
+        getAll() {
+          return cookieStore.getAll();
         },
+
+        setAll(cookiesToSet) {
+          try {
+            cookiesToSet.forEach(
+              ({ name, value, options }) => {
+                cookieStore.set(
+                  name,
+                  value,
+                  options
+                );
+              }
+            );
+          } catch {
+            // Perubahan cookie tidak selalu diizinkan
+            // dalam semua konteks Next.js.
+          }
+        },
+      },
+    }
+  );
+
+  const {
+    data: { user },
+    error,
+  } = await authenticatedClient.auth.getUser();
+
+  if (error) {
+    console.warn(
+      "[BMA SUPABASE] Gagal memvalidasi sesi:",
+      error.message
+    );
+  }
+
+  return {
+    userId: user?.id || null,
+    userEmail: user?.email || null,
+    authenticatedClient: user
+      ? authenticatedClient
+      : null,
+  };
+}
+
+// ============================================================================
+// INSERT DONATION INTO SUPABASE
+// ============================================================================
+
+async function insertSupabaseDonation({
+  userId,
+  authenticatedClient,
+  donorName,
+  programTitle,
+  category,
+  amount,
+  orderId,
+}: {
+  userId: string;
+  authenticatedClient: any;
+  donorName: string;
+  programTitle: string;
+  category: string;
+  amount: number;
+  orderId: string;
+}): Promise<void> {
+  const donationRow = {
+    user_id: userId,
+    donor_name: donorName,
+    program_name: programTitle,
+    category,
+    amount,
+    status: "pending",
+    payment_url: "",
+    invoice_id: orderId,
+  };
+
+  // Jika service role tersedia, gunakan hanya dari server.
+  // Jika tidak, gunakan client dengan sesi pengguna.
+  const databaseClient =
+    supabaseAdmin || authenticatedClient;
+
+  const { error } = await databaseClient
+    .from("donations")
+    .insert(donationRow);
+
+  if (error) {
+    console.error(
+      "[BMA SUPABASE] Gagal menyimpan donasi:",
+      {
+        orderId,
+        userId,
+        message: error.message,
+        code: error.code,
+        details: error.details,
+        hint: error.hint,
       }
     );
 
-    const {
-      data: { user },
-      error,
-    } = await supabase.auth.getUser();
-
-    if (error) {
-      console.warn(
-        "[BMA SUPABASE] getUser error:",
-        error.message
-      );
-    }
-
-    return {
-      userId: user?.id || null,
-      supabase,
-    };
-  } catch (error) {
-    console.warn(
-      "[BMA SUPABASE] Gagal membaca user:",
-      error
+    throw new Error(
+      `Gagal mencatat riwayat donasi ke Supabase: ${error.message}`
     );
+  }
 
-    return {
-      userId: null as string | null,
-      supabase: null,
-    };
+  console.info(
+    "[BMA SUPABASE] Donasi berhasil dicatat:",
+    {
+      orderId,
+      userId,
+      amount,
+      status: "pending",
+    }
+  );
+}
+
+// ============================================================================
+// DELETE SANITY TRANSACTION IF DATABASE INSERT FAILS
+// ============================================================================
+
+async function rollbackSanityTransaction(
+  sanityId: string
+): Promise<void> {
+  try {
+    await sanityClient.delete(sanityId);
+
+    console.warn(
+      "[BMA SANITY] Transaksi dibatalkan karena sinkronisasi Supabase gagal:",
+      sanityId
+    );
+  } catch (error) {
+    console.error(
+      "[BMA SANITY] Gagal rollback transaksi:",
+      {
+        sanityId,
+        error,
+      }
+    );
   }
 }
 
@@ -569,30 +672,46 @@ export async function POST(request: Request) {
   let createdSanityId: string | null = null;
 
   try {
-    // ------------------------------------------------------------------------
-    // 1. VALIDASI ENVIRONMENT
-    // ------------------------------------------------------------------------
+    // ========================================================================
+    // 1. VALIDATE ENVIRONMENT
+    // ========================================================================
 
     const {
       licenseKey,
       qrisId,
     } = getRequiredEnvironment();
 
-    // ------------------------------------------------------------------------
-    // 2. BACA REQUEST
-    // ------------------------------------------------------------------------
+    // ========================================================================
+    // 2. READ REQUEST BODY
+    // ========================================================================
 
     let body: DonateRequestBody;
 
     try {
-      body = (await request.json()) as DonateRequestBody;
+      const parsed = await request.json();
+
+      if (
+        !parsed ||
+        typeof parsed !== "object" ||
+        Array.isArray(parsed)
+      ) {
+        return jsonResponse(
+          {
+            success: false,
+            message: "Payload transaksi tidak valid.",
+          },
+          400
+        );
+      }
+
+      body = parsed as DonateRequestBody;
     } catch {
-      return NextResponse.json(
+      return jsonResponse(
         {
           success: false,
           message: "Payload transaksi tidak valid.",
         },
-        { status: 400 }
+        400
       );
     }
 
@@ -608,40 +727,39 @@ export async function POST(request: Request) {
       slug,
     } = body;
 
-    // ------------------------------------------------------------------------
-    // 3. VALIDASI NOMINAL
-    // ------------------------------------------------------------------------
+    // ========================================================================
+    // 3. VALIDATE AMOUNT
+    // ========================================================================
 
     const cleanAmount = cleanAmountValue(amount);
 
     if (cleanAmount < MIN_DONATION_AMOUNT) {
-      return NextResponse.json(
+      return jsonResponse(
         {
           success: false,
           message: "Nominal donasi minimal Rp1.000.",
         },
-        { status: 400 }
+        400
       );
     }
 
     if (cleanAmount > MAX_DONATION_AMOUNT) {
-      return NextResponse.json(
+      return jsonResponse(
         {
           success: false,
           message:
             "Nominal transaksi QRIS maksimal Rp10.000.000.",
         },
-        { status: 400 }
+        400
       );
     }
 
-    // ------------------------------------------------------------------------
-    // 4. NORMALISASI DATA DONATUR
-    // ------------------------------------------------------------------------
+    // ========================================================================
+    // 4. NORMALIZE DONOR DATA
+    // ========================================================================
 
     const normalizedDonorName =
-      cleanText(donorName, 150) ||
-      "Hamba Allah";
+      cleanText(donorName, 150) || "Hamba Allah";
 
     const normalizedPhone =
       normalizePhone(phone);
@@ -653,12 +771,10 @@ export async function POST(request: Request) {
       cleanText(programId, 200);
 
     const normalizedProgramTitle =
-      cleanText(programTitle, 200) ||
-      "Donasi Umum";
+      cleanText(programTitle, 200) || "Donasi Umum";
 
     const normalizedCategory =
-      cleanText(category, 100) ||
-      "Kemanusiaan";
+      cleanText(category, 100) || "Kemanusiaan";
 
     const normalizedFundraiserPhone =
       normalizePhone(fundraiserPhone);
@@ -667,45 +783,44 @@ export async function POST(request: Request) {
       cleanText(slug, 300);
 
     if (normalizedPhone.length < 9) {
-      return NextResponse.json(
+      return jsonResponse(
         {
           success: false,
           message:
             "Nomor WhatsApp wajib diisi dengan benar.",
         },
-        { status: 400 }
+        400
       );
     }
 
     if (!normalizedProgramId) {
-      return NextResponse.json(
+      return jsonResponse(
         {
           success: false,
-          message:
-            "Program donasi tidak ditemukan.",
+          message: "Program donasi tidak ditemukan.",
         },
-        { status: 400 }
+        400
       );
     }
 
-    // ------------------------------------------------------------------------
-    // 5. ORDER ID INTERNAL BMA
-    // ------------------------------------------------------------------------
+    // ========================================================================
+    // 5. GENERATE INTERNAL ORDER ID
+    // ========================================================================
 
     const orderId = generateOrderId();
 
-    // ------------------------------------------------------------------------
-    // 6. USER SUPABASE JIKA LOGIN
-    // ------------------------------------------------------------------------
+    // ========================================================================
+    // 6. GET AUTHENTICATED USER
+    // ========================================================================
 
     const {
       userId,
-      supabase,
+      authenticatedClient,
     } = await getSupabaseUser();
 
-    // ------------------------------------------------------------------------
-    // 7. GENERATE QRIS CASAKU
-    // ------------------------------------------------------------------------
+    // ========================================================================
+    // 7. GENERATE CASAKU QRIS
+    // ========================================================================
 
     const casaku = await createCasakuTransaction({
       licenseKey,
@@ -715,126 +830,103 @@ export async function POST(request: Request) {
 
     const paymentAmount = casaku.totalAmount;
 
-    // ------------------------------------------------------------------------
-    // 8. SIMPAN TRANSAKSI UTAMA KE SANITY BMA
-    // ------------------------------------------------------------------------
+    // ========================================================================
+    // 8. SAVE MAIN TRANSACTION TO SANITY
+    // ========================================================================
 
-    const sanityTransaction =
-      await serverClient.create({
-        _type: "donationTransaction",
+    const sanityTransaction = await sanityClient.create({
+      _type: "donationTransaction",
 
-        orderId,
+      orderId,
 
-        transactionId:
-          casaku.transactionId,
+      transactionId: casaku.transactionId,
 
-        // ID transaksi Casaku juga disimpan secara eksplisit
-        // agar settlement dan webhook dapat menemukannya.
-        casakuTransactionId:
-          casaku.transactionId,
+      casakuTransactionId: casaku.transactionId,
 
-        donorName:
-          normalizedDonorName,
+      donorName: normalizedDonorName,
 
-        donorPhone:
-          normalizedPhone,
+      donorPhone: normalizedPhone,
 
-        donorEmail:
-          normalizedEmail,
+      donorEmail: normalizedEmail,
 
-        amount:
-          cleanAmount,
+      // Nominal donasi asli.
+      // Jangan campur kode unik pembayaran ke nominal donasi.
+      amount: cleanAmount,
 
-        paymentAmount,
+      // Nominal yang benar-benar harus dibayar melalui QRIS.
+      paymentAmount,
 
-        totalAmount:
-          paymentAmount,
+      totalAmount: paymentAmount,
 
-        fundraiserPhone:
-          normalizedFundraiserPhone,
+      fundraiserPhone: normalizedFundraiserPhone,
 
-        programName: {
-          _type: "reference",
-          _ref: normalizedProgramId,
-        },
+      programName: {
+        _type: "reference",
+        _ref: normalizedProgramId,
+      },
 
-        status: "pending",
+      status: "pending",
 
-        paymentProvider: "casaku",
+      paymentProvider: "casaku",
 
-        gateway: "casaku",
+      gateway: "casaku",
 
-        paymentMethod: "qris",
+      paymentMethod: "qris",
 
-        qrString: casaku.qrString,
+      qrString: casaku.qrString,
 
-        paymentUrl: "",
+      paymentUrl: "",
 
-        expiresAt: casaku.expiredAt,
+      expiresAt: casaku.expiredAt,
 
-        createdAt: new Date().toISOString(),
+      createdAt: new Date().toISOString(),
 
-        campaignSlug: normalizedSlug,
+      campaignSlug: normalizedSlug,
 
-        paymentVerified: false,
-      });
+      paymentVerified: false,
+    });
 
-    createdSanityId =
-      sanityTransaction._id;
+    createdSanityId = sanityTransaction._id;
 
-    // ------------------------------------------------------------------------
-    // 9. SINKRONISASI SUPABASE
-    // ------------------------------------------------------------------------
+    // ========================================================================
+    // 9. SYNC DONATION TO SUPABASE
+    // ========================================================================
 
-    if (supabase) {
+    let supabaseSynced = false;
+
+    if (userId && authenticatedClient) {
       try {
-        const {
-          error: supabaseError,
-        } = await supabase
-          .from("donations")
-          .insert([
-            {
-              user_id: userId,
+        await insertSupabaseDonation({
+          userId,
+          authenticatedClient,
+          donorName: normalizedDonorName,
+          programTitle: normalizedProgramTitle,
+          category: normalizedCategory,
+          amount: cleanAmount,
+          orderId,
+        });
 
-              donor_name:
-                normalizedDonorName,
+        supabaseSynced = true;
+      } catch (syncError) {
+        // Jangan membiarkan transaksi Sanity menggantung
+        // tanpa riwayat Supabase untuk akun yang sudah login.
+        await rollbackSanityTransaction(createdSanityId);
+        createdSanityId = null;
 
-              program_name:
-                normalizedProgramTitle,
-
-              category:
-                normalizedCategory,
-
-              amount:
-                cleanAmount,
-
-              status: "pending",
-
-              payment_url: "",
-
-              invoice_id: orderId,
-            },
-          ]);
-
-        if (supabaseError) {
-          console.warn(
-            "[BMA SUPABASE] Gagal mencatat transaksi:",
-            supabaseError.message
-          );
-        }
-      } catch (error) {
-        console.warn(
-          "[BMA SUPABASE] Error sinkronisasi:",
-          error
-        );
+        throw syncError;
       }
+    } else {
+      console.info(
+        "[BMA SUPABASE] Donatur tidak login. Transaksi dibuat sebagai donasi tamu:",
+        orderId
+      );
     }
 
-    // ------------------------------------------------------------------------
-    // 10. RESPONSE KE FRONTEND BMA
-    // ------------------------------------------------------------------------
+    // ========================================================================
+    // 10. RESPONSE
+    // ========================================================================
 
-    return NextResponse.json(
+    return jsonResponse(
       {
         success: true,
 
@@ -846,35 +938,31 @@ export async function POST(request: Request) {
 
         orderId,
 
-        transactionId:
-          casaku.transactionId,
+        transactionId: casaku.transactionId,
 
-        amount:
-          cleanAmount,
+        amount: cleanAmount,
 
-        totalAmount:
-          paymentAmount,
+        totalAmount: paymentAmount,
 
-        qrString:
-          casaku.qrString,
+        paymentAmount,
 
-        status:
-          casaku.status || "pending",
+        qrString: casaku.qrString,
 
-        expiredAt:
-          casaku.expiredAt,
+        status: "pending",
 
-        expiredInMinutes:
-          CASAKU_EXPIRED_MINUTES,
+        expiredAt: casaku.expiredAt,
+
+        expiredInMinutes: CASAKU_EXPIRED_MINUTES,
+
+        donorAccountLinked: Boolean(userId),
+
+        supabaseSynced,
+
+        message: userId
+          ? "Transaksi berhasil dibuat dan dicatat pada akun donatur."
+          : "Transaksi berhasil dibuat sebagai donasi tamu. Riwayat ini tidak terhubung ke akun donatur.",
       },
-      {
-        status: 200,
-        headers: {
-          "Cache-Control":
-            "no-store, no-cache, must-revalidate, max-age=0",
-          Pragma: "no-cache",
-        },
-      }
+      200
     );
   } catch (error) {
     console.error(
@@ -884,7 +972,7 @@ export async function POST(request: Request) {
 
     if (createdSanityId) {
       console.error(
-        "[BMA] Transaksi sudah tersimpan di Sanity:",
+        "[BMA] Transaksi tersimpan di Sanity:",
         createdSanityId
       );
     }
@@ -894,18 +982,13 @@ export async function POST(request: Request) {
         ? error.message
         : "Terjadi kesalahan sistem.";
 
-    return NextResponse.json(
+    return jsonResponse(
       {
         success: false,
         message,
+        transactionId: null,
       },
-      {
-        status: 500,
-        headers: {
-          "Cache-Control": "no-store",
-          Pragma: "no-cache",
-        },
-      }
+      500
     );
   }
 }
