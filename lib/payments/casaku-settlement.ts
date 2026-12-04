@@ -1696,3 +1696,49 @@ export async function verifyAndSyncCasakuTransaction(
     updated: false,
   };
 }
+
+// ============================================================================
+// RECONCILE PENDING CASAKU DONATIONS (UNTUK CRON JOB)
+// ============================================================================
+
+export async function reconcilePendingCasakuDonations(limit = 20): Promise<{
+  checked: number;
+  updated: number;
+  errors: number;
+}> {
+  const pendingTransactions = await paymentSanityClient.fetch<DonationTransaction[]>(
+    `*[
+      _type == "donationTransaction" &&
+      status == "pending" &&
+      (paymentProvider == "casaku" || gateway == "casaku") &&
+      defined(casakuTransactionId)
+    ][0...$limit]{
+      ${DONATION_PROJECTION}
+    }`,
+    { limit }
+  );
+
+  let updatedCount = 0;
+  let errorCount = 0;
+
+  for (const tx of pendingTransactions) {
+    try {
+      const result = await verifyAndSyncCasakuTransaction(tx);
+      if (result.updated) {
+        updatedCount++;
+      }
+    } catch (err) {
+      errorCount++;
+      console.error(
+        `[CASAKU CRON] Gagal merekonsiliasi transaksi ${tx.orderId}:`,
+        getErrorMessage(err)
+      );
+    }
+  }
+
+  return {
+    checked: pendingTransactions.length,
+    updated: updatedCount,
+    errors: errorCount,
+  };
+}
