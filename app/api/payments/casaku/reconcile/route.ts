@@ -1,4 +1,3 @@
-
 // app/api/payments/casaku/reconcile/route.ts
 
 import { NextResponse } from "next/server";
@@ -6,7 +5,7 @@ import { timingSafeEqual } from "node:crypto";
 
 import {
   paymentSanityClient,
-  reconcileDonation,
+  verifyAndSyncCasakuTransaction,
   type DonationTransaction,
 } from "@/lib/payments/casaku-settlement";
 
@@ -118,6 +117,10 @@ function isAuthorized(
   const customSecret =
     request.headers.get("x-cron-secret")?.trim() ?? "";
 
+  // Mendukung query parameter ?secret=... untuk cron-job.org
+  const url = new URL(request.url);
+  const querySecret = url.searchParams.get("secret")?.trim() ?? "";
+
   const bearerMatch = authorization.match(
     /^Bearer\s+(.+)$/i
   );
@@ -133,7 +136,11 @@ function isAuthorized(
     customSecret !== "" &&
     safeCompare(customSecret, secret);
 
-  return bearerValid || customValid;
+  const queryValid =
+    querySecret !== "" &&
+    safeCompare(querySecret, secret);
+
+  return bearerValid || customValid || queryValid;
 }
 
 // ============================================================================
@@ -331,7 +338,7 @@ async function processTransaction(
     }
   );
 
-  const result = await reconcileDonation(
+  const result = await verifyAndSyncCasakuTransaction(
     transaction
   );
 
