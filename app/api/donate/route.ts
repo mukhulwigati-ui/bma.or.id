@@ -485,7 +485,7 @@ async function getSupabaseUser(): Promise<SupabaseUserContext> {
 }
 
 // ============================================================================
-// INSERT DONATION INTO SUPABASE (DENGAN EMAIL FALLBACK)
+// INSERT DONATION INTO SUPABASE (DENGAN EMAIL FALLBACK & SAFE COLUMN INSERT)
 // ============================================================================
 
 async function insertSupabaseDonation({
@@ -496,6 +496,7 @@ async function insertSupabaseDonation({
   category,
   amount,
   orderId,
+  casakuTransactionId,
   donorEmail,
 }: {
   userId: string | null;
@@ -505,6 +506,7 @@ async function insertSupabaseDonation({
   category: string;
   amount: number;
   orderId: string;
+  casakuTransactionId: string;
   donorEmail?: string | null;
 }): Promise<string | null> {
   let resolvedUserId = userId;
@@ -524,23 +526,43 @@ async function insertSupabaseDonation({
     }
   }
 
-  const donationRow = {
+  const databaseClient =
+    supabaseAdmin || authenticatedClient;
+
+  if (!databaseClient) {
+    throw new Error("Supabase client tidak tersedia (cek SUPABASE_SERVICE_ROLE_KEY).");
+  }
+
+  const basePayload: Record<string, any> = {
     user_id: resolvedUserId || null,
     donor_name: donorName,
     program_name: programTitle,
     category,
     amount,
     status: "pending",
-    payment_url: "",
-    invoice_id: orderId,
+    payment_url: casakuTransactionId || "",
   };
 
-  const databaseClient =
-    supabaseAdmin || authenticatedClient;
-
-  const { error } = await databaseClient
+  // Coba insert dengan invoice_id terlebih dahulu
+  let { error } = await databaseClient
     .from("donations")
-    .insert(donationRow);
+    .insert({ ...basePayload, invoice_id: orderId });
+
+  // Jika gagal karena kolom invoice_id tidak ada, coba gunakan order_id
+  if (error && error.message.includes("invoice_id")) {
+    const retryOrder = await databaseClient
+      .from("donations")
+      .insert({ ...basePayload, order_id: orderId });
+    error = retryOrder.error;
+  }
+
+  // Jika masih gagal, gunakan kolom standar dasar
+  if (error && error.message.includes("order_id")) {
+    const retryBase = await databaseClient
+      .from("donations")
+      .insert(basePayload);
+    error = retryBase.error;
+  }
 
   if (error) {
     console.error(
@@ -758,6 +780,7 @@ export async function POST(request: Request) {
         category: normalizedCategory,
         amount: cleanAmount,
         orderId,
+        casakuTransactionId: casaku.transactionId,
         donorEmail: activeEmail,
       });
 
