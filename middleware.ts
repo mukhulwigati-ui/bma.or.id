@@ -1,28 +1,17 @@
 // middleware.ts
+import { NextResponse, type NextRequest } from "next/server";
+import { attachReferralCookie } from "./lib/referral";
 
-import {
-  NextResponse,
-  type NextRequest,
-} from 'next/server';
-
-export function middleware(
-  request: NextRequest
-) {
-  // Middleware dibuat seringan mungkin.
-  // Jangan melakukan fetch / auth request ke Supabase dari sini.
-  //
-  // Proteksi login untuk /akun dan /donasi-saya
-  // sebaiknya dilakukan di level halaman / client,
-  // supaya request halaman tidak mati jika Supabase lambat.
-
-  return NextResponse.next({
-    request,
-  });
+// Ringan: tanpa fetch / auth Supabase. Hanya menulis cookie referral.
+export function middleware(request: NextRequest) {
+  return attachReferralCookie(request, NextResponse.next({ request }));
 }
 
 export const config = {
   matcher: [
-    '/akun/:path*',
-    '/donasi-saya/:path*',
+    {
+      source: "/((?!api|_next/static|_next/image|.*\\..*).*)",
+      has: [{ type: "query", key: "ref" }],
+    },
   ],
 };
