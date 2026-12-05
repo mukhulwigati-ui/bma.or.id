@@ -257,6 +257,7 @@ export async function syncFundraiser(account: Account) {
 
   return {
     fundraiserId,
+    referralCode,
     created: !fundraiser,
     status: fundraiser?.status || "active",
   };

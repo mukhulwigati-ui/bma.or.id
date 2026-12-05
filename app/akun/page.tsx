@@ -22,6 +22,11 @@ import {
   ShieldCheck,
   ArrowUpRight,
 } from 'lucide-react';
+import { normalizePhone } from '@/lib/fundraiser/core';
+import {
+  donationTitle, ensureProfile, fetchMyDonations, getCurrentUser,
+  isSuccessful, loginUrl, sumAmount,
+} from '@/lib/member';
 
 const SITE_NAME = 'Baitul Maal Al Muttaqin';
 const SITE_SHORT_NAME = 'BMA';
@@ -38,6 +43,7 @@ export default function AkunPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newPhone, setNewPhone] = useState('');
   const [savingPhone, setSavingPhone] = useState(false);
+  const [loadError, setLoadError] = useState('');
 
   const supabase = useMemo(
     () =>
@@ -51,97 +57,69 @@ export default function AkunPage() {
   const router = useRouter();
 
   useEffect(() => {
-    const fetchAkunData = async () => {
-      setLoading(true);
+    let active = true;
 
-      const {
-        data: { user },
-        error,
-      } = await supabase.auth.getUser();
-
-      if (error || !user) {
-        router.push('/login');
-        return;
-      }
-
-      setUser(user);
-
-      let { data: prof } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', user.id)
-        .maybeSingle();
-
-      if (!prof) {
-        const meta = user.user_metadata || {};
-
-        prof = {
-          id: user.id,
-          email: user.email,
-          name:
-            meta.full_name ||
-            meta.name ||
-            user.email?.split('@')[0] ||
-            'Dermawan',
-          avatar: meta.avatar_url || meta.picture || '',
-          phone: '',
-        };
-
-        await supabase.from('profiles').upsert(prof);
-      }
-
-      setProfile(prof);
-      setNewPhone(prof.phone || '');
-
-      const { data: donData } = await supabase
-        .from('donations')
-        .select('*')
-        .eq('user_id', user.id);
-
-      if (donData) {
-        setDonations(donData);
-      }
-
+    // Views memakai kode referral; hanya membaca, tidak membuat kode baru.
+    const loadViews = async () => {
       try {
-        const phoneKey = prof?.phone || user.id;
-
-        const { count, error: countErr } = await supabase
-          .from('referral_visits')
-          .select('*', {
-            count: 'exact',
-            head: true,
-          })
-          .eq('ref_code', phoneKey);
-
-        if (!countErr && count !== null) {
-          setReferralClicks(count);
-        }
+        const stats = await fetch('/api/fundraiser/stats', { cache: 'no-store' }).then((r) => r.json());
+        if (!stats?.referralCode) return;
+        const views = await fetch(
+          `/api/views?type=referral&slug=${encodeURIComponent(stats.referralCode)}`,
+          { cache: 'no-store' }
+        ).then((r) => r.json());
+        if (active && views?.success) setReferralClicks(Number(views.views) || 0);
       } catch (err) {
-        console.log('Belum ada tabel pelacakan referral.');
+        console.warn('Gagal memuat views referral:', err);
       }
-
-      setLoading(false);
     };
 
-    fetchAkunData();
+    (async () => {
+      try {
+        const current = await getCurrentUser(supabase);
+        if (!current) {
+          router.replace(loginUrl('/akun'));
+          return;
+        }
+
+        const [prof, rows] = await Promise.all([
+          ensureProfile(supabase, current),
+          fetchMyDonations(supabase, current),
+        ]);
+        if (!active) return;
+
+        setUser(current);
+        setProfile({ ...prof, email: prof.email || current.email });
+        setNewPhone(prof.phone || '');
+        setDonations(rows);
+        setLoading(false);
+
+        if (prof.phone) void loadViews();
+      } catch (err) {
+        console.error('Gagal memuat akun:', err);
+        if (active) {
+          setLoadError('Data akun belum bisa dimuat.');
+          setLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
   }, [supabase, router]);
 
-  const successfulDonations = donations.filter((d) =>
-    ['success', 'paid', 'completed'].includes(
-      (d.status || '').toLowerCase()
-    )
-  );
+  const successfulDonations = donations.filter((d) => isSuccessful(d.status));
+  const totalAmount = sumAmount(successfulDonations);
+  const uniqueProgramsCount = new Set(successfulDonations.map(donationTitle)).size;
 
-  const totalAmount = successfulDonations.reduce(
-    (acc, curr) => acc + Number(curr.amount || 0),
-    0
+  const now = new Date();
+  const monthAmount = sumAmount(
+    successfulDonations.filter((d) => {
+      const date = new Date(d.created_at);
+      return date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear();
+    })
   );
-
-  const uniqueProgramsCount = new Set(
-    donations.map(
-      (d) => d.program_name || d.programTitle
-    )
-  ).size;
 
   let levelInfo = {
     name: 'Dermawan',
@@ -183,47 +161,46 @@ export default function AkunPage() {
   const targetBulanan = 500000;
 
   const progressPercent = Math.min(
-    Math.round((totalAmount / targetBulanan) * 100),
+    Math.floor((monthAmount / targetBulanan) * 100),
     100
   );
 
-  const handleUpdatePhone = async (
-    e: React.FormEvent
-  ) => {
+  const handleUpdatePhone = async (e: React.FormEvent) => {
     e.preventDefault();
 
     const clean = newPhone.replace(/[^0-9]/g, '');
-
-    if (clean.length < 9) {
+    if (!normalizePhone(clean).valid) {
       alert('Masukkan nomor WhatsApp yang valid!');
+      return;
+    }
+    if (
+      profile?.phone &&
+      normalizePhone(profile.phone).international !== normalizePhone(clean).international &&
+      !confirm('Mengganti nomor dapat membuat riwayat komisi nomor lama tidak tampil dan perlu verifikasi ulang. Lanjutkan?')
+    ) {
       return;
     }
 
     setSavingPhone(true);
-
     try {
       const { error } = await supabase
         .from('profiles')
-        .update({
-          phone: clean,
-          updated_at: new Date().toISOString(),
-        })
+        .update({ phone: clean, updated_at: new Date().toISOString() })
         .eq('id', user.id);
+      if (error) throw error;
 
-      if (error) {
-        throw error;
-      }
-
-      setProfile((prev: any) => ({
-        ...prev,
-        phone: clean,
-      }));
-
+      setProfile((prev: any) => ({ ...prev, phone: clean }));
       setIsModalOpen(false);
 
-      alert('Nomor WhatsApp berhasil diperbarui!');
+      const res = await fetch('/api/fundraiser/sync', { method: 'POST' });
+      const sync = await res.json().catch(() => ({}));
+      alert(
+        res.ok
+          ? 'Nomor WhatsApp berhasil diperbarui!'
+          : `Nomor tersimpan, tetapi akun fundraiser belum tersinkron: ${sync.message || 'coba lagi nanti.'}`
+      );
     } catch (err: any) {
-      alert('Gagal memperbarui: ' + err.message);
+      alert('Gagal memperbarui: ' + (err?.message || 'Terjadi kesalahan.'));
     } finally {
       setSavingPhone(false);
     }
@@ -252,7 +229,20 @@ export default function AkunPage() {
     );
   }
 
-  const displayName = profile?.name?.trim() || profile?.email?.split('@')[0] || profile?.full_name || profile?.user_metadata?.full_name || profile?.user_metadata?.name || 'Dermawan BMA';
+  if (loadError) {
+    return (
+      <main className="min-h-screen bg-[#f8f8f6] flex items-center justify-center px-4">
+        <div className="w-full max-w-[420px] bg-white border border-slate-200 p-6 text-center">
+          <p className="text-[12px] font-bold text-slate-800">{loadError}</p>
+          <button type="button" onClick={() => window.location.reload()} className="mt-4 bg-[#073f2e] px-4 py-2.5 text-[9px] font-bold uppercase tracking-wider text-white">
+            Coba Lagi
+          </button>
+        </div>
+      </main>
+    );
+  }
+
+  const displayName = profile?.name?.trim() || profile?.full_name?.trim() || profile?.email?.split('@')[0] || 'Dermawan BMA';
 
   return (
     <main className="min-h-screen bg-[#f8f8f6] text-slate-900 pb-28 pt-2 flex justify-center">
@@ -422,7 +412,7 @@ export default function AkunPage() {
 
             <div className="flex items-center justify-between mb-1.5">
               <span className="text-[9px] text-slate-400">
-                Rp {totalAmount.toLocaleString('id-ID')}
+                Rp {monthAmount.toLocaleString('id-ID')}
               </span>
 
               <span className="text-[9px] font-semibold text-slate-500">
@@ -471,7 +461,7 @@ export default function AkunPage() {
             </div>
 
             <button
-              onClick={() => setIsModalOpen(true)}
+              onClick={() => { setNewPhone(profile?.phone || ''); setIsModalOpen(true); }}
               className="border border-slate-200 bg-slate-50 px-3 py-1.5 text-[9px] font-bold uppercase tracking-wider text-slate-700 hover:bg-slate-100 transition cursor-pointer"
             >
               Ubah

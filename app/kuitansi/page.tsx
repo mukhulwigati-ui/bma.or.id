@@ -4,6 +4,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createBrowserClient } from '@supabase/ssr';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { createPortal } from 'react-dom';
+import {
+  donationId, donationTitle, fetchMyDonations, formatDate, getCurrentUser, isSuccessful, loginUrl,
+} from '@/lib/member';
 import {
   ArrowLeft,
   FileText,
@@ -24,6 +29,9 @@ const SITE_LOCATION = 'Jepara';
 export default function KuitansiPage() {
   const [donations, setDonations] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [receipt, setReceipt] = useState<any>(null);
+  const router = useRouter();
 
   const supabase = useMemo(
     () =>
@@ -35,31 +43,40 @@ export default function KuitansiPage() {
   );
 
   useEffect(() => {
-    const fetchSuccessDonations = async () => {
-      setLoading(true);
+    let active = true;
 
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-
-      if (user) {
-        const { data } = await supabase
-          .from('donations')
-          .select('*')
-          .eq('user_id', user.id)
-          .in('status', ['success', 'paid', 'completed'])
-          .order('created_at', { ascending: false });
-
-        if (data) {
-          setDonations(data);
+    (async () => {
+      try {
+        const user = await getCurrentUser(supabase);
+        if (!user) {
+          router.replace(loginUrl('/kuitansi'));
+          return;
         }
+        const rows = await fetchMyDonations(supabase, user);
+        if (active) setDonations(rows.filter((d) => isSuccessful(d.status)));
+      } catch (error) {
+        console.error('Gagal memuat kuitansi:', error);
+        if (active) setLoadError('Kuitansi belum bisa dimuat.');
       }
+      if (active) setLoading(false);
+    })();
 
-      setLoading(false);
+    return () => {
+      active = false;
     };
+  }, [supabase, router]);
 
-    fetchSuccessDonations();
-  }, [supabase]);
+  // Cetak setelah isi kuitansi terpasang di halaman.
+  useEffect(() => {
+    if (!receipt) return;
+    const done = () => setReceipt(null);
+    window.addEventListener('afterprint', done, { once: true });
+    const id = window.setTimeout(() => window.print(), 100);
+    return () => {
+      window.clearTimeout(id);
+      window.removeEventListener('afterprint', done);
+    };
+  }, [receipt]);
 
   if (loading) {
     return (
@@ -74,6 +91,19 @@ export default function KuitansiPage() {
           </p>
         </div>
       </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <main className="min-h-screen bg-[#f8f8f6] flex items-center justify-center px-4">
+        <div className="w-full max-w-[420px] bg-white border border-slate-200 p-6 text-center">
+          <p className="text-[12px] font-bold text-slate-800">{loadError}</p>
+          <button type="button" onClick={() => window.location.reload()} className="mt-4 bg-[#073f2e] px-4 py-2.5 text-[9px] font-bold uppercase tracking-wider text-white">
+            Coba Lagi
+          </button>
+        </div>
+      </main>
     );
   }
 
@@ -202,13 +232,8 @@ export default function KuitansiPage() {
           <section className="space-y-3">
 
             {donations.map((d) => {
-              const programTitle =
-                d.program_name ||
-                d.programTitle ||
-                'Sedekah Umum BMA';
-
-              const amount =
-                Number(d.amount || 0);
+              const programTitle = donationTitle(d);
+              const amount = Number(d.amount || 0);
 
               return (
                 <article
@@ -260,14 +285,7 @@ export default function KuitansiPage() {
                         <CalendarDays className="w-3.5 h-3.5" />
 
                         <span className="text-[9px] font-medium">
-                          {new Date(d.created_at).toLocaleDateString(
-                            'id-ID',
-                            {
-                              day: 'numeric',
-                              month: 'long',
-                              year: 'numeric',
-                            }
-                          )}
+                          {formatDate(d.created_at)}
                         </span>
                       </div>
 
@@ -287,7 +305,7 @@ export default function KuitansiPage() {
                         </span>
 
                         <span className="font-mono text-[8px] text-slate-500 text-right truncate max-w-[190px]">
-                          {d.invoice_id || d.id}
+                          {donationId(d) || d.id}
                         </span>
 
                       </div>
@@ -298,15 +316,12 @@ export default function KuitansiPage() {
                     <div className="mt-4">
 
                       <button
-                        onClick={() =>
-                          alert(
-                            'Fitur unduh kuitansi PDF resmi BMA segera tersedia.'
-                          )
-                        }
+                        type="button"
+                        onClick={() => setReceipt({ ...d })}
                         className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#102a43] hover:bg-[#173d5d] text-white font-bold px-4 py-3 text-[9px] uppercase tracking-[0.15em] transition shadow-sm cursor-pointer"
                       >
                         <Download className="w-3.5 h-3.5" />
-                        Download Kuitansi PDF
+                        Cetak / Simpan PDF
                       </button>
 
                     </div>
@@ -364,6 +379,33 @@ export default function KuitansiPage() {
         </div>
 
       </div>
+
+      {receipt &&
+        createPortal(
+          <div id="bma-receipt">
+            <style>{`
+              #bma-receipt { display: none; }
+              @media print {
+                body > *:not(#bma-receipt) { display: none !important; }
+                #bma-receipt { display: block; padding: 32px; color: #000; background: #fff; font-size: 14px; }
+                #bma-receipt td { padding: 6px 16px 6px 0; vertical-align: top; }
+              }
+            `}</style>
+            <h1 style={{ fontSize: 20, fontWeight: 700 }}>{SITE_NAME}</h1>
+            <p>{SITE_DOMAIN} • {SITE_LOCATION}</p>
+            <h2 style={{ margin: '24px 0 12px', fontWeight: 700 }}>KUITANSI DONASI</h2>
+            <table>
+              <tbody>
+                <tr><td>ID Transaksi</td><td>{donationId(receipt) || receipt.id}</td></tr>
+                <tr><td>Tanggal</td><td>{formatDate(receipt.created_at)}</td></tr>
+                <tr><td>Donatur</td><td>{receipt.donor_name || 'Hamba Allah'}</td></tr>
+                <tr><td>Program</td><td>{donationTitle(receipt)}</td></tr>
+                <tr><td>Nominal</td><td>Rp {Number(receipt.amount || 0).toLocaleString('id-ID')}</td></tr>
+              </tbody>
+            </table>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

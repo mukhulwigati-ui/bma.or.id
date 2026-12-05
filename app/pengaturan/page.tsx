@@ -3,11 +3,15 @@
 
 import React, {
   useEffect,
+  useRef,
   useMemo,
   useState,
 } from 'react';
 import { createBrowserClient } from '@supabase/ssr';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { normalizePhone } from '@/lib/fundraiser/core';
+import { ensureProfile, getCurrentUser, loginUrl } from '@/lib/member';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -44,6 +48,15 @@ export default function PengaturanPage() {
   const [message, setMessage] =
     useState('');
 
+  const [nickname, setNickname] = useState('');
+  const [bankName, setBankName] = useState('');
+  const [accountName, setAccountName] = useState('');
+  const [accountNumber, setAccountNumber] = useState('');
+  const [referralCode, setReferralCode] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const router = useRouter();
+
   const supabase = useMemo(
     () =>
       createBrowserClient(
@@ -57,130 +70,113 @@ export default function PengaturanPage() {
   // LOAD PROFILE
   // ============================================================
   useEffect(() => {
-    const fetchProfile = async () => {
-      try {
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
+    let active = true;
+    let loaded = false;
 
+    (async () => {
+      try {
+        const user = await getCurrentUser(supabase);
         if (!user) {
-          setLoading(false);
+          router.replace(loginUrl('/pengaturan'));
           return;
         }
 
-        const { data } = await supabase
-          .from('profiles')
-          .select('*')
-          .eq('id', user.id)
-          .maybeSingle();
+        const data = await ensureProfile(supabase, user);
+        if (!active) return;
 
-        if (data) {
-          setProfile(data);
-          setName(data.name || data.full_name || '');
-          setPhone(data.phone || '');
-        } else {
-          const meta = user.user_metadata || {};
-          const defaultName = meta.full_name || meta.name || user.email?.split('@')[0] || 'Dermawan';
-          
-          const newProf = {
-            id: user.id,
-            email: user.email,
-            name: defaultName,
-            avatar: meta.avatar_url || meta.picture || '',
-            phone: '',
-          };
+        setProfile({ ...data, email: data.email || user.email });
+        setName(data.name || data.full_name || '');
+        setPhone(data.phone || '');
+        setNickname(data.nickname || '');
+        setBankName(data.bank_name || '');
+        setAccountName(data.account_name || '');
+        setAccountNumber(data.account_number || '');
+        setLoading(false);
+        loaded = true;
 
-          await supabase.from('profiles').upsert(newProf);
-          setProfile(newProf);
-          setName(defaultName);
-          setPhone('');
+        if (data.phone) {
+          const stats = await fetch('/api/fundraiser/stats', { cache: 'no-store' }).then((r) => r.json());
+          if (active) setReferralCode(stats?.referralCode || '');
         }
       } catch (error) {
-        console.error(
-          'Gagal memuat profil:',
-          error
-        );
-      } finally {
-        setLoading(false);
+        console.error('Gagal memuat profil:', error);
+        if (active) {
+          // Jika profil gagal dimuat, form tidak ditampilkan agar data lama tidak tertimpa.
+          if (!loaded) setLoadError('Profil belum bisa dimuat.');
+          setLoading(false);
+        }
       }
-    };
+    })();
 
-    fetchProfile();
-  }, [supabase]);
+    return () => {
+      active = false;
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, [supabase, router]);
 
   // ============================================================
   // SAVE PROFILE
   // ============================================================
-  const handleSave = async (
-    e: React.FormEvent
-  ) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-
     setSaving(true);
     setMessage('');
+    if (timer.current) clearTimeout(timer.current);
 
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-
+      const user = await getCurrentUser(supabase);
       if (!user) {
-        throw new Error(
-          'Sesi login telah berakhir. Silakan masuk kembali.'
-        );
+        throw new Error('Sesi login telah berakhir. Silakan masuk kembali.');
       }
 
-      const cleanPhone =
-        phone.replace(/[^0-9]/g, '');
+      const cleanPhone = phone.replace(/[^0-9]/g, '');
+      if (!name.trim()) throw new Error('Nama lengkap wajib diisi.');
+      if (cleanPhone && !normalizePhone(cleanPhone).valid) {
+        throw new Error('Nomor WhatsApp tidak valid.');
+      }
+
+      const bank = [bankName.trim(), accountName.trim(), accountNumber.trim()];
+      if (bank.some(Boolean) && !bank.every(Boolean)) {
+        throw new Error('Lengkapi ketiga data rekening, atau kosongkan semuanya.');
+      }
 
       if (
-        cleanPhone &&
-        cleanPhone.length < 9
+        profile?.phone &&
+        normalizePhone(profile.phone).international !== normalizePhone(cleanPhone).international &&
+        !confirm('Mengganti nomor dapat membuat riwayat komisi nomor lama tidak tampil dan perlu verifikasi ulang. Lanjutkan?')
       ) {
-        throw new Error(
-          'Nomor WhatsApp tidak valid.'
-        );
+        return;
       }
 
-      const updatePayload = {
-        id: user.id,
-        email: user.email,
+      const values = {
         name: name.trim(),
         phone: cleanPhone,
-        updated_at: new Date().toISOString(),
+        nickname: nickname.trim(),
+        bank_name: bank[0],
+        account_name: bank[1],
+        account_number: bank[2],
       };
 
       const { error } = await supabase
         .from('profiles')
-        .upsert(updatePayload);
-
-      if (error) {
-        throw error;
-      }
+        .upsert({ id: user.id, email: user.email, ...values, updated_at: new Date().toISOString() });
+      if (error) throw error;
 
       setPhone(cleanPhone);
+      setProfile((prev: any) => ({ ...prev, ...values }));
 
-      setProfile(
-        (prev: any) => ({
-          ...prev,
-          name: name.trim(),
-          phone: cleanPhone,
-        })
-      );
+      let warning = '';
+      if (cleanPhone) {
+        const res = await fetch('/api/fundraiser/sync', { method: 'POST' });
+        const sync = await res.json().catch(() => ({}));
+        if (res.ok) setReferralCode(sync.referralCode || referralCode);
+        else warning = ` Akun fundraiser belum tersinkron: ${sync.message || 'coba lagi nanti.'}`;
+      }
 
-      setMessage(
-        'Pengaturan akun berhasil disimpan.'
-      );
-
-      setTimeout(() => {
-        setMessage('');
-      }, 3000);
+      setMessage(`Pengaturan akun berhasil disimpan.${warning}`);
+      if (!warning) timer.current = setTimeout(() => setMessage(''), 3000);
     } catch (err: any) {
-      alert(
-        'Gagal menyimpan: ' +
-          (err?.message ||
-            'Terjadi kesalahan.')
-      );
+      alert('Gagal menyimpan: ' + (err?.message || 'Terjadi kesalahan.'));
     } finally {
       setSaving(false);
     }
@@ -202,6 +198,19 @@ export default function PengaturanPage() {
           </p>
         </div>
       </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <main className="min-h-screen bg-[#f8f8f6] flex items-center justify-center px-4">
+        <div className="w-full max-w-[420px] bg-white border border-slate-200 p-6 text-center">
+          <p className="text-[12px] font-bold text-slate-800">{loadError}</p>
+          <button type="button" onClick={() => window.location.reload()} className="mt-4 bg-[#073f2e] px-4 py-2.5 text-[9px] font-bold uppercase tracking-wider text-white">
+            Coba Lagi
+          </button>
+        </div>
+      </main>
     );
   }
 
@@ -403,6 +412,36 @@ export default function PengaturanPage() {
             </p>
 
           </div>
+
+          <label className="block">
+            <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-400">Nama Panggilan (untuk link referral)</span>
+            <input type="text" value={nickname} onChange={(e) => setNickname(e.target.value)} placeholder="Contoh: budi" maxLength={16} disabled={Boolean(referralCode)}
+              className="mt-1.5 w-full h-11 px-3.5 bg-[#f8f8f6] border border-slate-200 text-[11px] font-semibold text-slate-800 placeholder:text-slate-400 outline-none transition focus:bg-white focus:border-[#073f2e]" />
+          </label>
+
+          <p className="text-[8px] leading-relaxed text-slate-400">
+            {referralCode
+              ? `Kode referral Anda: ${referralCode} (tidak dapat diubah).`
+              : 'Isi sebelum menyimpan nomor WhatsApp. Kode referral hanya dibuat sekali.'}
+          </p>
+
+          <label className="block">
+            <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-400">Nama Bank / E-Wallet</span>
+            <input type="text" value={bankName} onChange={(e) => setBankName(e.target.value)} placeholder="Contoh: BSI" maxLength={50}
+              className="mt-1.5 w-full h-11 px-3.5 bg-[#f8f8f6] border border-slate-200 text-[11px] font-semibold text-slate-800 placeholder:text-slate-400 outline-none transition focus:bg-white focus:border-[#073f2e]" />
+          </label>
+
+          <label className="block">
+            <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-400">Nomor Rekening</span>
+            <input type="text" value={accountNumber} onChange={(e) => setAccountNumber(e.target.value.replace(/[^0-9]/g, ''))} placeholder="Hanya angka" inputMode="numeric" maxLength={30}
+              className="mt-1.5 w-full h-11 px-3.5 bg-[#f8f8f6] border border-slate-200 text-[11px] font-semibold text-slate-800 placeholder:text-slate-400 outline-none transition focus:bg-white focus:border-[#073f2e]" />
+          </label>
+
+          <label className="block">
+            <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-400">Nama Pemilik Rekening</span>
+            <input type="text" value={accountName} onChange={(e) => setAccountName(e.target.value)} placeholder="Sesuai buku rekening" maxLength={80}
+              className="mt-1.5 w-full h-11 px-3.5 bg-[#f8f8f6] border border-slate-200 text-[11px] font-semibold text-slate-800 placeholder:text-slate-400 outline-none transition focus:bg-white focus:border-[#073f2e]" />
+          </label>
 
           {/* SUCCESS MESSAGE */}
           {message && (

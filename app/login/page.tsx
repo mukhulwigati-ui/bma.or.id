@@ -4,6 +4,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { createBrowserClient } from '@supabase/ssr';
 import { useRouter } from 'next/navigation';
+import { getCurrentUser, safeRedirect } from '@/lib/member';
 import { ShieldCheck, Loader2, Sparkles, ArrowRight } from 'lucide-react';
 
 const SITE_NAME = 'Baitul Maal Al Muttaqin';
@@ -11,12 +12,16 @@ const SITE_SHORT_NAME = 'BMA';
 const SITE_DOMAIN = 'bma.or.id';
 const SITE_LOCATION = 'Jepara';
 
+const redirectTarget = () =>
+  safeRedirect(new URLSearchParams(window.location.search).get('redirect'));
+
 export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   
   const supabase = useMemo(() => createBrowserClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -26,73 +31,74 @@ export default function LoginPage() {
   const router = useRouter();
 
   useEffect(() => {
-    async function checkUserSession() {
+    let active = true;
+    (async () => {
       try {
-        const { data: { session } } = await supabase.auth.getSession();
-        if (session) {
-          router.replace('/akun');
+        // getUser (bukan getSession) agar sesi kedaluwarsa tidak memicu redirect berulang.
+        if (await getCurrentUser(supabase)) {
+          router.replace(safeRedirect(new URLSearchParams(window.location.search).get('redirect'), '/akun'));
+          return;
         }
       } catch (err) {
         console.error('Error checking session:', err);
-      } finally {
-        setCheckingAuth(false);
       }
-    }
-    checkUserSession();
+      if (active) setCheckingAuth(false);
+    })();
+    return () => {
+      active = false;
+    };
   }, [supabase, router]);
 
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
-    
-    if (mode === 'register') {
-      const { data, error } = await supabase.auth.signUp({ 
-        email, 
-        password,
-        options: {
-          emailRedirectTo: `${window.location.origin}/auth/callback`
-        }
-      });
-      
-      if (error) {
-        alert(error.message);
-      } else {
-        if (data.session) {
-          router.push('/');
-          router.refresh();
-        } else {
-          alert('Pendaftaran berhasil! Silakan periksa email Anda untuk verifikasi atau langsung masuk.');
+    setNotice(null);
+
+    try {
+      if (mode === 'register') {
+        const { data, error } = await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+          options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+        });
+        if (error) throw error;
+
+        if (!data.session) {
+          setNotice({ ok: true, text: 'Silakan periksa email Anda untuk verifikasi. Jika sudah pernah mendaftar, langsung masuk saja.' });
+          setPassword('');
           setMode('login');
+          setLoading(false);
+          return;
         }
-      }
-    } else {
-      const { error } = await supabase.auth.signInWithPassword({ 
-        email, 
-        password 
-      });
-      
-      if (error) {
-        alert(error.message);
       } else {
-        router.push('/');
-        router.refresh();
+        const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+        if (error) throw error;
       }
+
+      router.replace(redirectTarget());
+      router.refresh();
+    } catch (err: any) {
+      const message = String(err?.message || '');
+      setNotice({
+        ok: false,
+        text: /invalid login credentials/i.test(message)
+          ? 'Email atau kata sandi salah.'
+          : /email not confirmed/i.test(message)
+          ? 'Email belum diverifikasi. Periksa kotak masuk Anda.'
+          : message || 'Terjadi gangguan. Silakan coba lagi.',
+      });
+      setLoading(false);
     }
-    
-    setLoading(false);
   };
 
   const handleGoogleAuth = async () => {
+    setNotice(null);
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
-      options: { 
-        redirectTo: `${window.location.origin}/auth/callback` 
-      }
+      options: { redirectTo: `${window.location.origin}/auth/callback` },
     });
-
-    if (error) {
-      alert(error.message);
-    }
+    if (error) setNotice({ ok: false, text: error.message });
   };
 
   if (checkingAuth) {
@@ -151,7 +157,7 @@ export default function LoginPage() {
             </span>
             <button 
               type="button"
-              onClick={() => setMode(mode === 'login' ? 'register' : 'login')}
+              onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setNotice(null); }}
               className="text-[9px] font-bold text-[#073f2e] hover:underline cursor-pointer uppercase tracking-wider"
             >
               {mode === 'login' ? 'Belum punya akun? Daftar' : 'Sudah punya akun? Masuk'}
@@ -178,10 +184,18 @@ export default function LoginPage() {
                 className="w-full h-11 px-3.5 bg-[#f8f8f6] border border-slate-200 text-[11px] font-semibold text-slate-800 placeholder:text-slate-400 outline-none transition focus:bg-white focus:border-[#073f2e]"
                 placeholder="••••••••"
                 value={password}
+                minLength={mode === 'register' ? 6 : undefined}
+                autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
                 onChange={(e) => setPassword(e.target.value)}
                 required
               />
             </div>
+
+            {notice && (
+              <p role="alert" className={`border px-3 py-2.5 text-[10px] font-semibold ${notice.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-red-200 bg-red-50 text-red-700'}`}>
+                {notice.text}
+              </p>
+            )}
 
             <button
               type="submit"

@@ -1,8 +1,12 @@
 // app/donasi-saya/page.tsx
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { supabase } from '@/lib/supabase/client';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createBrowserClient } from '@supabase/ssr';
+import {
+  donationId as getDonationIdentifier, donationTitle as getDonationTitle, fetchMyDonations,
+  formatDate, getCurrentUser, isPending, isSuccessful, loginUrl, normalizeStatus, sumAmount,
+} from '@/lib/member';
 import Link from 'next/link';
 import {
   Heart,
@@ -29,21 +33,6 @@ const SITE_LOCATION = 'Jepara';
 
 const DONATION_STATUS_ENDPOINT = '/api/donation/status';
 const AUTO_REFRESH_INTERVAL = 15000;
-
-const SUCCESSFUL_STATUSES = [
-  'success',
-  'paid',
-  'completed',
-  'settlement',
-  'capture',
-];
-
-const PENDING_STATUSES = [
-  'pending',
-  'unpaid',
-  'waiting',
-  'processing',
-];
 
 type DonationRecord = {
   id: string | number;
@@ -78,51 +67,9 @@ type ProfileRecord = {
 // HELPER
 // ============================================================================
 
-function normalizeStatus(status: unknown): string {
-  return String(status || 'pending').trim().toLowerCase();
-}
-
-function isSuccessful(status: unknown): boolean {
-  return SUCCESSFUL_STATUSES.includes(normalizeStatus(status));
-}
-
-function isPending(status: unknown): boolean {
-  return PENDING_STATUSES.includes(normalizeStatus(status));
-}
-
 function formatRupiah(value: unknown): string {
   const amount = Number(value || 0);
   return (Number.isFinite(amount) ? amount : 0).toLocaleString('id-ID');
-}
-
-function formatDate(value: unknown): string {
-  if (!value) return '-';
-  const date = new Date(String(value));
-  if (Number.isNaN(date.getTime())) return '-';
-  return date.toLocaleDateString('id-ID', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
-}
-
-function getDonationIdentifier(donation: DonationRecord): string {
-  return (
-    donation.invoice_id ||
-    donation.order_id ||
-    donation.orderId ||
-    donation.transaction_id ||
-    donation.casaku_transaction_id ||
-    ''
-  );
-}
-
-function getDonationTitle(donation: DonationRecord): string {
-  return (
-    donation.program_name ||
-    donation.programTitle ||
-    'Sedekah Umum BMA'
-  );
 }
 
 // ============================================================================
@@ -133,8 +80,16 @@ export default function DonasiSayaPage() {
   const [donations, setDonations] = useState<DonationRecord[]>([]);
   const [profile, setProfile] = useState<ProfileRecord | null>(null);
   const [currentUser, setCurrentUser] = useState<any>(null);
-  const [userId, setUserId] = useState<string | null>(null);
 
+  // Klien yang sama dengan halaman lain (sesi berbasis cookie).
+  const supabase = useMemo(
+    () =>
+      createBrowserClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+      ),
+    []
+  );
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -145,90 +100,40 @@ export default function DonasiSayaPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<'terbaru' | 'terlama' | 'terbesar' | 'terkecil'>('terbaru');
   const [selectedDonation, setSelectedDonation] = useState<DonationRecord | null>(null);
-
-  // Load Donations dari Supabase
-  const loadDonations = useCallback(async (targetUserId: string, userEmail?: string) => {
-    try {
-      let query = supabase.from('donations').select('*');
-
-      if (targetUserId) {
-        query = query.or(`user_id.eq.${targetUserId}${userEmail ? `,donor_email.eq.${userEmail}` : ''}`);
-      }
-
-      const { data, error } = await query.order('created_at', { ascending: false });
-
-      if (error) {
-        const fallback = await supabase.from('donations').select('*').order('created_at', { ascending: false });
-        if (fallback.error) throw fallback.error;
-        const rows = (fallback.data || []) as DonationRecord[];
-        setDonations(rows);
-        return rows;
-      }
-
-      const rows = (data || []) as DonationRecord[];
-      setDonations(rows);
-      return rows;
-    } catch (err) {
-      console.error('Error loadDonations:', err);
-      return [];
-    }
-  }, []);
+  const busy = useRef(false);
+  const latest = useRef<DonationRecord[]>([]);
+  latest.current = donations;
 
   useEffect(() => {
     let active = true;
 
-    const fetchDashboardData = async () => {
-      setLoading(true);
-      setAuthError(null);
-
+    (async () => {
       try {
-        const sessionResult = await supabase.auth.getSession();
-        if (!active) return;
-
-        if (sessionResult.error) throw sessionResult.error;
-
-        const user = sessionResult.data.session?.user;
+        const user = await getCurrentUser(supabase);
         if (!user) {
-          setLoading(false);
-          window.location.replace('/login?redirect=%2Fdonasi-saya');
+          window.location.replace(loginUrl('/donasi-saya'));
           return;
         }
 
-        setCurrentUser(user);
-        setUserId(user.id);
-
-        const [profileResult] = await Promise.all([
+        const [profileResult, rows] = await Promise.all([
           supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
-          loadDonations(user.id, user.email),
+          fetchMyDonations(supabase, user),
         ]);
-
         if (!active) return;
 
-        if (profileResult.error || !profileResult.data) {
-          setProfile({
-            id: user.id,
-            email: user.email,
-            name: user.user_metadata?.name || user.user_metadata?.full_name || user.email?.split('@')[0] || 'Dermawan BMA',
-            created_at: user.created_at,
-          });
-        } else {
-          setProfile(profileResult.data);
-        }
-      } catch (error: any) {
+        setCurrentUser(user);
+        setDonations(rows);
+        setProfile(profileResult.data ?? { id: user.id, email: user.email });
+      } catch (error) {
         console.error('DonasiSayaPage load error:', error);
-        if (active) {
-          setAuthError(error?.message || 'Terjadi gangguan saat memuat akun. Silakan coba lagi.');
-        }
-      } finally {
-        if (active) setLoading(false);
+        if (active) setAuthError('Terjadi gangguan saat memuat riwayat. Silakan coba lagi.');
       }
-    };
-
-    fetchDashboardData();
+      if (active) setLoading(false);
+    })();
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
       if (event === 'SIGNED_OUT') {
-        window.location.replace('/login?redirect=%2Fdonasi-saya');
+        window.location.replace(loginUrl('/donasi-saya'));
       }
     });
 
@@ -236,70 +141,88 @@ export default function DonasiSayaPage() {
       active = false;
       subscription.unsubscribe();
     };
-  }, [loadDonations]);
+  }, [supabase]);
 
-  // Rekonsiliasi Status Transaksi Pending
-  const refreshPendingDonations = useCallback(async () => {
-    if (!userId || refreshing) return;
+  // Rekonsiliasi status transaksi pending (maksimal 10 terbaru per putaran).
+  const refreshPendingDonations = useCallback(
+    async (silent = false) => {
+      if (!currentUser || busy.current) return;
+      busy.current = true;
+      if (!silent) {
+        setRefreshing(true);
+        setRefreshMessage('');
+      }
 
-    const pendingDonations = donations.filter((d) => isPending(d.status) && Boolean(getDonationIdentifier(d)));
+      try {
+        const ids = latest.current
+          .filter((d) => isPending(d.status))
+          .map(getDonationIdentifier)
+          .filter(Boolean)
+          .slice(0, 10);
 
-    if (pendingDonations.length === 0) {
-      setRefreshMessage('Tidak ada transaksi pending untuk diperiksa.');
-      return;
-    }
+        const results = await Promise.allSettled(
+          ids.map(async (orderId) => {
+            const response = await fetch(`${DONATION_STATUS_ENDPOINT}?orderId=${encodeURIComponent(orderId)}`, {
+              cache: 'no-store',
+            });
+            if (!response.ok) throw new Error(String(response.status));
+          })
+        );
 
-    setRefreshing(true);
-    setRefreshMessage('');
+        setDonations(await fetchMyDonations(supabase, currentUser));
 
-    try {
-      await Promise.allSettled(
-        pendingDonations.map(async (donation) => {
-          const orderId = getDonationIdentifier(donation);
-          if (!orderId) return;
+        if (!silent) {
+          setRefreshMessage(
+            results.some((r) => r.status === 'rejected')
+              ? 'Sebagian status belum bisa diperiksa. Coba lagi nanti.'
+              : 'Riwayat donasi sudah diperbarui.'
+          );
+        }
+      } catch (error) {
+        console.error('Gagal memperbarui status:', error);
+        if (!silent) setRefreshMessage('Gagal memperbarui status.');
+      } finally {
+        busy.current = false;
+        if (!silent) setRefreshing(false);
+      }
+    },
+    [supabase, currentUser]
+  );
 
-          const response = await fetch(`${DONATION_STATUS_ENDPOINT}?orderId=${encodeURIComponent(orderId)}`, {
-            method: 'GET',
-            cache: 'no-store',
-          });
-          return response.json();
-        })
-      );
-
-      await loadDonations(userId, currentUser?.email);
-      setRefreshMessage('Status donasi berhasil diperbarui.');
-    } catch (error: any) {
-      setRefreshMessage(error?.message || 'Gagal memperbarui status.');
-    } finally {
-      setRefreshing(false);
-    }
-  }, [userId, currentUser, donations, refreshing, loadDonations]);
-
-  const hasPendingTransactions = useMemo(() => {
-    return donations.some((d) => isPending(d.status) && Boolean(getDonationIdentifier(d)));
-  }, [donations]);
+  const hasPendingTransactions = useMemo(
+    () => donations.some((d) => isPending(d.status) && Boolean(getDonationIdentifier(d))),
+    [donations]
+  );
 
   useEffect(() => {
-    if (!userId || !hasPendingTransactions) return;
+    if (!currentUser || !hasPendingTransactions) return;
     const intervalId = window.setInterval(() => {
-      refreshPendingDonations();
+      if (!document.hidden) void refreshPendingDonations(true);
     }, AUTO_REFRESH_INTERVAL);
     return () => window.clearInterval(intervalId);
-  }, [userId, hasPendingTransactions, refreshPendingDonations]);
+  }, [currentUser, hasPendingTransactions, refreshPendingDonations]);
+
+  const categories = useMemo(
+    () => Array.from(new Set(donations.map((d) => String(d.category || '').trim()).filter(Boolean))),
+    [donations]
+  );
+
+  // Modal selalu menampilkan data terbaru.
+  const openDonation = selectedDonation
+    ? donations.find((d) => d.id === selectedDonation.id) ?? selectedDonation
+    : null;
 
   const successfulDonations = useMemo(() => {
     return donations.filter((d) => isSuccessful(d.status));
   }, [donations]);
 
-  const totalAmount = useMemo(() => {
-    return successfulDonations.reduce((acc, curr) => acc + Number(curr.amount || 0), 0);
-  }, [successfulDonations]);
+  const totalAmount = useMemo(() => sumAmount(successfulDonations), [successfulDonations]);
 
   const successfulDonationsCount = successfulDonations.length;
-  const uniqueProgramsCount = new Set(donations.map((d) => getDonationTitle(d).trim()).filter(Boolean)).size;
+  const uniqueProgramsCount = new Set(successfulDonations.map(getDonationTitle)).size;
 
   let donorBadge = { title: 'Sahabat Kebaikan', level: 'LEVEL 1', icon: '♡' };
-  if (totalAmount > 2000000) {
+  if (totalAmount >= 2000000) {
     donorBadge = { title: 'Donatur Istimewa', level: 'LEVEL 3', icon: '✦' };
   } else if (totalAmount >= 500000) {
     donorBadge = { title: 'Donatur Peduli', level: 'LEVEL 2', icon: '◆' };
@@ -329,7 +252,8 @@ export default function DonasiSayaPage() {
       });
   }, [donations, activeTab, selectedCategory, searchQuery, sortBy]);
 
-  const memberSince = profile?.created_at ? new Date(profile.created_at).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }) : '2026';
+  const joinedAt = profile?.created_at || currentUser?.created_at;
+  const memberSince = joinedAt ? new Date(joinedAt).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }) : '-';
   const displayName = profile?.name || profile?.full_name || currentUser?.user_metadata?.name || currentUser?.email?.split('@')[0] || 'Dermawan BMA';
   const avatar = profile?.avatar || profile?.avatar_url || currentUser?.user_metadata?.avatar_url || '';
 
@@ -426,10 +350,27 @@ export default function DonasiSayaPage() {
               <p className="text-[8px] uppercase tracking-[0.2em] font-bold text-slate-400">Aktivitas Donasi</p>
               <h2 className="mt-0.5 text-[13px] font-bold text-slate-800">Riwayat Donasi</h2>
             </div>
-            <button type="button" onClick={refreshPendingDonations} disabled={refreshing} className="inline-flex items-center gap-1.5 border border-slate-200 bg-white px-3 py-2 text-[8px] font-bold uppercase tracking-wider text-[#073f2e] hover:bg-slate-50 disabled:opacity-50">
+            <button type="button" onClick={() => refreshPendingDonations()} disabled={refreshing} className="inline-flex items-center gap-1.5 border border-slate-200 bg-white px-3 py-2 text-[8px] font-bold uppercase tracking-wider text-[#073f2e] hover:bg-slate-50 disabled:opacity-50">
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
               {refreshing ? 'Memeriksa' : 'Perbarui'}
             </button>
+          </div>
+
+          {refreshMessage && (
+            <p role="status" className="px-1 text-[9px] font-semibold text-slate-500">{refreshMessage}</p>
+          )}
+
+          <div className="grid grid-cols-2 gap-2">
+            <select aria-label="Kategori" value={selectedCategory} onChange={(e) => setSelectedCategory(e.target.value)} className="h-10 bg-white border border-slate-200 px-2 text-[10px]">
+              <option value="Semua">Semua kategori</option>
+              {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+            <select aria-label="Urutkan" value={sortBy} onChange={(e) => setSortBy(e.target.value as typeof sortBy)} className="h-10 bg-white border border-slate-200 px-2 text-[10px]">
+              <option value="terbaru">Terbaru</option>
+              <option value="terlama">Terlama</option>
+              <option value="terbesar">Nominal terbesar</option>
+              <option value="terkecil">Nominal terkecil</option>
+            </select>
           </div>
 
           <div className="relative">
@@ -463,7 +404,7 @@ export default function DonasiSayaPage() {
               const successful = isSuccessful(status);
               const pending = isPending(status);
               const title = getDonationTitle(donation);
-              const date = formatDate(donation.created_at);
+              const date = formatDate(donation.created_at, 'short');
               const amount = formatRupiah(donation.amount);
               const invoiceId = getDonationIdentifier(donation) || '-';
 
@@ -495,13 +436,13 @@ export default function DonasiSayaPage() {
         )}
 
         {/* MODAL DETAIL */}
-        {selectedDonation && (
+        {openDonation && (
           <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
             <div className="w-full max-w-[380px] bg-white border border-slate-200 shadow-xl overflow-hidden">
               <div className="bg-[#073f2e] p-4 text-white flex items-center justify-between">
                 <div>
                   <p className="text-[8px] uppercase tracking-[0.2em] font-bold text-[#d7b66a]">Detail Transaksi</p>
-                  <h3 className="mt-0.5 text-[13px] font-bold truncate max-w-[280px]">{getDonationTitle(selectedDonation)}</h3>
+                  <h3 className="mt-0.5 text-[13px] font-bold truncate max-w-[280px]">{getDonationTitle(openDonation)}</h3>
                 </div>
                 <button type="button" onClick={() => setSelectedDonation(null)} className="w-7 h-7 bg-white/10 flex items-center justify-center">
                   <X className="w-4 h-4 text-white"/>
@@ -512,15 +453,15 @@ export default function DonasiSayaPage() {
                 <div className="bg-slate-50 border border-slate-200/80 p-3 space-y-2 text-[10px]">
                   <div className="flex justify-between">
                     <span className="text-slate-400">Invoice ID</span>
-                    <span className="font-mono font-bold text-slate-800">{getDonationIdentifier(selectedDonation)}</span>
+                    <span className="font-mono font-bold text-slate-800">{getDonationIdentifier(openDonation) || '-'}</span>
                   </div>
                   <div className="flex justify-between border-t border-slate-200/60 pt-2">
                     <span className="text-slate-400">Status</span>
-                    <span className="font-bold uppercase tracking-wider text-slate-800">{normalizeStatus(selectedDonation.status)}</span>
+                    <span className="font-bold uppercase tracking-wider text-slate-800">{normalizeStatus(openDonation.status)}</span>
                   </div>
                   <div className="flex justify-between border-t border-slate-200/60 pt-2">
                     <span className="text-slate-400">Nominal</span>
-                    <span className="font-bold text-slate-900">Rp {formatRupiah(selectedDonation.amount)}</span>
+                    <span className="font-bold text-slate-900">Rp {formatRupiah(openDonation.amount)}</span>
                   </div>
                 </div>
 
