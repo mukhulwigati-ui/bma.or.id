@@ -505,7 +505,7 @@ async function insertSupabaseDonation({
   category: string;
   amount: number;
   orderId: string;
-  donorEmail?: string;
+  donorEmail?: string | null;
 }): Promise<string | null> {
   let resolvedUserId = userId;
 
@@ -702,7 +702,6 @@ export async function POST(request: Request) {
       authenticatedClient,
     } = await getSupabaseUser();
 
-    // Gunakan email dari request body atau dari session login aktif
     const activeEmail = normalizedEmail || userEmail;
 
     const casaku = await createCasakuTransaction({
@@ -744,7 +743,7 @@ export async function POST(request: Request) {
     createdSanityId = sanityTransaction._id;
 
     // ========================================================================
-    // SYNC DONATION TO SUPABASE (DIPAKSA MASUK KE AKUN JIKA LOGIN/ADA EMAIL)
+    // SYNC DONATION TO SUPABASE
     // ========================================================================
 
     let supabaseSynced = false;
