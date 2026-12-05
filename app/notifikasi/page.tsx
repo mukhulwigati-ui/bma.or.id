@@ -10,6 +10,9 @@ import { createBrowserClient } from '@supabase/ssr';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
+  donationTitle, fetchMyDonations, formatDate, getCurrentUser, isPending, isSuccessful, loginUrl,
+} from '@/lib/member';
+import {
   Bell,
   CheckCheck,
   Info,
@@ -32,7 +35,51 @@ interface NotificationItem {
   message: string;
   date: string;
   read: boolean;
-  type: 'info' | 'success' | 'warning';
+  type: 'success' | 'warning';
+  href?: string;
+}
+
+// Status "sudah dibaca" disimpan di browser, terpisah per akun.
+const readKey = (userId: string) => `bma-notif-read:${userId}`;
+
+function loadReadIds(userId: string): string[] {
+  try {
+    const value = JSON.parse(window.localStorage.getItem(readKey(userId)) || '[]');
+    return Array.isArray(value) ? value : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveReadIds(userId: string, ids: string[]) {
+  try {
+    const all = Array.from(new Set([...loadReadIds(userId), ...ids]));
+    window.localStorage.setItem(readKey(userId), JSON.stringify(all));
+  } catch {
+    // Penyimpanan diblokir: status baca hanya berlaku selama halaman terbuka.
+  }
+}
+
+function toNotification(d: any, readIds: string[]): NotificationItem {
+  // Status ikut dalam id, sehingga perubahan status muncul sebagai notifikasi baru.
+  const id = `${d.id}:${d.status}`;
+  const success = isSuccessful(d.status);
+  const pending = isPending(d.status);
+  const detail = `Rp ${Number(d.amount || 0).toLocaleString('id-ID')} untuk ${donationTitle(d)}`;
+
+  return {
+    id,
+    title: success ? 'Donasi Berhasil' : pending ? 'Menunggu Pembayaran' : 'Donasi Belum Berhasil',
+    message: success
+      ? `Donasi ${detail} telah tercatat. Kuitansi sudah tersedia.`
+      : pending
+        ? `Donasi ${detail} masih menunggu pembayaran atau konfirmasi.`
+        : `Donasi ${detail} berstatus "${d.status}".`,
+    date: formatDate(d.created_at),
+    read: readIds.includes(id),
+    type: success ? 'success' : 'warning',
+    href: success ? '/kuitansi' : undefined,
+  };
 }
 
 export default function NotifikasiPage() {
@@ -42,6 +89,7 @@ export default function NotifikasiPage() {
   const [notifications, setNotifications] =
     useState<NotificationItem[]>([]);
 
+  const [loadError, setLoadError] = useState('');
   const router = useRouter();
 
   const supabase = useMemo(
@@ -54,41 +102,55 @@ export default function NotifikasiPage() {
   );
 
   // ============================================================
-  // CEK USER
+  // CEK USER & MUAT NOTIFIKASI
   // ============================================================
   useEffect(() => {
-    const checkUser = async () => {
+    let active = true;
+
+    (async () => {
       try {
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
+        const currentUser = await getCurrentUser(supabase);
+        if (!active) return;
+        setUser(currentUser);
 
-        setUser(user);
+        if (currentUser) {
+          const rows: any[] = await fetchMyDonations(supabase, currentUser);
+          if (!active) return;
+          const readIds = loadReadIds(currentUser.id);
+          setNotifications(
+            [...rows]
+              .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+              .map((d) => toNotification(d, readIds))
+          );
+        }
       } catch (error) {
-        console.error(
-          'Gagal memeriksa user:',
-          error
-        );
-
-        setUser(null);
+        console.error('Gagal memuat notifikasi:', error);
+        if (active) setLoadError('Notifikasi belum bisa dimuat.');
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
-    };
+    })();
 
-    checkUser();
+    return () => {
+      active = false;
+    };
   }, [supabase]);
 
   // ============================================================
-  // MARK ALL READ
+  // TANDAI DIBACA
   // ============================================================
-  const markAllAsRead = () => {
+  const markAsRead = (ids: string[]) => {
+    if (user) saveReadIds(user.id, ids);
     setNotifications((prev) =>
-      prev.map((notification) => ({
-        ...notification,
-        read: true,
-      }))
+      prev.map((n) => (ids.includes(n.id) ? { ...n, read: true } : n))
     );
+  };
+
+  const markAllAsRead = () => markAsRead(notifications.map((n) => n.id));
+
+  const goBack = () => {
+    if (window.history.length > 1) router.back();
+    else router.push('/');
   };
 
   const unreadCount =
@@ -110,13 +172,36 @@ export default function NotifikasiPage() {
             <Loader2 className="w-5 h-5 text-white animate-spin" />
           </div>
 
-          <p className="text-[9px] font-bold uppercase tracking-[0.18em] text-slate-400">
+          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-400">
             Memuat notifikasi {SITE_SHORT_NAME}
           </p>
 
         </div>
 
       </div>
+    );
+  }
+
+  // ============================================================
+  // GAGAL MEMUAT
+  // ============================================================
+  if (loadError) {
+    return (
+      <main className="min-h-screen bg-[#f8f8f6] flex items-center justify-center px-4">
+        <div className="w-full max-w-[420px] bg-white border border-slate-200 rounded-2xl p-6 text-center">
+          <p role="alert" className="text-[12px] font-bold text-slate-800">{loadError}</p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="mt-4 rounded-xl bg-[#102a43] px-4 py-2.5 text-[12px] font-bold uppercase tracking-wider text-white"
+          >
+            Coba Lagi
+          </button>
+          <Link href="/" className="mt-3 block text-[11px] text-slate-500 underline">
+            Kembali ke Beranda
+          </Link>
+        </div>
+      </main>
     );
   }
 
@@ -142,7 +227,7 @@ export default function NotifikasiPage() {
                 <Info className="w-6 h-6 text-[#d7b66a]" />
               </div>
 
-              <p className="mt-5 text-[8px] font-bold uppercase tracking-[0.2em] text-[#d7b66a]">
+              <p className="mt-5 text-[10px] font-bold uppercase tracking-[0.2em] text-[#d7b66a]">
                 {SITE_SHORT_NAME} Member Area
               </p>
 
@@ -150,7 +235,7 @@ export default function NotifikasiPage() {
                 Akses Terbatas
               </h1>
 
-              <p className="mt-3 text-[10px] leading-relaxed text-slate-300">
+              <p className="mt-3 text-[12px] leading-relaxed text-slate-300">
                 Silakan masuk terlebih dahulu untuk melihat
                 notifikasi, informasi transaksi, dan aktivitas
                 akun Anda di {SITE_DOMAIN}.
@@ -159,8 +244,8 @@ export default function NotifikasiPage() {
               <div className="mt-5 space-y-2.5">
 
                 <Link
-                  href="/login"
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[#d7b66a] hover:bg-[#c8a658] text-[#102a43] font-bold text-[9px] uppercase tracking-[0.16em] py-3.5 transition"
+                  href={loginUrl('/notifikasi')}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[#d7b66a] hover:bg-[#c8a658] text-[#102a43] font-bold text-[11px] uppercase tracking-[0.16em] py-3.5 transition"
                 >
                   Masuk Sekarang
                   <ArrowRight className="w-4 h-4" />
@@ -168,7 +253,7 @@ export default function NotifikasiPage() {
 
                 <Link
                   href="/"
-                  className="w-full inline-flex items-center justify-center rounded-2xl border border-white/15 bg-white/8 hover:bg-white/15 text-white font-bold text-[9px] uppercase tracking-[0.16em] py-3.5 transition"
+                  className="w-full inline-flex items-center justify-center rounded-2xl border border-white/15 bg-white/8 hover:bg-white/15 text-white font-bold text-[11px] uppercase tracking-[0.16em] py-3.5 transition"
                 >
                   Kembali ke Beranda
                 </Link>
@@ -183,11 +268,11 @@ export default function NotifikasiPage() {
 
           <div className="text-center">
 
-            <p className="text-[8px] font-semibold uppercase tracking-[0.16em] text-slate-300">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-300">
               {SITE_NAME}
             </p>
 
-            <p className="mt-1 text-[7px] text-slate-300">
+            <p className="mt-1 text-[9px] text-slate-300">
               {SITE_DOMAIN} • {SITE_LOCATION}
             </p>
 
@@ -224,9 +309,7 @@ export default function NotifikasiPage() {
 
                 <button
                   type="button"
-                  onClick={() =>
-                    router.back()
-                  }
+                  onClick={goBack}
                   aria-label="Kembali"
                   className="w-10 h-10 shrink-0 rounded-xl bg-white/8 border border-white/10 flex items-center justify-center hover:bg-white/15 transition cursor-pointer"
                 >
@@ -235,7 +318,7 @@ export default function NotifikasiPage() {
 
                 <div className="min-w-0">
 
-                  <p className="text-[8px] font-bold uppercase tracking-[0.2em] text-[#d7b66a]">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#d7b66a]">
                     {SITE_SHORT_NAME} Notification Center
                   </p>
 
@@ -252,7 +335,7 @@ export default function NotifikasiPage() {
                 <Bell className="w-4 h-4 text-[#d7b66a]" />
 
                 {unreadCount > 0 && (
-                  <span className="absolute -right-1 -top-1 min-w-4 h-4 px-1 rounded-full bg-rose-500 flex items-center justify-center text-[7px] font-bold text-white">
+                  <span className="absolute -right-1 -top-1 min-w-4 h-4 px-1 rounded-full bg-rose-500 flex items-center justify-center text-[9px] font-bold text-white">
                     {unreadCount}
                   </span>
                 )}
@@ -261,7 +344,7 @@ export default function NotifikasiPage() {
 
             </div>
 
-            <p className="mt-4 text-[10px] leading-relaxed text-slate-300">
+            <p className="mt-4 text-[12px] leading-relaxed text-slate-300">
               Pantau pemberitahuan penting seputar transaksi,
               akun, program, dan layanan
               {' '}
@@ -272,7 +355,7 @@ export default function NotifikasiPage() {
 
               <ShieldCheck className="w-3 h-3 text-[#d7b66a]" />
 
-              <span className="text-[8px] font-semibold uppercase tracking-[0.15em] text-[#e7d5a4]">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.15em] text-[#e7d5a4]">
                 {SITE_DOMAIN} • {SITE_LOCATION}
               </span>
 
@@ -299,7 +382,7 @@ export default function NotifikasiPage() {
 
               <div>
 
-                <p className="text-[8px] font-bold uppercase tracking-[0.18em] text-slate-400">
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">
                   Pemberitahuan
                 </p>
 
@@ -317,7 +400,7 @@ export default function NotifikasiPage() {
               <button
                 type="button"
                 onClick={markAllAsRead}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#f7f2e7] hover:bg-[#eee4cf] px-3 py-2 text-[8px] font-bold uppercase tracking-wider text-[#98752d] transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#f7f2e7] hover:bg-[#eee4cf] px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#98752d] transition cursor-pointer"
               >
                 <CheckCheck className="w-3.5 h-3.5" />
                 Baca Semua
@@ -335,7 +418,7 @@ export default function NotifikasiPage() {
 
           <div className="px-5 py-4 border-b border-slate-100">
 
-            <p className="text-[8px] font-bold uppercase tracking-[0.18em] text-slate-400">
+            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">
               Aktivitas Terbaru
             </p>
 
@@ -356,7 +439,7 @@ export default function NotifikasiPage() {
                 Belum Ada Notifikasi
               </h3>
 
-              <p className="mt-2 text-[9px] leading-relaxed text-slate-400">
+              <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
                 Saat ini belum ada pemberitahuan baru.
                 Informasi penting mengenai transaksi dan
                 akun Anda akan tampil di halaman ini.
@@ -372,13 +455,11 @@ export default function NotifikasiPage() {
                   const isSuccess =
                     item.type === 'success';
 
-                  const isWarning =
-                    item.type === 'warning';
-
                   return (
                     <article
                       key={item.id}
-                      className={`p-4 flex gap-3.5 transition-colors ${
+                      onClick={() => markAsRead([item.id])}
+                      className={`p-4 flex gap-3.5 transition-colors cursor-pointer ${
                         !item.read
                           ? 'bg-[#f7f2e7]/35'
                           : 'bg-white'
@@ -391,17 +472,13 @@ export default function NotifikasiPage() {
                           className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
                             isSuccess
                               ? 'bg-emerald-50 text-emerald-600'
-                              : isWarning
-                              ? 'bg-amber-50 text-amber-600'
-                              : 'bg-[#f7f2e7] text-[#a37c32]'
+                              : 'bg-amber-50 text-amber-600'
                           }`}
                         >
                           {isSuccess ? (
                             <ShieldCheck className="w-4 h-4" />
-                          ) : isWarning ? (
-                            <AlertTriangle className="w-4 h-4" />
                           ) : (
-                            <Bell className="w-4 h-4" />
+                            <AlertTriangle className="w-4 h-4" />
                           )}
                         </div>
 
@@ -415,22 +492,33 @@ export default function NotifikasiPage() {
                             {item.title}
                           </h2>
 
-                          <span className="shrink-0 text-[8px] font-medium text-slate-400">
+                          <span className="shrink-0 text-[10px] font-medium text-slate-400">
                             {item.date}
                           </span>
 
                         </div>
 
-                        <p className="mt-1.5 text-[9px] leading-relaxed text-slate-500">
+                        <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
                           {item.message}
                         </p>
+
+                        {item.href && (
+                          <Link
+                            href={item.href}
+                            onClick={() => markAsRead([item.id])}
+                            className="mt-2 mr-3 inline-flex items-center gap-1 text-[11px] font-bold text-[#98752d] underline"
+                          >
+                            Lihat Kuitansi
+                            <ArrowRight className="w-3 h-3" />
+                          </Link>
+                        )}
 
                         {!item.read && (
                           <div className="mt-2 inline-flex items-center gap-1.5">
 
                             <span className="w-1.5 h-1.5 rounded-full bg-[#a37c32]" />
 
-                            <span className="text-[7px] font-bold uppercase tracking-wider text-[#98752d]">
+                            <span className="text-[9px] font-bold uppercase tracking-wider text-[#98752d]">
                               Belum Dibaca
                             </span>
 
@@ -460,11 +548,11 @@ export default function NotifikasiPage() {
 
             <div>
 
-              <p className="text-[9px] font-bold text-[#102a43]">
+              <p className="text-[11px] font-bold text-[#102a43]">
                 Informasi Akun
               </p>
 
-              <p className="mt-1 text-[8px] leading-relaxed text-slate-500">
+              <p className="mt-1 text-[10px] leading-relaxed text-slate-500">
                 Informasi penting terkait aktivitas akun dan
                 transaksi Anda ditampilkan melalui layanan
                 digital resmi {SITE_DOMAIN}.
@@ -481,7 +569,7 @@ export default function NotifikasiPage() {
         ====================================================== */}
         <Link
           href="/"
-          className="w-full inline-flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 font-bold text-[9px] uppercase tracking-[0.16em] py-3.5 transition shadow-sm"
+          className="w-full inline-flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 font-bold text-[11px] uppercase tracking-[0.16em] py-3.5 transition shadow-sm"
         >
           Kembali ke Beranda
           <ArrowRight className="w-3.5 h-3.5" />
@@ -492,11 +580,11 @@ export default function NotifikasiPage() {
         ====================================================== */}
         <div className="pt-2 pb-3 text-center">
 
-          <p className="text-[8px] font-semibold uppercase tracking-[0.16em] text-slate-300">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-300">
             {SITE_NAME}
           </p>
 
-          <p className="mt-1 text-[7px] text-slate-300">
+          <p className="mt-1 text-[9px] text-slate-300">
             {SITE_DOMAIN} • {SITE_LOCATION}
           </p>
 

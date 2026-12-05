@@ -5,7 +5,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createBrowserClient } from '@supabase/ssr';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { createPortal } from 'react-dom';
 import {
   donationId, donationTitle, fetchMyDonations, formatDate, getCurrentUser, isSuccessful, loginUrl,
 } from '@/lib/member';
@@ -20,6 +19,7 @@ import {
   ReceiptText,
   Loader2,
 } from 'lucide-react';
+import ReceiptPrint from './ReceiptPrint';
 
 const SITE_NAME = 'Baitul Maal Al Muttaqin';
 const SITE_SHORT_NAME = 'BMA';
@@ -380,32 +380,7 @@ export default function KuitansiPage() {
 
       </div>
 
-      {receipt &&
-        createPortal(
-          <div id="bma-receipt">
-            <style>{`
-              #bma-receipt { display: none; }
-              @media print {
-                body > *:not(#bma-receipt) { display: none !important; }
-                #bma-receipt { display: block; padding: 32px; color: #000; background: #fff; font-size: 14px; }
-                #bma-receipt td { padding: 6px 16px 6px 0; vertical-align: top; }
-              }
-            `}</style>
-            <h1 style={{ fontSize: 20, fontWeight: 700 }}>{SITE_NAME}</h1>
-            <p>{SITE_DOMAIN} • {SITE_LOCATION}</p>
-            <h2 style={{ margin: '24px 0 12px', fontWeight: 700 }}>KUITANSI DONASI</h2>
-            <table>
-              <tbody>
-                <tr><td>ID Transaksi</td><td>{donationId(receipt) || receipt.id}</td></tr>
-                <tr><td>Tanggal</td><td>{formatDate(receipt.created_at)}</td></tr>
-                <tr><td>Donatur</td><td>{receipt.donor_name || 'Hamba Allah'}</td></tr>
-                <tr><td>Program</td><td>{donationTitle(receipt)}</td></tr>
-                <tr><td>Nominal</td><td>Rp {Number(receipt.amount || 0).toLocaleString('id-ID')}</td></tr>
-              </tbody>
-            </table>
-          </div>,
-          document.body
-        )}
+      {receipt && <ReceiptPrint receipt={receipt} />}
     </div>
   );
 }
