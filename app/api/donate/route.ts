@@ -1,4 +1,3 @@
-
 import { NextResponse } from "next/server";
 import { createClient as createSanityClient } from "@sanity/client";
 import {
@@ -71,8 +70,6 @@ const SUPABASE_ANON_KEY =
 const SUPABASE_SERVICE_ROLE_KEY =
   process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
 
-// Client admin hanya dibuat di server.
-// Jangan pernah mengirim service role key ke browser.
 const supabaseAdmin =
   SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY
     ? createSupabaseAdminClient(
@@ -109,21 +106,15 @@ interface DonateRequestBody {
 
 interface CasakuGenerateData {
   transactionId?: string;
-
   amount?: number | string;
   totalAmount?: number | string;
-
   qr_string?: string;
   qrString?: string;
-
   status?: unknown;
-
   createdAt?: string;
   expiredAt?: string;
   expiresAt?: string;
-
   message?: string;
-
   [key: string]: unknown;
 }
 
@@ -131,20 +122,15 @@ interface CasakuGenerateResponse {
   status?: unknown;
   success?: boolean;
   message?: string;
-
   data?: CasakuGenerateData | null;
-
   transactionId?: string;
   amount?: number | string;
   totalAmount?: number | string;
-
   qr_string?: string;
   qrString?: string;
-
   createdAt?: string;
   expiredAt?: string;
   expiresAt?: string;
-
   [key: string]: unknown;
 }
 
@@ -210,35 +196,6 @@ function jsonResponse(
       Expires: "0",
     },
   });
-}
-
-function normalizeCasakuStatus(value: unknown): string {
-  const status = cleanText(value, 50).toLowerCase();
-
-  if (
-    status === "paid" ||
-    status === "success" ||
-    status === "settlement"
-  ) {
-    return "paid";
-  }
-
-  if (
-    status === "expired" ||
-    status === "expire"
-  ) {
-    return "expired";
-  }
-
-  if (
-    status === "cancel" ||
-    status === "cancelled" ||
-    status === "canceled"
-  ) {
-    return "cancel";
-  }
-
-  return "pending";
 }
 
 // ============================================================================
@@ -435,40 +392,14 @@ async function createCasakuTransaction({
         : amount;
 
     if (!transactionId) {
-      console.error(
-        "[BMA CASAKU] Tidak ada transactionId:",
-        json
-      );
-
       throw new Error(
         "Casaku tidak mengembalikan transactionId."
       );
     }
 
     if (!qrString) {
-      console.error(
-        "[BMA CASAKU] Tidak ada QRIS:",
-        json
-      );
-
       throw new Error(
         "Casaku tidak mengembalikan QRIS."
-      );
-    }
-
-    if (totalAmount < amount) {
-      throw new Error(
-        "Nominal pembayaran Casaku lebih kecil dari nominal donasi."
-      );
-    }
-
-    if (totalAmount > amount + 100_000) {
-      console.warn(
-        "[BMA CASAKU] Selisih nominal pembayaran cukup besar:",
-        {
-          donationAmount: amount,
-          totalAmount,
-        }
       );
     }
 
@@ -476,14 +407,9 @@ async function createCasakuTransaction({
       transactionId,
       qrString,
       totalAmount,
-
-      // Pembuatan QRIS bukan bukti pembayaran.
-      // Status transaksi selalu dimulai dari pending.
       status: "pending",
-
       createdAt:
         cleanText(data.createdAt, 100) || null,
-
       expiredAt:
         cleanText(
           data.expiredAt || data.expiresAt,
@@ -527,7 +453,6 @@ async function getSupabaseUser(): Promise<SupabaseUserContext> {
         getAll() {
           return cookieStore.getAll();
         },
-
         setAll(cookiesToSet) {
           try {
             cookiesToSet.forEach(
@@ -539,10 +464,7 @@ async function getSupabaseUser(): Promise<SupabaseUserContext> {
                 );
               }
             );
-          } catch {
-            // Perubahan cookie tidak selalu diizinkan
-            // dalam semua konteks Next.js.
-          }
+          } catch {}
         },
       },
     }
@@ -552,13 +474,6 @@ async function getSupabaseUser(): Promise<SupabaseUserContext> {
     data: { user },
     error,
   } = await authenticatedClient.auth.getUser();
-
-  if (error) {
-    console.warn(
-      "[BMA SUPABASE] Gagal memvalidasi sesi:",
-      error.message
-    );
-  }
 
   return {
     userId: user?.id || null,
@@ -570,7 +485,7 @@ async function getSupabaseUser(): Promise<SupabaseUserContext> {
 }
 
 // ============================================================================
-// INSERT DONATION INTO SUPABASE
+// INSERT DONATION INTO SUPABASE (DENGAN EMAIL FALLBACK)
 // ============================================================================
 
 async function insertSupabaseDonation({
@@ -581,17 +496,36 @@ async function insertSupabaseDonation({
   category,
   amount,
   orderId,
+  donorEmail,
 }: {
-  userId: string;
+  userId: string | null;
   authenticatedClient: any;
   donorName: string;
   programTitle: string;
   category: string;
   amount: number;
   orderId: string;
-}): Promise<void> {
+  donorEmail?: string;
+}): Promise<string | null> {
+  let resolvedUserId = userId;
+
+  // Fallback: Jika userId kosong tapi donatur mengisi email, cari ID-nya via Admin API
+  if (!resolvedUserId && donorEmail && supabaseAdmin) {
+    try {
+      const { data: userData } = await supabaseAdmin.auth.admin.listUsers();
+      const matchedUser = userData?.users?.find(
+        (u) => u.email?.toLowerCase() === donorEmail.toLowerCase()
+      );
+      if (matchedUser) {
+        resolvedUserId = matchedUser.id;
+      }
+    } catch (err) {
+      console.warn("[BMA SUPABASE] Gagal mencocokkan email:", err);
+    }
+  }
+
   const donationRow = {
-    user_id: userId,
+    user_id: resolvedUserId || null,
     donor_name: donorName,
     program_name: programTitle,
     category,
@@ -601,8 +535,6 @@ async function insertSupabaseDonation({
     invoice_id: orderId,
   };
 
-  // Jika service role tersedia, gunakan hanya dari server.
-  // Jika tidak, gunakan client dengan sesi pengguna.
   const databaseClient =
     supabaseAdmin || authenticatedClient;
 
@@ -613,14 +545,7 @@ async function insertSupabaseDonation({
   if (error) {
     console.error(
       "[BMA SUPABASE] Gagal menyimpan donasi:",
-      {
-        orderId,
-        userId,
-        message: error.message,
-        code: error.code,
-        details: error.details,
-        hint: error.hint,
-      }
+      error.message
     );
 
     throw new Error(
@@ -628,19 +553,11 @@ async function insertSupabaseDonation({
     );
   }
 
-  console.info(
-    "[BMA SUPABASE] Donasi berhasil dicatat:",
-    {
-      orderId,
-      userId,
-      amount,
-      status: "pending",
-    }
-  );
+  return resolvedUserId;
 }
 
 // ============================================================================
-// DELETE SANITY TRANSACTION IF DATABASE INSERT FAILS
+// ROLLBACK SANITY
 // ============================================================================
 
 async function rollbackSanityTransaction(
@@ -648,18 +565,10 @@ async function rollbackSanityTransaction(
 ): Promise<void> {
   try {
     await sanityClient.delete(sanityId);
-
-    console.warn(
-      "[BMA SANITY] Transaksi dibatalkan karena sinkronisasi Supabase gagal:",
-      sanityId
-    );
   } catch (error) {
     console.error(
       "[BMA SANITY] Gagal rollback transaksi:",
-      {
-        sanityId,
-        error,
-      }
+      error
     );
   }
 }
@@ -672,24 +581,15 @@ export async function POST(request: Request) {
   let createdSanityId: string | null = null;
 
   try {
-    // ========================================================================
-    // 1. VALIDATE ENVIRONMENT
-    // ========================================================================
-
     const {
       licenseKey,
       qrisId,
     } = getRequiredEnvironment();
 
-    // ========================================================================
-    // 2. READ REQUEST BODY
-    // ========================================================================
-
     let body: DonateRequestBody;
 
     try {
       const parsed = await request.json();
-
       if (
         !parsed ||
         typeof parsed !== "object" ||
@@ -703,7 +603,6 @@ export async function POST(request: Request) {
           400
         );
       }
-
       body = parsed as DonateRequestBody;
     } catch {
       return jsonResponse(
@@ -727,10 +626,6 @@ export async function POST(request: Request) {
       slug,
     } = body;
 
-    // ========================================================================
-    // 3. VALIDATE AMOUNT
-    // ========================================================================
-
     const cleanAmount = cleanAmountValue(amount);
 
     if (cleanAmount < MIN_DONATION_AMOUNT) {
@@ -753,10 +648,6 @@ export async function POST(request: Request) {
         400
       );
     }
-
-    // ========================================================================
-    // 4. NORMALIZE DONOR DATA
-    // ========================================================================
 
     const normalizedDonorName =
       cleanText(donorName, 150) || "Hamba Allah";
@@ -803,24 +694,16 @@ export async function POST(request: Request) {
       );
     }
 
-    // ========================================================================
-    // 5. GENERATE INTERNAL ORDER ID
-    // ========================================================================
-
     const orderId = generateOrderId();
-
-    // ========================================================================
-    // 6. GET AUTHENTICATED USER
-    // ========================================================================
 
     const {
       userId,
+      userEmail,
       authenticatedClient,
     } = await getSupabaseUser();
 
-    // ========================================================================
-    // 7. GENERATE CASAKU QRIS
-    // ========================================================================
+    // Gunakan email dari request body atau dari session login aktif
+    const activeEmail = normalizedEmail || userEmail;
 
     const casaku = await createCasakuTransaction({
       licenseKey,
@@ -830,137 +713,82 @@ export async function POST(request: Request) {
 
     const paymentAmount = casaku.totalAmount;
 
-    // ========================================================================
-    // 8. SAVE MAIN TRANSACTION TO SANITY
-    // ========================================================================
-
     const sanityTransaction = await sanityClient.create({
       _type: "donationTransaction",
-
       orderId,
-
       transactionId: casaku.transactionId,
-
       casakuTransactionId: casaku.transactionId,
-
       donorName: normalizedDonorName,
-
       donorPhone: normalizedPhone,
-
-      donorEmail: normalizedEmail,
-
-      // Nominal donasi asli.
-      // Jangan campur kode unik pembayaran ke nominal donasi.
+      donorEmail: activeEmail,
       amount: cleanAmount,
-
-      // Nominal yang benar-benar harus dibayar melalui QRIS.
       paymentAmount,
-
       totalAmount: paymentAmount,
-
       fundraiserPhone: normalizedFundraiserPhone,
-
       programName: {
         _type: "reference",
         _ref: normalizedProgramId,
       },
-
       status: "pending",
-
       paymentProvider: "casaku",
-
       gateway: "casaku",
-
       paymentMethod: "qris",
-
       qrString: casaku.qrString,
-
       paymentUrl: "",
-
       expiresAt: casaku.expiredAt,
-
       createdAt: new Date().toISOString(),
-
       campaignSlug: normalizedSlug,
-
       paymentVerified: false,
     });
 
     createdSanityId = sanityTransaction._id;
 
     // ========================================================================
-    // 9. SYNC DONATION TO SUPABASE
+    // SYNC DONATION TO SUPABASE (DIPAKSA MASUK KE AKUN JIKA LOGIN/ADA EMAIL)
     // ========================================================================
 
     let supabaseSynced = false;
+    let linkedUserId: string | null = null;
 
-    if (userId && authenticatedClient) {
-      try {
-        await insertSupabaseDonation({
-          userId,
-          authenticatedClient,
-          donorName: normalizedDonorName,
-          programTitle: normalizedProgramTitle,
-          category: normalizedCategory,
-          amount: cleanAmount,
-          orderId,
-        });
+    try {
+      linkedUserId = await insertSupabaseDonation({
+        userId,
+        authenticatedClient,
+        donorName: normalizedDonorName,
+        programTitle: normalizedProgramTitle,
+        category: normalizedCategory,
+        amount: cleanAmount,
+        orderId,
+        donorEmail: activeEmail,
+      });
 
-        supabaseSynced = true;
-      } catch (syncError) {
-        // Jangan membiarkan transaksi Sanity menggantung
-        // tanpa riwayat Supabase untuk akun yang sudah login.
-        await rollbackSanityTransaction(createdSanityId);
-        createdSanityId = null;
-
-        throw syncError;
-      }
-    } else {
-      console.info(
-        "[BMA SUPABASE] Donatur tidak login. Transaksi dibuat sebagai donasi tamu:",
-        orderId
-      );
+      supabaseSynced = true;
+    } catch (syncError) {
+      await rollbackSanityTransaction(createdSanityId);
+      createdSanityId = null;
+      throw syncError;
     }
-
-    // ========================================================================
-    // 10. RESPONSE
-    // ========================================================================
 
     return jsonResponse(
       {
         success: true,
-
         site: SITE_NAME,
-
         siteUrl: SITE_URL,
-
         provider: "casaku",
-
         orderId,
-
         transactionId: casaku.transactionId,
-
         amount: cleanAmount,
-
         totalAmount: paymentAmount,
-
         paymentAmount,
-
         qrString: casaku.qrString,
-
         status: "pending",
-
         expiredAt: casaku.expiredAt,
-
         expiredInMinutes: CASAKU_EXPIRED_MINUTES,
-
-        donorAccountLinked: Boolean(userId),
-
+        donorAccountLinked: Boolean(linkedUserId),
         supabaseSynced,
-
-        message: userId
+        message: linkedUserId
           ? "Transaksi berhasil dibuat dan dicatat pada akun donatur."
-          : "Transaksi berhasil dibuat sebagai donasi tamu. Riwayat ini tidak terhubung ke akun donatur.",
+          : "Transaksi berhasil dibuat sebagai donasi tamu.",
       },
       200
     );
@@ -971,10 +799,7 @@ export async function POST(request: Request) {
     );
 
     if (createdSanityId) {
-      console.error(
-        "[BMA] Transaksi tersimpan di Sanity:",
-        createdSanityId
-      );
+      await rollbackSanityTransaction(createdSanityId);
     }
 
     const message =
