@@ -1,5 +1,8 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@sanity/client';
+import { createClient as createSupabaseAdminClient } from '@supabase/supabase-js';
+import { createServerClient } from '@supabase/ssr';
+import { cookies } from 'next/headers';
 import { randomBytes } from 'node:crypto';
 
 export const dynamic = 'force-dynamic';
@@ -23,7 +26,6 @@ const CASAKU_LICENSE_KEY =
 const CASAKU_QRIS_ID =
   process.env.CASAKU_QRIS_ID?.trim() || '';
 
-// Mendukung multiple package IDs (pisahkan dengan koma di .env, contoh: id.dana,id.dana.merchant)
 const CASAKU_PACKAGE_IDS = (
   process.env.CASAKU_PACKAGE_IDS || 'id.dana'
 )
@@ -62,6 +64,7 @@ type AnyRecord = Record<string, unknown>;
 type ProgramDocument = {
   _id: string;
   title: string;
+  category?: string;
   slug: {
     current: string;
   };
@@ -101,6 +104,33 @@ const sanityClient = createClient({
   useCdn: false,
   token: SANITY_WRITE_TOKEN,
 });
+
+// ============================================================
+// SUPABASE CONFIGURATION
+// ============================================================
+
+const SUPABASE_URL =
+  process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || '';
+
+const SUPABASE_ANON_KEY =
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() || '';
+
+const SUPABASE_SERVICE_ROLE_KEY =
+  process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || '';
+
+const supabaseAdmin =
+  SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY
+    ? createSupabaseAdminClient(
+        SUPABASE_URL,
+        SUPABASE_SERVICE_ROLE_KEY,
+        {
+          auth: {
+            autoRefreshToken: false,
+            persistSession: false,
+          },
+        }
+      )
+    : null;
 
 // ============================================================
 // ERROR CASAKU
@@ -231,6 +261,147 @@ function getCasakuErrorMessage(data: unknown): string {
 
 function cleanPhoneNumber(value: unknown): string {
   return String(value ?? '').replace(/[^0-9]/g, '');
+}
+
+// ============================================================
+// SUPABASE AUTH & INSERT HELPER
+// ============================================================
+
+async function getSupabaseUserContext() {
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+    return {
+      userId: null,
+      userEmail: null,
+      authenticatedClient: null,
+    };
+  }
+
+  try {
+    const cookieStore = await cookies();
+    const authenticatedClient = createServerClient(
+      SUPABASE_URL,
+      SUPABASE_ANON_KEY,
+      {
+        cookies: {
+          getAll() {
+            return cookieStore.getAll();
+          },
+          setAll(cookiesToSet) {
+            try {
+              cookiesToSet.forEach(({ name, value, options }) => {
+                cookieStore.set(name, value, options);
+              });
+            } catch {}
+          },
+        },
+      }
+    );
+
+    const {
+      data: { user },
+    } = await authenticatedClient.auth.getUser();
+
+    return {
+      userId: user?.id || null,
+      userEmail: user?.email || null,
+      authenticatedClient: user ? authenticatedClient : null,
+    };
+  } catch (err) {
+    console.warn('[BMA Checkout] Gagal membaca sesi Supabase:', getErrorMessage(err));
+    return {
+      userId: null,
+      userEmail: null,
+      authenticatedClient: null,
+    };
+  }
+}
+
+async function syncDonationToSupabase({
+  userId,
+  authenticatedClient,
+  donorName,
+  donorEmail,
+  programTitle,
+  category,
+  amount,
+  orderId,
+  paymentUrl,
+}: {
+  userId: string | null;
+  authenticatedClient: any;
+  donorName: string;
+  donorEmail: string | null;
+  programTitle: string;
+  category: string;
+  amount: number;
+  orderId: string;
+  paymentUrl: string;
+}): Promise<{ synced: boolean; linkedUserId: string | null; error?: string }> {
+  let resolvedUserId = userId;
+
+  // Fallback: Cari user berdasarkan email jika sesi cookie tidak terbaca
+  if (!resolvedUserId && donorEmail && supabaseAdmin) {
+    try {
+      const { data: userData } = await supabaseAdmin.auth.admin.listUsers();
+      const matchedUser = userData?.users?.find(
+        (u) => u.email?.toLowerCase() === donorEmail.toLowerCase()
+      );
+      if (matchedUser) {
+        resolvedUserId = matchedUser.id;
+      }
+    } catch (err) {
+      console.warn('[BMA Checkout] Gagal mencocokkan email user Supabase:', getErrorMessage(err));
+    }
+  }
+
+  const databaseClient = supabaseAdmin || authenticatedClient;
+
+  if (!databaseClient) {
+    const msg = 'Supabase client tidak tersedia (cek SUPABASE_SERVICE_ROLE_KEY).';
+    console.error('[BMA Checkout]', msg);
+    return { synced: false, linkedUserId: resolvedUserId, error: msg };
+  }
+
+  const basePayload: Record<string, unknown> = {
+    user_id: resolvedUserId || null,
+    donor_name: donorName,
+    program_name: programTitle,
+    category,
+    amount,
+    status: 'pending',
+    payment_url: paymentUrl,
+  };
+
+  // Coba insert dengan invoice_id terlebih dahulu
+  let { error } = await databaseClient
+    .from('donations')
+    .insert({ ...basePayload, invoice_id: orderId });
+
+  // Fallback jika kolom invoice_id tidak ada, coba order_id
+  if (error && error.message.includes('invoice_id')) {
+    const retryOrder = await databaseClient
+      .from('donations')
+      .insert({ ...basePayload, order_id: orderId });
+    error = retryOrder.error;
+  }
+
+  // Fallback jika kolom order_id juga tidak ada, gunakan kolom dasar
+  if (error && error.message.includes('order_id')) {
+    const retryBase = await databaseClient
+      .from('donations')
+      .insert(basePayload);
+    error = retryBase.error;
+  }
+
+  if (error) {
+    console.error('[BMA Checkout] Gagal insert ke Supabase:', {
+      orderId,
+      message: error.message,
+    });
+    return { synced: false, linkedUserId: resolvedUserId, error: error.message };
+  }
+
+  return { synced: true, linkedUserId: resolvedUserId };
 }
 
 // ============================================================
@@ -498,7 +669,7 @@ async function generateCasakuTransaction(
         },
         body: JSON.stringify(payload),
         cache: 'no-store',
-        signal: AbortSignal.timeout(15000), // Timeout 15 detik agar cepat dialihkan jika server/HP lambat
+        signal: AbortSignal.timeout(15000),
       }
     );
   } catch (error) {
@@ -582,6 +753,7 @@ async function getProgramBySlug(
     ][0]{
       _id,
       title,
+      category,
       slug
     }`,
     { slug }
@@ -598,8 +770,6 @@ function buildPaymentUrls(orderId: string) {
 }
 
 function getExpiryDate(value: string): string {
-  // Default 24 jam jika mode fallback manual agar donatur punya waktu konfirmasi,
-  // atau 30 menit jika memakai waktu dari Casaku
   const fallbackDate = new Date(Date.now() + 24 * 60 * 60 * 1000);
 
   if (!value) {
@@ -669,6 +839,10 @@ export async function POST(request: Request) {
       body.donorName || body.name,
       'Hamba Allah'
     ).slice(0, 120);
+
+    const donorEmail = cleanString(
+      body.donorEmail || body.email
+    ).slice(0, 200);
 
     const donorPhone = cleanPhoneNumber(
       body.donorPhone ||
@@ -778,10 +952,13 @@ export async function POST(request: Request) {
       : null;
 
     // --------------------------------------------------------
-    // 7. GENERATE ORDER ID
+    // 7. GENERATE ORDER ID & CEK SESI SUPABASE
     // --------------------------------------------------------
 
     const orderId = generateOrderId(slug);
+    const { userId, userEmail, authenticatedClient } =
+      await getSupabaseUserContext();
+    const activeEmail = donorEmail || userEmail || null;
 
     // --------------------------------------------------------
     // 8. COBA GENERATE TRANSAKSI CASAKU (DENGAN AUTO-FALLBACK)
@@ -832,7 +1009,6 @@ export async function POST(request: Request) {
           bankProvider
         );
 
-        // Validasi kelengkapan data dari Casaku
         const isValidCasakuResult =
           normalized &&
           Boolean(normalized.transactionId) &&
@@ -895,18 +1071,14 @@ export async function POST(request: Request) {
       transactionDocument = await sanityClient.create({
         _type: 'donationTransaction',
 
-        // Identitas transaksi
         orderId,
-
-        // ID Casaku (kosong jika mode fallback manual)
         casakuTransactionId: finalTransactionId,
         transactionId: finalTransactionId,
 
-        // Data donatur
         donorName,
         donorPhone,
+        ...(activeEmail ? { donorEmail: activeEmail } : {}),
 
-        // Referensi program
         programName: {
           _type: 'reference',
           _ref: program._id,
@@ -915,56 +1087,43 @@ export async function POST(request: Request) {
         programSlug: slug,
         slug,
 
-        // Nominal
         amount,
         paymentAmount: finalTotalAmount,
         totalAmount: finalTotalAmount,
         paidAmount: 0,
 
-        // Metode pembayaran
         paymentMethod,
         gatewayPaymentMethod: paymentMethod,
 
-        // Informasi gateway
         paymentProvider: providerLabel,
         gateway: providerLabel,
 
-        // QRIS (kosong saat fallback -> memicu QRIS statis di halaman /payment)
         qrString: finalQrString,
 
-        // Rekening
         bankProvider: bankProvider || '',
         bankName: finalBankName,
         accountId: bankConfig?.accountId || '',
         accountNumber: finalAccountNumber,
         accountName: finalAccountName,
 
-        // Instruksi pembayaran
         paymentReference: finalPaymentReference,
         paymentInstruction: finalPaymentInstruction,
 
-        // Masa berlaku
         expiredAt,
         expiresAt,
 
-        // Status awal
         status: 'pending',
         paymentVerified: false,
 
-        // Notifikasi
         fonnteNotificationStatus: 'pending',
 
-        // Fundraiser
         fundraiserPhone,
 
-        // URL
         paymentUrl,
         returnUrl,
 
-        // Sumber
         source: 'bma.or.id',
 
-        // Waktu
         createdAt,
         updatedAt,
       });
@@ -983,7 +1142,28 @@ export async function POST(request: Request) {
     }
 
     // --------------------------------------------------------
-    // 11. GOOGLE SHEETS (OPSIONAL)
+    // 11. SINKRONISASI KE SUPABASE (TABEL DONATIONS)
+    // --------------------------------------------------------
+
+    const programCategory =
+      cleanString(body.category) ||
+      cleanString(program.category) ||
+      'Kemanusiaan';
+
+    const supabaseSyncResult = await syncDonationToSupabase({
+      userId,
+      authenticatedClient,
+      donorName,
+      donorEmail: activeEmail,
+      programTitle: program.title,
+      category: programCategory,
+      amount,
+      orderId,
+      paymentUrl,
+    });
+
+    // --------------------------------------------------------
+    // 12. GOOGLE SHEETS (OPSIONAL)
     // --------------------------------------------------------
 
     const googleSheetScriptUrl =
@@ -1050,7 +1230,7 @@ export async function POST(request: Request) {
     }
 
     // --------------------------------------------------------
-    // 12. LOG SUKSES
+    // 13. LOG SUKSES
     // --------------------------------------------------------
 
     console.log('[BMA Checkout] TRANSAKSI DICATAT:', {
@@ -1064,10 +1244,12 @@ export async function POST(request: Request) {
       paymentMethod,
       bankProvider,
       status: 'pending',
+      supabaseSynced: supabaseSyncResult.synced,
+      linkedUserId: supabaseSyncResult.linkedUserId,
     });
 
     // --------------------------------------------------------
-    // 13. RESPONSE KE HALAMAN CHECKOUT
+    // 14. RESPONSE KE HALAMAN CHECKOUT
     // --------------------------------------------------------
 
     return jsonResponse({
@@ -1095,6 +1277,8 @@ export async function POST(request: Request) {
       paymentUrl,
       returnUrl,
       status: 'pending',
+      supabaseSynced: supabaseSyncResult.synced,
+      donorAccountLinked: Boolean(supabaseSyncResult.linkedUserId),
     });
   } catch (error) {
     console.error('[BMA Checkout] Unhandled error:', error);
