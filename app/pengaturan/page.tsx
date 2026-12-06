@@ -413,17 +413,25 @@ export default function PengaturanPage() {
 
           </div>
 
-          <label className="block">
-            <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-400">Nama Panggilan (untuk link referral)</span>
-            <input type="text" value={nickname} onChange={(e) => setNickname(e.target.value)} placeholder="Contoh: budi" maxLength={16} disabled={Boolean(referralCode)}
-              className="mt-1.5 w-full h-11 px-3.5 bg-[#f8f8f6] border border-slate-200 text-[11px] font-semibold text-slate-800 placeholder:text-slate-400 outline-none transition focus:bg-white focus:border-[#073f2e]" />
-          </label>
-
-          <p className="text-[8px] leading-relaxed text-slate-400">
-            {referralCode
-              ? `Kode referral Anda: ${referralCode} (tidak dapat diubah).`
-              : 'Isi sebelum menyimpan nomor WhatsApp. Kode referral hanya dibuat sekali.'}
-          </p>
+          {referralCode ? (
+            // Kode sudah dibuat: tampilkan sebagai informasi, bukan kolom isian.
+            <div className="border border-[#eadfca] bg-[#f7f2e7]/60 p-3.5">
+              <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-400">Kode Referral Anda</p>
+              <p className="mt-1.5 select-all break-all font-mono text-[15px] font-bold text-[#073f2e]">{referralCode}</p>
+              <p className="mt-1.5 text-[9px] leading-relaxed text-slate-500">
+                Kode hanya dibuat sekali dan tidak dapat diubah.
+              </p>
+            </div>
+          ) : (
+            <label className="block">
+              <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-400">Nama Panggilan (untuk link referral)</span>
+              <input type="text" value={nickname} onChange={(e) => setNickname(e.target.value)} placeholder="Contoh: budi" maxLength={16}
+                className="mt-1.5 w-full h-11 px-3.5 bg-[#f8f8f6] border border-slate-200 text-[11px] font-semibold text-slate-800 placeholder:text-slate-400 outline-none transition focus:bg-white focus:border-[#073f2e]" />
+              <span className="mt-1.5 block text-[9px] leading-relaxed text-slate-400">
+                Isi sebelum menyimpan nomor WhatsApp. Kode referral hanya dibuat sekali.
+              </span>
+            </label>
+          )}
 
           <label className="block">
             <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-400">Nama Bank / E-Wallet</span>
