@@ -121,6 +121,8 @@ interface FundraiserDocument {
   phone?: string;
   status?: string;
 
+  fundraiserType?: string;
+  commissionRate?: number;
   feePercentage?: number;
   supportedProgramIds?: string[];
 
@@ -146,6 +148,14 @@ export interface CreditResult {
   reason: string;
   feeAmount?: number;
 }
+
+// ============================================================================
+// KOMISI FUNDRAISER
+// ============================================================================
+
+// Tim BMA mendapat 20%, fundraiser non-BMA (freelancer) 10%.
+const FEE_PERCENTAGE_BMA = 20;
+const FEE_PERCENTAGE_FREELANCE = 10;
 
 // ============================================================================
 // HELPERS
@@ -847,17 +857,37 @@ async function syncSupabaseStatus(
       }
     );
 
-    const { error } = await supabase
+    let { data, error } = await supabase
       .from("donations")
-      .update({
-        status,
-      })
-      .eq("invoice_id", normalizedOrderId);
+      .update({ status })
+      .eq("invoice_id", normalizedOrderId)
+      .select();
+
+    // Kolom invoice_id tidak ada, atau tidak ada baris yang cocok:
+    // coba kolom order_id (checkout mencoba keduanya saat insert).
+    if (
+      (error && error.message.includes("invoice_id")) ||
+      (!error && (!data || data.length === 0))
+    ) {
+      const retry = await supabase
+        .from("donations")
+        .update({ status })
+        .eq("order_id", normalizedOrderId)
+        .select();
+
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       console.error(
         "[CASAKU] Supabase sync gagal:",
         error.message
+      );
+    } else if (!data || data.length === 0) {
+      console.warn(
+        "[CASAKU] Supabase: tidak ada baris donasi yang cocok untuk order:",
+        normalizedOrderId
       );
     }
   } catch (error) {
@@ -1403,6 +1433,8 @@ async function creditFundraiser(
         phone,
         status,
 
+        fundraiserType,
+        commissionRate,
         feePercentage,
 
         "supportedProgramIds":
@@ -1463,13 +1495,29 @@ async function creditFundraiser(
     };
   }
 
-  const feePercentage = Math.max(
-    0,
-    Math.min(
-      100,
-      safeNumber(fundraiser.feePercentage)
-    )
-  );
+  // Aturan yang sama dengan dashboard fundraiser (lib/fundraiser/core.ts):
+  //   fundraiserType = "bma" -> 20%
+  //   lainnya                -> commissionRate di dokumen (persen, default 10%)
+  const fundraiserType = cleanText(
+    fundraiser.fundraiserType,
+    30
+  ).toLowerCase();
+
+  let feePercentage = FEE_PERCENTAGE_FREELANCE;
+
+  if (fundraiserType === "bma") {
+    feePercentage = FEE_PERCENTAGE_BMA;
+  } else {
+    const rawRate = Number(
+      fundraiser.commissionRate ?? fundraiser.feePercentage
+    );
+
+    if (Number.isFinite(rawRate) && rawRate > 0) {
+      // Mendukung persen (10) maupun desimal lama (0.1).
+      feePercentage =
+        rawRate >= 1 ? Math.min(100, rawRate) : rawRate * 100;
+    }
+  }
 
   const feeAmount = Math.round(
     donationAmount * (feePercentage / 100)
@@ -1504,6 +1552,10 @@ async function creditFundraiser(
           .ifRevisionId(requireRevision(current))
           .set({
             fundraiserCreditedAt: creditedAt,
+            fundraiserId: fundraiser._id,
+            fundraiserType: fundraiserType || "freelance",
+            fundraiserFeePercentage: feePercentage,
+            fundraiserFeeAmount: feeAmount,
           })
       )
       .commit();
@@ -1663,6 +1715,29 @@ export async function verifyAndSyncCasakuTransaction(
     const credits = await ensureDonationCredits(
       updatedTransaction
     );
+
+    // Notifikasi WhatsApp otomatis. Best-effort dan idempoten
+    // (tidak terkirim dua kali meskipun webhook juga mengirim).
+    try {
+      const { notifyDonationSuccess } = await import(
+        "./casaku-whatsapp"
+      );
+
+      const whatsapp = await notifyDonationSuccess(
+        updatedTransaction._id
+      );
+
+      console.log("[CASAKU VERIFY] Hasil WhatsApp:", {
+        orderId: updatedTransaction.orderId,
+        sent: whatsapp.sent,
+        reason: whatsapp.reason,
+      });
+    } catch (error) {
+      console.error(
+        "[CASAKU VERIFY] WhatsApp gagal:",
+        getErrorMessage(error)
+      );
+    }
 
     return {
       status: "success",

@@ -3,6 +3,7 @@
 
 export const MIN_PHONE_DIGITS = 9;
 export const DEFAULT_COMMISSION_PERCENT = 10;
+export const BMA_COMMISSION_PERCENT = 20;
 
 export const PHONE_KEYS = ["phone", "whatsapp", "whatsapp_number", "phone_number"];
 export const NAME_KEYS = ["full_name", "name", "display_name", "username"];
@@ -61,6 +62,20 @@ export function normalizeCommissionRate(input?: unknown): number {
   const rate = Number(input);
   if (!Number.isFinite(rate) || rate < 0) return fallback;
   return Math.min(rate >= 1 ? rate / 100 : rate, 1);
+}
+
+/**
+ * Tarif komisi fundraiser:
+ *   fundraiserType = "bma" -> 20% (tim BMA)
+ *   lainnya                -> commissionRate di dokumen (default 10%)
+ */
+export function resolveCommissionRate(
+  fundraiser?: { fundraiserType?: string; commissionRate?: unknown } | null
+): number {
+  if (String(fundraiser?.fundraiserType ?? "").trim().toLowerCase() === "bma") {
+    return BMA_COMMISSION_PERCENT / 100;
+  }
+  return normalizeCommissionRate(fundraiser?.commissionRate);
 }
 
 export function parseAmount(input: unknown): number | null {

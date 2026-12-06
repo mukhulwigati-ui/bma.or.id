@@ -7,7 +7,7 @@ import { createClient } from "@sanity/client";
 import {
   ACCOUNT_NAME_KEYS, ACCOUNT_NUMBER_KEYS, BANK_KEYS, DEFAULT_COMMISSION_PERCENT,
   DONATION_TYPES, NAME_KEYS, PHONE_KEYS, SUCCESS_STATUSES,
-  computeBalances, normalizeCommissionRate, normalizePhone, pickNumber, pickString,
+  computeBalances, normalizeCommissionRate, resolveCommissionRate, normalizePhone, pickNumber, pickString,
   uniqueDonations, isBlockedStatus,
 } from "./core";
 import { isReferralCode, readReferral, referralBase } from "../referral";
@@ -113,6 +113,7 @@ export type Fundraiser = {
   status?: string;
   feePaid?: number;
   commissionRate?: number;
+  fundraiserType?: string;
   bankName?: string;
   accountName?: string;
   accountNumber?: string;
@@ -133,7 +134,7 @@ export async function resolveOwnership(account: Account) {
   const docs = await sanity.fetch<Fundraiser[]>(
     `*[_type == "fundraiser" && !(_id in path("drafts.**")) &&
        (supabaseUserId == $userId || phone in $phones)] | order(_createdAt asc) {
-      _id, supabaseUserId, name, phone, status, feePaid, commissionRate,
+      _id, supabaseUserId, name, phone, status, feePaid, commissionRate, fundraiserType,
       bankName, accountName, accountNumber, verifiedPhone, referralCode
     }`,
     { userId: account.user.id, phones: account.phone.variants }
@@ -300,7 +301,7 @@ export async function getFinance(account: Account, ownership: Ownership) {
   const withdrawals = data.withdrawals ?? [];
 
   // Tarif hanya dari dokumen yang dikelola admin, bukan dari profil pengguna.
-  const commissionRate = normalizeCommissionRate(ownership.fundraiser?.commissionRate);
+  const commissionRate = resolveCommissionRate(ownership.fundraiser);
 
   return {
     donations,

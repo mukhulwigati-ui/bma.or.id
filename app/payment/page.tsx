@@ -2,6 +2,7 @@ import { createClient } from "@sanity/client";
 import { notFound } from "next/navigation";
 import * as QRCode from "qrcode";
 import PaymentStatusPoller from "./PaymentStatusPoller";
+import PaymentCountdown from "./PaymentCountdown";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -38,6 +39,7 @@ type PaymentTransaction = {
   qrString?: string;
   status?: string;
   expiredAt?: string;
+  expiresAt?: string;
   accountId?: string;
   paymentAccountId?: string;
   bankName?: string;
@@ -143,6 +145,7 @@ export default async function PaymentPage({
       qrString,
       status,
       expiredAt,
+      expiresAt,
       accountId,
       paymentAccountId,
       bankName,
@@ -270,6 +273,13 @@ export default async function PaymentPage({
               </span>
               <p className="mt-2 text-xs leading-5 text-gray-500">{status.description}</p>
             </div>
+
+            {/* TIMER MUNDUR (hanya saat pending) */}
+            {isPending && (
+              <PaymentCountdown
+                expiresAt={transaction.expiresAt || transaction.expiredAt || null}
+              />
+            )}
 
             {/* POLLING STATUS (hanya saat pending dan pakai Casaku aktif) */}
             {isPending && transaction.casakuTransactionId && !useStaticQris && (

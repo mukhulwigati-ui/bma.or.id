@@ -10,6 +10,7 @@ import {
   getDonationByTransactionId,
   settleCasakuWebhook,
 } from '@/lib/payments/casaku-settlement';
+import { notifyDonationSuccess } from '@/lib/payments/casaku-whatsapp';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -642,6 +643,9 @@ export async function POST(request: Request) {
     // Callback ulang: kredit sudah dipastikan oleh settlement,
     // tetapi Sheets dan WhatsApp tidak boleh terkirim dua kali.
     if (alreadySuccess) {
+      // Idempoten: hanya terkirim jika sebelumnya belum berhasil terkirim.
+      await notifyDonationSuccess(settled._id);
+
       console.log(
         'CASAKU TRANSACTION ALREADY PROCESSED:',
         orderId
@@ -699,16 +703,9 @@ export async function POST(request: Request) {
     // 15. WHATSAPP NOTIFICATION
     // ========================================================
 
-    await sendWhatsAppNotification({
-      phone: donorPhone,
-      name: donorName,
-      orderId,
-      program: cleanString(finalProgram.title),
-      amount: donationAmount,
-      method: paymentMethod,
-      date: currentDate,
-      time: currentTime,
-    });
+    const whatsapp = await notifyDonationSuccess(settled._id);
+
+    console.log('CASAKU WHATSAPP:', whatsapp);
 
     // ========================================================
     // 16. SELESAI

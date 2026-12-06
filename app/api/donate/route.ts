@@ -4,6 +4,7 @@ import {
   createClient as createSupabaseAdminClient,
 } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
+import { resolveReferral } from "@/lib/fundraiser/server";
 import { cookies } from "next/headers";
 import { randomUUID } from "node:crypto";
 
@@ -514,10 +515,23 @@ async function insertSupabaseDonation({
   // Fallback: Jika userId kosong tapi donatur mengisi email, cari ID-nya via Admin API
   if (!resolvedUserId && donorEmail && supabaseAdmin) {
     try {
-      const { data: userData } = await supabaseAdmin.auth.admin.listUsers();
-      const matchedUser = userData?.users?.find(
-        (u) => u.email?.toLowerCase() === donorEmail.toLowerCase()
-      );
+      // listUsers() hanya mengembalikan 50 user per halaman; telusuri semua halaman.
+      let matchedUser: { id: string } | undefined;
+
+      for (let page = 1; page <= 50 && !matchedUser; page++) {
+        const { data: pageData, error: pageError } =
+          await supabaseAdmin.auth.admin.listUsers({ page, perPage: 200 });
+
+        if (pageError) throw pageError;
+
+        const users = pageData?.users ?? [];
+
+        matchedUser = users.find(
+          (u) => u.email?.toLowerCase() === donorEmail.toLowerCase()
+        );
+
+        if (users.length < 200) break;
+      }
       if (matchedUser) {
         resolvedUserId = matchedUser.id;
       }
@@ -689,8 +703,21 @@ export async function POST(request: Request) {
     const normalizedCategory =
       cleanText(category, 100) || "Kemanusiaan";
 
-    const normalizedFundraiserPhone =
-      normalizePhone(fundraiserPhone);
+    // Kode referral (?ref=budi) diterjemahkan ke nomor fundraiser.
+    let normalizedFundraiserPhone = "";
+
+    try {
+      normalizedFundraiserPhone = await resolveReferral(
+        request,
+        fundraiserPhone,
+        normalizedPhone
+      );
+    } catch (referralError) {
+      console.error(
+        "[BMA] Gagal membaca referral:",
+        referralError
+      );
+    }
 
     const normalizedSlug =
       cleanText(slug, 300);

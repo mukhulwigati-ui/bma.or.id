@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@sanity/client';
 import { createClient as createSupabaseAdminClient } from '@supabase/supabase-js';
 import { createServerClient } from '@supabase/ssr';
+import { resolveReferral } from '@/lib/fundraiser/server';
 import { cookies } from 'next/headers';
 import { randomBytes } from 'node:crypto';
 
@@ -342,10 +343,23 @@ async function syncDonationToSupabase({
   // Fallback: Cari user berdasarkan email jika sesi cookie tidak terbaca
   if (!resolvedUserId && donorEmail && supabaseAdmin) {
     try {
-      const { data: userData } = await supabaseAdmin.auth.admin.listUsers();
-      const matchedUser = userData?.users?.find(
-        (u) => u.email?.toLowerCase() === donorEmail.toLowerCase()
-      );
+      // listUsers() hanya mengembalikan 50 user per halaman; telusuri semua halaman.
+      let matchedUser: { id: string } | undefined;
+
+      for (let page = 1; page <= 50 && !matchedUser; page++) {
+        const { data: pageData, error: pageError } =
+          await supabaseAdmin.auth.admin.listUsers({ page, perPage: 200 });
+
+        if (pageError) throw pageError;
+
+        const users = pageData?.users ?? [];
+
+        matchedUser = users.find(
+          (u) => u.email?.toLowerCase() === donorEmail.toLowerCase()
+        );
+
+        if (users.length < 200) break;
+      }
       if (matchedUser) {
         resolvedUserId = matchedUser.id;
       }
@@ -850,10 +864,23 @@ export async function POST(request: Request) {
       body.whatsapp
     );
 
-    const fundraiserPhone = cleanPhoneNumber(
-      body.fundraiserPhone ||
-      body.referral
-    );
+    // Link fundraiser memakai KODE referral (mis. ?ref=budi), bukan nomor HP.
+    // Mengambil hanya angka dari kode membuat komisi tidak pernah tercatat,
+    // jadi kode diterjemahkan ke nomor fundraiser lewat resolveReferral.
+    let fundraiserPhone = '';
+
+    try {
+      fundraiserPhone = await resolveReferral(
+        request,
+        body.fundraiserPhone || body.referral,
+        donorPhone
+      );
+    } catch (referralError) {
+      console.error(
+        '[BMA Checkout] Gagal membaca referral:',
+        getErrorMessage(referralError)
+      );
+    }
 
     const amount = cleanNumber(
       body.amount ?? body.nominal
