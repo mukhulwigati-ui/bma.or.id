@@ -50,7 +50,7 @@ const css = `
 
     #bma-receipt .head { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 28px 32px; background: #102a43; color: #fff; }
     #bma-receipt .brand { display: flex; align-items: center; gap: 14px; }
-    #bma-receipt .logo { width: 52px; height: 52px; border-radius: 14px; background: #d7b66a; color: #102a43; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 15px; }
+    #bma-receipt .logo { width: 56px; height: 56px; padding: 5px; border-radius: 14px; background: #fff; object-fit: contain; flex-shrink: 0; }
     #bma-receipt .org { font-size: 18px; font-weight: 700; }
     #bma-receipt .site { margin-top: 4px; font-size: 11px; color: #cbd5e1; }
     #bma-receipt .doc { text-align: right; }
@@ -94,7 +94,7 @@ export default function ReceiptPrint({ receipt }: { receipt: any }) {
       <div className="card">
         <div className="head">
           <div className="brand">
-            <div className="logo">{SITE_SHORT_NAME}</div>
+            <img className="logo" src="/image/logo.png" alt={`Logo ${SITE_SHORT_NAME}`} />
             <div>
               <p className="org">{SITE_NAME}</p>
               <p className="site">{SITE_DOMAIN} • {SITE_LOCATION}</p>

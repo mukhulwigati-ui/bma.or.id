@@ -71,8 +71,19 @@ export default function KuitansiPage() {
     if (!receipt) return;
     const done = () => setReceipt(null);
     window.addEventListener('afterprint', done, { once: true });
-    const id = window.setTimeout(() => window.print(), 100);
+    // Tunggu logo siap; kalau gagal dimuat, tetap cetak.
+    let cancelled = false;
+    let id: number | undefined;
+    const logo = new Image();
+    logo.src = '/image/logo.png';
+    logo
+      .decode()
+      .catch(() => {})
+      .then(() => {
+        if (!cancelled) id = window.setTimeout(() => window.print(), 100);
+      });
     return () => {
+      cancelled = true;
       window.clearTimeout(id);
       window.removeEventListener('afterprint', done);
     };
