@@ -13,6 +13,7 @@ import { useRouter } from 'next/navigation';
 import { normalizePhone } from '@/lib/fundraiser/core';
 import { ensureProfile, getCurrentUser, loginUrl } from '@/lib/member';
 import {
+  AlertTriangle,
   ArrowLeft,
   CheckCircle2,
   Loader2,
@@ -28,6 +29,9 @@ const SITE_NAME = 'Baitul Maal Al Muttaqin';
 const SITE_SHORT_NAME = 'BMA';
 const SITE_DOMAIN = 'bma.or.id';
 const SITE_LOCATION = 'Jepara';
+
+const PHONE_CHANGE_WARNING =
+  'Mengganti nomor dapat membuat riwayat komisi nomor lama tidak tampil dan perlu verifikasi ulang.';
 
 export default function PengaturanPage() {
   const [profile, setProfile] =
@@ -47,6 +51,9 @@ export default function PengaturanPage() {
 
   const [message, setMessage] =
     useState('');
+
+  const [errorMessage, setErrorMessage] = useState('');
+  const [needPhoneConfirm, setNeedPhoneConfirm] = useState(false);
 
   const [nickname, setNickname] = useState('');
   const [bankName, setBankName] = useState('');
@@ -95,8 +102,13 @@ export default function PengaturanPage() {
         loaded = true;
 
         if (data.phone) {
-          const stats = await fetch('/api/fundraiser/stats', { cache: 'no-store' }).then((r) => r.json());
-          if (active) setReferralCode(stats?.referralCode || '');
+          try {
+            const stats = await fetch('/api/fundraiser/stats', { cache: 'no-store' }).then((r) => r.json());
+            if (active) setReferralCode(stats?.referralCode || '');
+          } catch (e) {
+            // Gagal ambil kode referral tidak boleh menggagalkan halaman.
+            console.error('Gagal memuat kode referral:', e);
+          }
         }
       } catch (error) {
         console.error('Gagal memuat profil:', error);
@@ -117,10 +129,10 @@ export default function PengaturanPage() {
   // ============================================================
   // SAVE PROFILE
   // ============================================================
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const save = async (phoneConfirmed: boolean) => {
     setSaving(true);
     setMessage('');
+    setErrorMessage('');
     if (timer.current) clearTimeout(timer.current);
 
     try {
@@ -140,13 +152,18 @@ export default function PengaturanPage() {
         throw new Error('Lengkapi ketiga data rekening, atau kosongkan semuanya.');
       }
 
-      if (
-        profile?.phone &&
-        normalizePhone(profile.phone).international !== normalizePhone(cleanPhone).international &&
-        !confirm('Mengganti nomor dapat membuat riwayat komisi nomor lama tidak tampil dan perlu verifikasi ulang. Lanjutkan?')
-      ) {
-        return;
+      // Konfirmasi ganti nomor ditampilkan di halaman (bukan window.confirm),
+      // karena confirm() sering diblokir di browser dalam aplikasi/WebView
+      // sehingga tombol simpan terlihat "tidak bereaksi".
+      if (profile?.phone && !phoneConfirmed) {
+        const oldNumber = normalizePhone(profile.phone).international || profile.phone;
+        const newNumber = cleanPhone ? normalizePhone(cleanPhone).international || cleanPhone : '';
+        if (oldNumber !== newNumber) {
+          setNeedPhoneConfirm(true);
+          return;
+        }
       }
+      setNeedPhoneConfirm(false);
 
       const values = {
         name: name.trim(),
@@ -157,29 +174,54 @@ export default function PengaturanPage() {
         account_number: bank[2],
       };
 
-      const { error } = await supabase
+      // UPDATE lebih aman daripada UPSERT: upsert butuh izin INSERT *dan* UPDATE (RLS),
+      // sedangkan profil sudah dibuat oleh ensureProfile saat halaman dimuat.
+      const { data: updated, error: updateError } = await supabase
         .from('profiles')
-        .upsert({ id: user.id, email: user.email, ...values, updated_at: new Date().toISOString() });
-      if (error) throw error;
+        .update(values)
+        .eq('id', user.id)
+        .select('id');
+
+      if (updateError) throw updateError;
+
+      if (!updated || updated.length === 0) {
+        // Tidak ada baris yang terubah: profil belum ada, atau RLS menolak update.
+        const { error: insertError } = await supabase
+          .from('profiles')
+          .insert({ id: user.id, email: user.email, ...values });
+        if (insertError) throw insertError;
+      }
 
       setPhone(cleanPhone);
       setProfile((prev: any) => ({ ...prev, ...values }));
 
       let warning = '';
       if (cleanPhone) {
-        const res = await fetch('/api/fundraiser/sync', { method: 'POST' });
-        const sync = await res.json().catch(() => ({}));
-        if (res.ok) setReferralCode(sync.referralCode || referralCode);
-        else warning = ` Akun fundraiser belum tersinkron: ${sync.message || 'coba lagi nanti.'}`;
+        try {
+          const res = await fetch('/api/fundraiser/sync', { method: 'POST' });
+          const sync = await res.json().catch(() => ({}));
+          if (res.ok) setReferralCode(sync.referralCode || referralCode);
+          else warning = ` Akun fundraiser belum tersinkron: ${sync.message || 'coba lagi nanti.'}`;
+        } catch {
+          warning = ' Akun fundraiser belum tersinkron: koneksi bermasalah, coba lagi nanti.';
+        }
       }
 
       setMessage(`Pengaturan akun berhasil disimpan.${warning}`);
       if (!warning) timer.current = setTimeout(() => setMessage(''), 3000);
     } catch (err: any) {
-      alert('Gagal menyimpan: ' + (err?.message || 'Terjadi kesalahan.'));
+      console.error('Gagal menyimpan profil:', err);
+      const detail = [err?.message, err?.details, err?.hint].filter(Boolean).join(' — ');
+      setErrorMessage(`Gagal menyimpan: ${detail || 'Terjadi kesalahan.'}`);
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+    save(false);
   };
 
   // ============================================================
@@ -397,9 +439,10 @@ export default function PengaturanPage() {
               <input
                 type="tel"
                 value={phone}
-                onChange={(e) =>
-                  setPhone(e.target.value)
-                }
+                onChange={(e) => {
+                  setPhone(e.target.value);
+                  setNeedPhoneConfirm(false);
+                }}
                 placeholder="Contoh: 081234567890"
                 className="w-full h-11 pl-10 pr-4 bg-[#f8f8f6] border border-slate-200 text-[11px] font-semibold text-slate-800 placeholder:text-slate-400 outline-none transition focus:bg-white focus:border-[#073f2e]"
               />
@@ -450,6 +493,49 @@ export default function PengaturanPage() {
             <input type="text" value={accountName} onChange={(e) => setAccountName(e.target.value)} placeholder="Sesuai buku rekening" maxLength={80}
               className="mt-1.5 w-full h-11 px-3.5 bg-[#f8f8f6] border border-slate-200 text-[11px] font-semibold text-slate-800 placeholder:text-slate-400 outline-none transition focus:bg-white focus:border-[#073f2e]" />
           </label>
+
+          {/* PHONE CHANGE CONFIRMATION */}
+          {needPhoneConfirm && (
+            <div className="border border-amber-200 bg-amber-50 p-3" role="alert">
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+                <p className="text-[9px] font-semibold leading-relaxed text-amber-800">
+                  {PHONE_CHANGE_WARNING} Lanjutkan?
+                </p>
+              </div>
+              <div className="mt-3 flex gap-2">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => save(true)}
+                  className="flex-1 h-9 bg-[#073f2e] text-white text-[9px] font-bold uppercase tracking-wider disabled:bg-slate-300"
+                >
+                  Ya, Lanjutkan
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => setNeedPhoneConfirm(false)}
+                  className="flex-1 h-9 border border-slate-300 bg-white text-slate-600 text-[9px] font-bold uppercase tracking-wider"
+                >
+                  Batal
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* ERROR MESSAGE */}
+          {errorMessage && (
+            <div className="flex items-start gap-3 bg-red-50 border border-red-100 p-3" role="alert">
+
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
+
+              <p className="text-[9px] font-semibold leading-relaxed text-red-700 break-words">
+                {errorMessage}
+              </p>
+
+            </div>
+          )}
 
           {/* SUCCESS MESSAGE */}
           {message && (
