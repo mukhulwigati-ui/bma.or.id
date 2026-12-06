@@ -217,6 +217,10 @@ function normalizeCasakuStatus(
       "settlement",
       "settled",
       "completed",
+      "berhasil",
+      "sukses",
+      "lunas",
+      "done",
     ].includes(status)
   ) {
     return "paid";
@@ -232,7 +236,22 @@ function normalizeCasakuStatus(
     return "cancel";
   }
 
-  if (status === "pending") {
+  if (["failed", "failure"].includes(status)) {
+    return "failed";
+  }
+
+  if (
+    [
+      "pending",
+      "unpaid",
+      "waiting",
+      "created",
+      "active",
+      "process",
+      "processing",
+      "menunggu",
+    ].includes(status)
+  ) {
     return "pending";
   }
 
@@ -274,14 +293,45 @@ function getDonationAmount(
   return safeNumber(transaction.amount);
 }
 
-function getExpectedPaymentAmount(
+// Casaku bisa mengembalikan nominal dasar (amount) ATAU nominal + kode unik
+// (totalAmount). Keduanya adalah nominal sah untuk transaksi yang sama,
+// jadi keduanya diterima. Verifikasi tetap terikat ke transactionId Casaku.
+function getAcceptablePaymentAmounts(
   transaction: DonationTransaction
-): number {
-  return firstPositiveNumber(
-    transaction.totalAmount,
-    transaction.paymentAmount,
-    transaction.amount
+): number[] {
+  return Array.from(
+    new Set(
+      [
+        transaction.totalAmount,
+        transaction.paymentAmount,
+        transaction.amount,
+      ]
+        .map(safeNumber)
+        .filter((value) => value > 0)
+    )
   );
+}
+
+function assertPaymentAmountMatches(
+  transaction: DonationTransaction,
+  receivedAmount: number
+): void {
+  const acceptable =
+    getAcceptablePaymentAmounts(transaction);
+
+  if (acceptable.length === 0) {
+    throw new Error(
+      "Nominal pembayaran transaksi tidak valid."
+    );
+  }
+
+  if (!acceptable.includes(receivedAmount)) {
+    throw new Error(
+      `Nominal pembayaran tidak cocok. Tersimpan: ${acceptable.join(
+        " / "
+      )}, Casaku: ${receivedAmount}.`
+    );
+  }
 }
 
 function requireRevision(
@@ -831,17 +881,8 @@ async function markTransactionSuccess(
   const donationAmount =
     getDonationAmount(transaction);
 
-  const expectedAmount =
-    getExpectedPaymentAmount(transaction);
-
   if (donationAmount <= 0) {
     throw new Error("Nominal donasi tidak valid.");
-  }
-
-  if (expectedAmount <= 0) {
-    throw new Error(
-      "Nominal pembayaran transaksi tidak valid."
-    );
   }
 
   if (result.amount <= 0) {
@@ -850,11 +891,10 @@ async function markTransactionSuccess(
     );
   }
 
-  if (result.amount !== expectedAmount) {
-    throw new Error(
-      `Nominal pembayaran tidak cocok. Tersimpan: ${expectedAmount}, Casaku: ${result.amount}.`
-    );
-  }
+  assertPaymentAmountMatches(
+    transaction,
+    result.amount
+  );
 
   const latest = await getDonationById(
     transaction._id
@@ -981,21 +1021,10 @@ export async function settleCasakuWebhook({
 
   assertCasakuProvider(transaction);
 
-  const expectedAmount = getExpectedPaymentAmount(
-    transaction
+  assertPaymentAmountMatches(
+    transaction,
+    receivedAmount
   );
-
-  if (expectedAmount <= 0) {
-    throw new Error(
-      "Nominal pembayaran yang tersimpan tidak valid."
-    );
-  }
-
-  if (receivedAmount !== expectedAmount) {
-    throw new Error(
-      `Nominal pembayaran tidak cocok. Tersimpan: ${expectedAmount}, Casaku: ${receivedAmount}.`
-    );
-  }
 
   await markTransactionSuccess(transaction, {
     status: "paid",
@@ -1594,6 +1623,15 @@ export async function verifyAndSyncCasakuTransaction(
   const checkResult = await checkCasakuTransaction(
     casakuTransactionId
   );
+
+  console.log("[CASAKU VERIFY] Respons Casaku:", {
+    orderId: transaction.orderId,
+    casakuTransactionId,
+    casakuStatus: checkResult.status,
+    casakuAmount: checkResult.amount,
+    storedAmounts: getAcceptablePaymentAmounts(transaction),
+    bmaStatus: currentStatus,
+  });
 
   try {
     await paymentSanityClient

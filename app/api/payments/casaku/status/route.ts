@@ -69,15 +69,11 @@ function getPaymentStatus(value: unknown): string {
     return "expired";
   }
 
-  if (
-    [
-      "cancel",
-      "cancelled",
-      "canceled",
-      "failed",
-      "failure",
-    ].includes(status)
-  ) {
+  if (["cancel", "cancelled", "canceled"].includes(status)) {
+    return "cancel";
+  }
+
+  if (["failed", "failure"].includes(status)) {
     return "failed";
   }
 
@@ -198,13 +194,26 @@ export async function POST(request: Request) {
     // 5. NORMALIZE FINAL BMA STATUS
     // --------------------------------------------------------
 
-    const paymentStatus = getPaymentStatus(
-      result.status
+    // Status BMA (hasil sinkronisasi) dan status mentah Casaku adalah
+    // dua hal berbeda. Untuk expired/cancel, tampilkan status aslinya
+    // agar UI tidak salah membaca.
+    const providerStatus = normalizeStatus(
+      result.casakuStatus
     );
 
-    const providerStatus = normalizeStatus(
-      result.status
-    );
+    let paymentStatus = getPaymentStatus(result.status);
+
+    if (paymentStatus === "failed") {
+      const providerNormalized =
+        getPaymentStatus(providerStatus);
+
+      if (
+        providerNormalized === "expired" ||
+        providerNormalized === "cancel"
+      ) {
+        paymentStatus = providerNormalized;
+      }
+    }
 
     let message =
       "Status transaksi berhasil diperiksa.";
@@ -216,7 +225,10 @@ export async function POST(request: Request) {
         "Pembayaran masih menunggu konfirmasi Casaku.";
     } else if (paymentStatus === "expired") {
       message = "Transaksi telah kedaluwarsa.";
-    } else if (paymentStatus === "failed") {
+    } else if (
+      paymentStatus === "failed" ||
+      paymentStatus === "cancel"
+    ) {
       message =
         "Transaksi dibatalkan atau gagal.";
     }
@@ -249,6 +261,7 @@ export async function POST(request: Request) {
       transactionId,
       orderId: transaction.orderId || null,
       status: paymentStatus,
+      casakuStatus: providerStatus,
       providerStatus,
       paymentStatus,
       paidAt: transaction.paidAt || null,

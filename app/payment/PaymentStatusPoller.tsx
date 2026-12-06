@@ -30,7 +30,9 @@ function getTerminalStatus(value: unknown): PollStatus | null {
     return 'expired';
   }
 
-  if (['cancel', 'cancelled', 'canceled'].includes(status)) {
+  if (
+    ['cancel', 'cancelled', 'canceled', 'failed', 'failure'].includes(status)
+  ) {
     return 'cancel';
   }
 
@@ -46,6 +48,7 @@ export default function PaymentStatusPoller({
   );
 
   const [checking, setChecking] = useState(false);
+  const [errorDetail, setErrorDetail] = useState('');
   const [message, setMessage] = useState(
     'Memeriksa status pembayaran...'
   );
@@ -140,10 +143,13 @@ export default function PaymentStatusPoller({
 
         if (stopped) return;
 
-        // Mendukung respons status maupun casakuStatus.
+        setErrorDetail('');
+
+        // Status final BMA (hasil sinkronisasi) didahulukan.
         const returnedStatus =
-          json.casakuStatus ??
           json.status ??
+          json.paymentStatus ??
+          json.casakuStatus ??
           json.data?.status;
 
         const terminalStatus =
@@ -192,11 +198,26 @@ export default function PaymentStatusPoller({
           error
         );
 
-        setMessage(
+        const isAbort =
+          error instanceof Error && error.name === 'AbortError';
+
+        // Pesan dari server (mis. nominal tidak cocok) ditampilkan apa adanya,
+        // jangan disamarkan sebagai "koneksi terganggu".
+        const isServerError =
           error instanceof Error &&
-            error.name === 'AbortError'
+          !isAbort &&
+          !(error instanceof TypeError);
+
+        setMessage(
+          isAbort
             ? 'Pemeriksaan timeout. Mencoba kembali...'
-            : 'Koneksi terganggu. Mencoba kembali...'
+            : isServerError
+              ? 'Pembayaran belum bisa diverifikasi. Mencoba kembali...'
+              : 'Koneksi terganggu. Mencoba kembali...'
+        );
+
+        setErrorDetail(
+          isServerError && error instanceof Error ? error.message : ''
         );
       } finally {
         clearTimeout(requestTimeout);
@@ -271,6 +292,12 @@ export default function PaymentStatusPoller({
           {message}
         </p>
       </div>
+
+      {errorDetail && (
+        <p className="mt-2 break-words text-xs font-medium text-red-700">
+          {errorDetail}
+        </p>
+      )}
 
       <p className="mt-1 text-xs text-amber-700">
         Status akan diperbarui otomatis.

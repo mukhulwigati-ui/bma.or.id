@@ -66,7 +66,7 @@ function isExpiredStatus(status?: string) {
 }
 
 function isCancelledStatus(status?: string) {
-  return ["cancel", "cancelled", "canceled"].includes(normalizeStatus(status));
+  return ["cancel", "cancelled", "canceled", "failed", "failure"].includes(normalizeStatus(status));
 }
 
 function getStatus(status?: string) {
