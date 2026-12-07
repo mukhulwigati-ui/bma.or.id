@@ -251,66 +251,43 @@ export default function PaymentStatusPoller({
     };
   }, [casakuTransactionId, initialStatus]);
 
-  if (status === 'success') {
-    return (
-      <div className="mt-4 rounded-xl border border-green-200 bg-green-50 p-4 text-center">
-        <p className="text-sm font-bold text-green-800">
-          Pembayaran berhasil terdeteksi!
-        </p>
-        <p className="mt-1 text-xs text-green-700">
-          Memperbarui halaman pembayaran...
-        </p>
-      </div>
-    );
-  }
+  // Pesan teknis dari server (mis. bentrok revisi Sanity) sengaja
+  // tidak ditampilkan ke donatur. Cukup tercatat di console.
+  void errorDetail;
 
-  if (status === 'expired') {
-    return (
-      <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-4 text-center">
-        <p className="text-sm font-semibold text-red-800">
-          Transaksi kedaluwarsa
-        </p>
-        <p className="mt-1 text-xs text-red-700">
-          Memperbarui halaman. Silakan buat transaksi pembayaran baru.
-        </p>
-      </div>
-    );
-  }
+  const retrying = message.includes('Mencoba kembali');
 
-  if (status === 'cancel') {
-    return (
-      <div className="mt-4 rounded-xl border border-gray-200 bg-gray-50 p-4 text-center">
-        <p className="text-sm font-semibold text-gray-800">
-          Transaksi dibatalkan
-        </p>
-        <p className="mt-1 text-xs text-gray-600">
-          Memperbarui halaman pembayaran...
-        </p>
-      </div>
-    );
-  }
+  const label =
+    status === 'success'
+      ? 'Pembayaran diterima'
+      : status === 'expired'
+        ? 'Transaksi kedaluwarsa'
+        : status === 'cancel'
+          ? 'Transaksi dibatalkan'
+          : retrying
+            ? 'Memeriksa ulang'
+            : 'Menunggu pembayaran';
+
+  const dotClass =
+    status === 'success'
+      ? 'bg-[#1F7A4D]'
+      : status === 'pending'
+        ? 'bg-[#C9A227] motion-safe:animate-pulse'
+        : 'bg-[#98A2B3]';
 
   return (
-    <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-center">
-      <div className="flex items-center justify-center gap-2">
-        {checking && (
-          <div className="h-4 w-4 animate-spin rounded-full border-2 border-amber-600 border-t-transparent" />
-        )}
-
-        <p className="text-sm font-medium text-amber-800">
-          {message}
-        </p>
-      </div>
-
-      {errorDetail && (
-        <p className="mt-2 break-words text-xs font-medium text-red-700">
-          {errorDetail}
-        </p>
+    <span
+      role="status"
+      className="inline-flex items-center gap-2 text-sm font-medium text-[#344054]"
+    >
+      <span
+        className={`h-2 w-2 rounded-full ${dotClass}`}
+        aria-hidden="true"
+      />
+      {label}
+      {status === 'pending' && checking && (
+        <span className="sr-only">Sedang memeriksa</span>
       )}
-
-      <p className="mt-1 text-xs text-amber-700">
-        Status akan diperbarui otomatis.
-      </p>
-    </div>
+    </span>
   );
 }

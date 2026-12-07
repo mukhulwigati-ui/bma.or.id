@@ -27,6 +27,9 @@ const BANKS = {
   },
 };
 
+// Nomor WhatsApp admin BMA untuk bantuan dan konfirmasi manual.
+const ADMIN_WHATSAPP = "6288808691230";
+
 type PaymentTransaction = {
   orderId?: string;
   casakuTransactionId?: string;
@@ -46,6 +49,10 @@ type PaymentTransaction = {
   accountName?: string;
   accountNumber?: string;
 };
+
+// ---------------------------------------------------------------------------
+// Helper
+// ---------------------------------------------------------------------------
 
 function formatRupiah(value?: number) {
   return new Intl.NumberFormat("id-ID", {
@@ -68,7 +75,9 @@ function isExpiredStatus(status?: string) {
 }
 
 function isCancelledStatus(status?: string) {
-  return ["cancel", "cancelled", "canceled", "failed", "failure"].includes(normalizeStatus(status));
+  return ["cancel", "cancelled", "canceled", "failed", "failure"].includes(
+    normalizeStatus(status)
+  );
 }
 
 // String tanpa zona waktu dianggap WIB (+07:00), konsisten dengan PaymentCountdown.
@@ -80,43 +89,24 @@ function parseExpiry(value?: string | null): number {
   return new Date(iso).getTime();
 }
 
-function getStatus(status?: string) {
-  if (isPaidStatus(status)) {
-    return {
-      label: "Pembayaran Berhasil",
-      description: "Alhamdulillah, pembayaran donasi Anda telah kami terima. Terima kasih atas kebaikan Anda.",
-      color: "bg-green-100 text-green-800",
-    };
-  }
-  if (isExpiredStatus(status)) {
-    return {
-      label: "Pembayaran Kedaluwarsa",
-      description: "Masa berlaku transaksi ini telah berakhir.",
-      color: "bg-red-100 text-red-700",
-    };
-  }
-  if (isCancelledStatus(status)) {
-    return {
-      label: "Transaksi Dibatalkan",
-      description: "Transaksi ini telah dibatalkan.",
-      color: "bg-gray-100 text-gray-700",
-    };
-  }
-  return {
-    label: "Menunggu Pembayaran",
-    description: "Silakan selesaikan pembayaran Anda.",
-    color: "bg-amber-100 text-amber-800",
-  };
-}
-
 function getBank(transaction: PaymentTransaction) {
-  const accountId = (transaction.accountId || transaction.paymentAccountId || "").toLowerCase();
+  const accountId = (
+    transaction.accountId ||
+    transaction.paymentAccountId ||
+    ""
+  ).toLowerCase();
   const bankName = (transaction.bankName || "").toLowerCase();
 
-  if (accountId === "f973cc9c-43c3-45be-8f5e-467aabaa5ba2" || bankName.includes("bri")) {
+  if (
+    accountId === "f973cc9c-43c3-45be-8f5e-467aabaa5ba2" ||
+    bankName.includes("bri")
+  ) {
     return BANKS.bri;
   }
-  if (accountId === "fd26cd98-72fc-4cc7-bcda-b02a76777868" || bankName.includes("bsi")) {
+  if (
+    accountId === "fd26cd98-72fc-4cc7-bcda-b02a76777868" ||
+    bankName.includes("bsi")
+  ) {
     return BANKS.bsi;
   }
   if (transaction.accountNumber) {
@@ -128,6 +118,41 @@ function getBank(transaction: PaymentTransaction) {
   }
   return null;
 }
+
+// ---------------------------------------------------------------------------
+// Potongan tampilan kecil
+// ---------------------------------------------------------------------------
+
+const buttonClass =
+  "block w-full rounded-2xl bg-[#0E3B2B] px-5 py-3.5 text-center text-sm font-semibold text-white transition hover:bg-[#0A2E21] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0E3B2B]";
+
+function Shell({ children }: { children: React.ReactNode }) {
+  return (
+    <main className="min-h-screen w-full bg-[#F4F6F2] px-4 py-8">
+      <div className="mx-auto w-full max-w-sm">
+        <a
+          href="/"
+          className="mb-5 block text-center text-sm font-semibold tracking-tight text-[#0E3B2B] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0E3B2B]"
+        >
+          Baitul Maal Al Muttaqin
+        </a>
+        {children}
+      </div>
+    </main>
+  );
+}
+
+function Card({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="rounded-3xl bg-white p-6 shadow-sm ring-1 ring-black/5">
+      {children}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Halaman
+// ---------------------------------------------------------------------------
 
 export default async function PaymentPage({
   searchParams,
@@ -164,25 +189,26 @@ export default async function PaymentPage({
     { orderId }
   )) as PaymentTransaction | null;
 
+  // ------------------------------------------------------------------
+  // Tidak ditemukan
+  // ------------------------------------------------------------------
   if (!transaction) {
     return (
-      <main className="min-h-screen w-full bg-gray-50 px-4 py-6">
-        <div className="mx-auto w-full max-w-md">
-          <div className="rounded-2xl border border-gray-100 bg-white p-6 text-center shadow-sm">
-            <div className="mb-4 text-4xl">🔎</div>
-            <h1 className="text-xl font-bold text-gray-900">Transaksi Tidak Ditemukan</h1>
-            <p className="mt-3 text-sm leading-6 text-gray-600">
-              Kami tidak menemukan transaksi dengan nomor pesanan tersebut.
+      <Shell>
+        <Card>
+          <div className="text-center">
+            <h1 className="text-lg font-semibold text-[#101828]">
+              Transaksi tidak ditemukan
+            </h1>
+            <p className="mt-2 text-sm text-[#667085]">
+              Periksa kembali nomor pesanan Anda.
             </p>
-            <a
-              href="/"
-              className="mt-6 inline-block rounded-xl bg-green-700 px-6 py-3 text-sm font-semibold text-white transition hover:bg-green-800"
-            >
-              Kembali ke Beranda
+            <a href="/" className={`${buttonClass} mt-6`}>
+              Kembali ke beranda
             </a>
           </div>
-        </div>
-      </main>
+        </Card>
+      </Shell>
     );
   }
 
@@ -191,27 +217,27 @@ export default async function PaymentPage({
   const isExpired = isExpiredStatus(transactionStatus);
   const isCancelled = isCancelledStatus(transactionStatus);
   const isPending = !isPaid && !isExpired && !isCancelled;
-  const status = getStatus(transactionStatus);
 
-  const method = (transaction.gatewayPaymentMethod || transaction.paymentMethod || "qris").toLowerCase();
+  const method = (
+    transaction.gatewayPaymentMethod ||
+    transaction.paymentMethod ||
+    "qris"
+  ).toLowerCase();
   const isQris = method === "qris";
   const bank = !isQris ? getBank(transaction) : null;
   const total = transaction.totalAmount || transaction.amount || 0;
+  const donorName = transaction.donorName || "Hamba Allah";
 
-  // Satu sumber waktu kedaluwarsa untuk timer dan tampilan batas waktu.
   const expiryValue = transaction.expiresAt || transaction.expiredAt || null;
   const expiryMs = parseExpiry(expiryValue);
-  const expiryDisplay = Number.isFinite(expiryMs)
-    ? new Date(expiryMs).toLocaleString("id-ID", {
-        dateStyle: "long",
-        timeStyle: "short",
-        timeZone: "Asia/Jakarta",
-      })
-    : null;
+  const hasExpiry = Number.isFinite(expiryMs);
 
   // Waktu server saat render, untuk koreksi jam perangkat donatur.
   const serverNow = Date.now();
 
+  // ------------------------------------------------------------------
+  // Gambar QR
+  // ------------------------------------------------------------------
   let qrImageDataUrl: string | null = null;
   let qrGenerationError = false;
 
@@ -229,281 +255,241 @@ export default async function PaymentPage({
     }
   }
 
-  // Tentukan apakah menggunakan QRIS Statis (jika string dinamis Casaku kosong atau error)
-  const useStaticQris = isQris && isPending && (!transaction.qrString || qrGenerationError);
+  // QRIS statis dipakai bila QR dinamis Casaku kosong atau gagal dibuat.
+  const useStaticQris =
+    isQris && isPending && (!transaction.qrString || qrGenerationError);
 
-  // Link WhatsApp untuk konfirmasi manual jika menggunakan QRIS statis
-  const adminWhatsAppNumber = "6288808691230"; // Ganti dengan nomor WhatsApp Admin BMA Anda
   const waMessage = encodeURIComponent(
-    `Halo Admin BMA, saya ingin konfirmasi pembayaran donasi.\n\nNomor Invoice: ${transaction.orderId}\nNama Donatur: ${transaction.donorName || "Hamba Allah"}\nNominal: ${formatRupiah(total)}\n\n(Bukti transfer dilampirkan)`
+    `Halo Admin BMA, saya ingin konfirmasi pembayaran donasi.\n\nNomor transaksi: ${transaction.orderId}\nNama: ${donorName}\nNominal: ${formatRupiah(total)}\n\n(Bukti transfer dilampirkan)`
   );
-  const waConfirmationLink = `https://wa.me/${adminWhatsAppNumber}?text=${waMessage}`;
+  const waLink = `https://wa.me/${ADMIN_WHATSAPP}?text=${waMessage}`;
 
-  // QRIS ditampilkan paling atas saat menunggu pembayaran, supaya donatur
-  // langsung melihat kodenya tanpa perlu menggulir halaman.
-  const showQrisFirst = isPending && isQris;
-
-  const countdownNode = (
-    <PaymentCountdown expiresAt={expiryValue} serverNow={serverNow} />
-  );
-
-  const pollerNode =
+  const poller =
     isPending && transaction.casakuTransactionId && !useStaticQris ? (
       <PaymentStatusPoller
         casakuTransactionId={transaction.casakuTransactionId}
         initialStatus={transaction.status}
       />
-    ) : null;
+    ) : (
+      <span className="text-sm font-medium text-[#344054]">
+        Menunggu pembayaran
+      </span>
+    );
 
-  const qrisSection = (
-    <div className="text-center">
-      <h2 className="text-base font-bold text-gray-900">
-        {useStaticQris ? "Scan QRIS Statis (Manual)" : "Scan QRIS untuk Membayar"}
-      </h2>
-      <p className="mt-1 text-xs leading-5 text-gray-500">
-        {useStaticQris
-          ? "Gateway otomatis sedang offline. Silakan scan QRIS di bawah ini, lalu lakukan konfirmasi."
-          : "Gunakan aplikasi pembayaran atau mobile banking yang mendukung QRIS."}
-      </p>
+  // ------------------------------------------------------------------
+  // Berhasil
+  // ------------------------------------------------------------------
+  if (isPaid) {
+    return (
+      <Shell>
+        <Card>
+          <div className="text-center">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#E6F4EC] text-2xl text-[#1F7A4D]">
+              ✓
+            </div>
+            <h1 className="mt-5 text-xl font-semibold text-[#101828]">
+              Donasi diterima
+            </h1>
+            <p className="mt-1 text-sm text-[#667085]">
+              Terima kasih, {donorName}.
+            </p>
+            <p className="mt-5 text-3xl font-bold tabular-nums text-[#0E3B2B]">
+              {formatRupiah(total)}
+            </p>
+            <p className="mt-5 text-sm text-[#667085]">
+              Semoga menjadi amal jariyah. Aamiin.
+            </p>
+            <a href="/" className={`${buttonClass} mt-6`}>
+              Kembali ke beranda
+            </a>
+          </div>
+        </Card>
+        <p className="mt-4 text-center text-xs text-[#98A2B3]">
+          {transaction.orderId}
+        </p>
+      </Shell>
+    );
+  }
 
-      {/* QRIS DINAMIS ATAU QRIS STATIS FALLBACK */}
-      {qrImageDataUrl && !useStaticQris ? (
-        <div className="mx-auto mt-4 w-full max-w-[280px] rounded-xl border border-gray-200 bg-white p-3">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={qrImageDataUrl}
-            alt="QRIS pembayaran donasi BMA"
-            width={400}
-            height={400}
-            className="mx-auto block h-auto w-full"
-          />
-          <p className="mt-2 text-[11px] text-gray-500">QRIS resmi dari transaksi Casaku</p>
+  // ------------------------------------------------------------------
+  // Kedaluwarsa / dibatalkan
+  // ------------------------------------------------------------------
+  if (isExpired || isCancelled) {
+    return (
+      <Shell>
+        <Card>
+          <div className="text-center">
+            <h1 className="text-lg font-semibold text-[#101828]">
+              {isExpired ? "Transaksi kedaluwarsa" : "Transaksi dibatalkan"}
+            </h1>
+            <p className="mt-2 text-sm text-[#667085]">
+              {isExpired
+                ? "Sudah membayar? Statusnya akan diperbarui otomatis. Jika belum, buat donasi baru."
+                : "Buat donasi baru jika Anda ingin melanjutkan."}
+            </p>
+            <a href="/" className={`${buttonClass} mt-6`}>
+              Donasi lagi
+            </a>
+          </div>
+        </Card>
+        <p className="mt-4 text-center text-xs text-[#98A2B3]">
+          {transaction.orderId}
+        </p>
+      </Shell>
+    );
+  }
+
+  // ------------------------------------------------------------------
+  // Menunggu pembayaran
+  // ------------------------------------------------------------------
+  return (
+    <Shell>
+      <Card>
+        {/* Nominal: yang paling penting, di paling atas */}
+        <div className="text-center">
+          <p className="text-sm text-[#667085]">Total pembayaran</p>
+          <p className="mt-1 break-words text-4xl font-bold tabular-nums tracking-tight text-[#0E3B2B]">
+            {formatRupiah(total)}
+          </p>
+          {isQris && !useStaticQris && (
+            <p className="mt-2 text-xs text-[#667085]">
+              Bayar tepat sesuai nominal ini.
+            </p>
+          )}
         </div>
-      ) : useStaticQris ? (
-        <div className="mx-auto mt-4 w-full max-w-[280px] rounded-xl border border-amber-200 bg-amber-50 p-3 text-center">
-          <div className="mb-2 rounded-lg border border-gray-200 bg-white p-2">
+
+        {/* QRIS dinamis */}
+        {isQris && qrImageDataUrl && !useStaticQris && (
+          <div className="mx-auto mt-6 w-full max-w-[260px] rounded-2xl bg-white p-2 ring-1 ring-[#E4E7EC]">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src="/images/qris-statis.jpeg"
-              alt="QRIS Statis BMA"
+              src={qrImageDataUrl}
+              alt="QRIS pembayaran donasi BMA"
               width={400}
               height={400}
-              className="mx-auto block h-auto w-full rounded"
+              className="mx-auto block h-auto w-full"
             />
           </div>
-          <p className="text-[11px] font-medium text-amber-900">
-            QRIS Statis Baitul Maal Al Muttaqin
-          </p>
-          <p className="mt-1 text-[10px] text-amber-700">
-            Pastikan nominal transfer sesuai: <span className="font-bold">{formatRupiah(total)}</span>
-          </p>
+        )}
 
+        {/* QRIS statis (cadangan) */}
+        {useStaticQris && (
+          <div className="mt-6">
+            <div className="mx-auto w-full max-w-[260px] rounded-2xl bg-white p-2 ring-1 ring-[#E4E7EC]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/images/qris-statis.jpeg"
+                alt="QRIS BMA"
+                width={400}
+                height={400}
+                className="mx-auto block h-auto w-full rounded-xl"
+              />
+            </div>
+            <p className="mt-3 text-center text-xs text-[#667085]">
+              Setelah membayar, kirim bukti ke admin.
+            </p>
+            <a
+              href={waLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`${buttonClass} mt-4`}
+            >
+              Konfirmasi lewat WhatsApp
+            </a>
+          </div>
+        )}
+
+        {/* Tidak ada QR sama sekali */}
+        {isQris && !qrImageDataUrl && !useStaticQris && (
+          <p className="mt-6 rounded-2xl bg-[#FEF3F2] p-4 text-center text-sm text-[#B42318]">
+            QRIS belum tersedia. Hubungi admin BMA.
+          </p>
+        )}
+
+        {/* Transfer bank */}
+        {!isQris && (
+          <div className="mt-6">
+            {bank ? (
+              <dl className="space-y-4 rounded-2xl bg-[#F4F6F2] p-4">
+                <div>
+                  <dt className="text-xs text-[#667085]">Bank</dt>
+                  <dd className="mt-0.5 text-sm font-semibold text-[#101828]">
+                    {bank.name}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[#667085]">Nomor rekening</dt>
+                  <dd className="mt-0.5 break-all text-xl font-bold tabular-nums tracking-wide text-[#101828]">
+                    {bank.accountNumber}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[#667085]">Atas nama</dt>
+                  <dd className="mt-0.5 text-sm font-semibold text-[#101828]">
+                    {bank.accountName}
+                  </dd>
+                </div>
+              </dl>
+            ) : (
+              <p className="rounded-2xl bg-[#FFFAEB] p-4 text-center text-sm text-[#93370D]">
+                Rekening tujuan belum tersedia. Hubungi admin BMA.
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Status dan sisa waktu dalam satu baris */}
+        {!useStaticQris && (
+          <div className="mt-6 flex items-center justify-between gap-3 border-t border-[#EAECF0] pt-4">
+            {poller}
+            {hasExpiry && (
+              <PaymentCountdown
+                expiresAt={expiryValue}
+                serverNow={serverNow}
+              />
+            )}
+          </div>
+        )}
+      </Card>
+
+      {/* Cara bayar: tersembunyi sampai dibutuhkan */}
+      <details className="group mt-4 rounded-2xl bg-white px-5 py-4 text-sm shadow-sm ring-1 ring-black/5">
+        <summary className="cursor-pointer list-none font-medium text-[#344054] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0E3B2B]">
+          Cara membayar
+        </summary>
+        <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-[#667085]">
+          {isQris ? (
+            <>
+              <li>Buka e-wallet atau mobile banking.</li>
+              <li>Pilih Scan atau QRIS, lalu arahkan ke kode di atas.</li>
+              <li>Pastikan nominalnya sama, lalu bayar.</li>
+            </>
+          ) : (
+            <>
+              <li>Buka aplikasi bank Anda.</li>
+              <li>Transfer ke rekening di atas.</li>
+              <li>Pastikan nominalnya sama persis, lalu bayar.</li>
+            </>
+          )}
+        </ol>
+      </details>
+
+      <p className="mt-5 text-center text-xs text-[#98A2B3]">
+        {transaction.orderId}
+      </p>
+      {!useStaticQris && (
+        <p className="mt-2 text-center text-xs text-[#667085]">
+          Sudah bayar tapi status belum berubah?{" "}
           <a
-            href={waConfirmationLink}
+            href={waLink}
             target="_blank"
             rel="noopener noreferrer"
-            className="mt-3 block w-full rounded-xl bg-green-700 px-4 py-2.5 text-center text-xs font-semibold text-white shadow-sm transition hover:bg-green-800"
+            className="font-medium text-[#0E3B2B] underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0E3B2B]"
           >
-            Konfirmasi Pembayaran via WhatsApp
+            Hubungi admin
           </a>
-        </div>
-      ) : (
-        <div className="mt-4 rounded-xl bg-red-50 p-4 text-xs leading-6 text-red-700">
-          {qrGenerationError
-            ? "Gambar QRIS gagal dibuat. Silakan hubungi pengelola BMA."
-            : "Data QRIS belum tersedia pada transaksi ini. Silakan hubungi pengelola BMA."}
-        </div>
+        </p>
       )}
-
-      {/* TOTAL (tepat di bawah QR agar nominal yang harus dibayar jelas) */}
-      <div className="mx-auto mt-4 w-full max-w-[280px] rounded-xl border border-green-100 bg-green-50 px-4 py-3 text-center">
-        <p className="text-xs font-medium text-green-800">Total pembayaran</p>
-        <p className="mt-1 break-words text-2xl font-extrabold text-green-900">
-          {formatRupiah(total)}
-        </p>
-      </div>
-    </div>
-  );
-
-  return (
-    <main className="min-h-screen w-full bg-gray-50 px-4 py-6 sm:py-8">
-      <div className="mx-auto w-full max-w-md">
-        {/* HEADER */}
-        <div className="mb-5 text-center">
-          <a href="/" className="text-2xl font-extrabold tracking-tight text-green-800">
-            BMA
-          </a>
-          <p className="mt-1 text-xs text-gray-500">Baitul Maal Al Muttaqin</p>
-        </div>
-
-        {/* PAYMENT CARD */}
-        <div className="w-full overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
-          <div className="border-b border-gray-100 px-5 py-5 text-center">
-            <h1 className="text-lg font-bold text-gray-900">Pembayaran Donasi</h1>
-            <p className="mt-1 text-xs leading-5 text-gray-500">
-              Selesaikan pembayaran untuk melanjutkan donasi Anda.
-            </p>
-          </div>
-
-          <div className="p-4 sm:p-5">
-            {/* QRIS PALING ATAS (hanya saat menunggu pembayaran QRIS) */}
-            {showQrisFirst && (
-              <div className="mb-5">
-                {qrisSection}
-                {countdownNode}
-                {pollerNode}
-              </div>
-            )}
-
-            {/* TRANSACTION INFO */}
-            <div className="mb-4 rounded-xl bg-gray-50 p-4">
-              <div className="flex items-start justify-between gap-3">
-                <span className="shrink-0 text-xs text-gray-500">Nomor transaksi</span>
-                <span className="break-all text-right text-xs font-semibold text-gray-800">
-                  {transaction.orderId}
-                </span>
-              </div>
-              <div className="mt-3 flex items-start justify-between gap-3">
-                <span className="shrink-0 text-xs text-gray-500">Nama donatur</span>
-                <span className="text-right text-xs font-semibold text-gray-800">
-                  {transaction.donorName || "Hamba Allah"}
-                </span>
-              </div>
-            </div>
-
-            {/* TOTAL (untuk QRIS yang menunggu, total sudah tampil di bawah QR) */}
-            {!showQrisFirst && (
-              <div className="rounded-xl border border-green-100 bg-green-50 p-4 text-center">
-                <p className="text-xs font-medium text-green-800">Total pembayaran</p>
-                <p className="mt-2 break-words text-2xl font-extrabold text-green-900 sm:text-3xl">
-                  {formatRupiah(total)}
-                </p>
-              </div>
-            )}
-
-            {/* STATUS */}
-            <div className="mt-5 text-center">
-              {isPaid && (
-                <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-green-100">
-                  <span className="text-4xl font-bold text-green-700">✓</span>
-                </div>
-              )}
-              <span className={`inline-flex rounded-full px-4 py-2 text-xs font-semibold ${status.color}`}>
-                {status.label}
-              </span>
-              <p className="mt-2 text-xs leading-5 text-gray-500">{status.description}</p>
-            </div>
-
-            {/* TIMER & POLLING untuk metode non-QRIS (QRIS sudah di bagian atas) */}
-            {isPending && !showQrisFirst && countdownNode}
-            {!showQrisFirst && pollerNode}
-
-            {/* SUCCESS MESSAGE */}
-            {isPaid && (
-              <div className="mt-6 rounded-xl border border-green-200 bg-green-50 p-4 text-center">
-                <p className="text-sm font-bold text-green-800">Alhamdulillah, pembayaran berhasil!</p>
-                <p className="mt-2 text-xs leading-6 text-green-700">
-                  Donasi Anda telah tercatat dalam sistem Baitul Maal Al Muttaqin. Terima kasih atas kepercayaan dan kepedulian Anda.
-                </p>
-                <p className="mt-3 text-xs font-medium text-green-800">
-                  Semoga menjadi amal jariyah yang penuh keberkahan. Aamiin.
-                </p>
-              </div>
-            )}
-
-            {/* INSTRUKSI TRANSFER BANK (QRIS sudah di bagian atas) */}
-            {isPending && !isQris && (
-              <div className="mt-6">
-                {bank ? (
-                  <div>
-                    <h2 className="text-base font-bold text-gray-900">Instruksi Transfer Bank</h2>
-                    <p className="mt-1 text-xs leading-5 text-gray-500">
-                      Silakan transfer sesuai nominal berikut.
-                    </p>
-                    <div className="mt-4 rounded-xl border border-gray-200 p-4">
-                      <p className="text-xs text-gray-500">Bank tujuan</p>
-                      <p className="mt-1 text-base font-bold text-gray-900">{bank.name}</p>
-                      <div className="mt-4 border-t border-gray-100 pt-4">
-                        <p className="text-xs text-gray-500">Nomor rekening</p>
-                        <p className="mt-1 break-all text-xl font-bold tracking-wide text-gray-900">
-                          {bank.accountNumber}
-                        </p>
-                      </div>
-                      <div className="mt-4">
-                        <p className="text-xs text-gray-500">Atas nama</p>
-                        <p className="mt-1 text-sm font-semibold text-gray-900">{bank.accountName}</p>
-                      </div>
-                      <div className="mt-4 border-t border-gray-100 pt-4">
-                        <p className="text-xs text-gray-500">Jumlah transfer</p>
-                        <p className="mt-1 text-xl font-bold text-green-800">{formatRupiah(total)}</p>
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="rounded-xl bg-amber-50 p-4 text-xs leading-6 text-amber-800">
-                    Informasi rekening tujuan belum tersimpan pada transaksi ini. Silakan hubungi pengelola BMA.
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* EXPIRED */}
-            {isExpired && (
-              <div className="mt-6 rounded-xl border border-red-100 bg-red-50 p-4 text-center">
-                <p className="text-sm font-semibold text-red-800">Transaksi telah kedaluwarsa</p>
-                <p className="mt-2 text-xs leading-6 text-red-700">
-                  Silakan kembali ke halaman program donasi untuk membuat transaksi pembayaran yang baru.
-                </p>
-              </div>
-            )}
-
-            {/* CANCELLED */}
-            {isCancelled && (
-              <div className="mt-6 rounded-xl border border-gray-200 bg-gray-50 p-4 text-center">
-                <p className="text-sm font-semibold text-gray-800">Transaksi dibatalkan</p>
-                <p className="mt-2 text-xs leading-6 text-gray-600">
-                  Transaksi ini tidak dapat digunakan kembali. Silakan membuat transaksi donasi baru jika masih ingin melanjutkan.
-                </p>
-              </div>
-            )}
-
-            {/* EXPIRATION TIME */}
-            {expiryDisplay && isPending && (
-              <div className="mt-5 rounded-xl bg-gray-50 p-4 text-center">
-                <p className="text-xs text-gray-500">Batas waktu pembayaran</p>
-                <p className="mt-1 text-xs font-semibold leading-5 text-gray-800">
-                  {expiryDisplay} WIB
-                </p>
-              </div>
-            )}
-
-            {/* INFO */}
-            <div className="mt-5 rounded-xl bg-gray-50 p-4">
-              <p className="text-xs font-semibold text-gray-800">Informasi</p>
-              <p className="mt-2 text-xs leading-6 text-gray-500">
-                {isPaid
-                  ? "Terima kasih telah berdonasi melalui Baitul Maal Al Muttaqin. Semoga Allah SWT membalas kebaikan Anda."
-                  : "Jika pembayaran sudah dilakukan tetapi status belum berubah, mohon tunggu beberapa saat. Status akan diperbarui otomatis."}
-              </p>
-            </div>
-
-            {/* BACK TO HOME */}
-            {isPaid && (
-              <a
-                href="/"
-                className="mt-5 block w-full rounded-xl bg-green-700 px-5 py-3 text-center text-sm font-semibold text-white transition hover:bg-green-800"
-              >
-                Kembali ke Beranda
-              </a>
-            )}
-          </div>
-        </div>
-
-        {/* FOOTER */}
-        <p className="mt-5 text-center text-[11px] text-gray-400">
-          © {new Date().getFullYear()} Baitul Maal Al Muttaqin
-        </p>
-      </div>
-    </main>
+    </Shell>
   );
 }
