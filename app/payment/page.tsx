@@ -239,6 +239,92 @@ export default async function PaymentPage({
   );
   const waConfirmationLink = `https://wa.me/${adminWhatsAppNumber}?text=${waMessage}`;
 
+  // QRIS ditampilkan paling atas saat menunggu pembayaran, supaya donatur
+  // langsung melihat kodenya tanpa perlu menggulir halaman.
+  const showQrisFirst = isPending && isQris;
+
+  const countdownNode = (
+    <PaymentCountdown expiresAt={expiryValue} serverNow={serverNow} />
+  );
+
+  const pollerNode =
+    isPending && transaction.casakuTransactionId && !useStaticQris ? (
+      <PaymentStatusPoller
+        casakuTransactionId={transaction.casakuTransactionId}
+        initialStatus={transaction.status}
+      />
+    ) : null;
+
+  const qrisSection = (
+    <div className="text-center">
+      <h2 className="text-base font-bold text-gray-900">
+        {useStaticQris ? "Scan QRIS Statis (Manual)" : "Scan QRIS untuk Membayar"}
+      </h2>
+      <p className="mt-1 text-xs leading-5 text-gray-500">
+        {useStaticQris
+          ? "Gateway otomatis sedang offline. Silakan scan QRIS di bawah ini, lalu lakukan konfirmasi."
+          : "Gunakan aplikasi pembayaran atau mobile banking yang mendukung QRIS."}
+      </p>
+
+      {/* QRIS DINAMIS ATAU QRIS STATIS FALLBACK */}
+      {qrImageDataUrl && !useStaticQris ? (
+        <div className="mx-auto mt-4 w-full max-w-[280px] rounded-xl border border-gray-200 bg-white p-3">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={qrImageDataUrl}
+            alt="QRIS pembayaran donasi BMA"
+            width={400}
+            height={400}
+            className="mx-auto block h-auto w-full"
+          />
+          <p className="mt-2 text-[11px] text-gray-500">QRIS resmi dari transaksi Casaku</p>
+        </div>
+      ) : useStaticQris ? (
+        <div className="mx-auto mt-4 w-full max-w-[280px] rounded-xl border border-amber-200 bg-amber-50 p-3 text-center">
+          <div className="mb-2 rounded-lg border border-gray-200 bg-white p-2">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/qris-statis.jpeg"
+              alt="QRIS Statis BMA"
+              width={400}
+              height={400}
+              className="mx-auto block h-auto w-full rounded"
+            />
+          </div>
+          <p className="text-[11px] font-medium text-amber-900">
+            QRIS Statis Baitul Maal Al Muttaqin
+          </p>
+          <p className="mt-1 text-[10px] text-amber-700">
+            Pastikan nominal transfer sesuai: <span className="font-bold">{formatRupiah(total)}</span>
+          </p>
+
+          <a
+            href={waConfirmationLink}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-3 block w-full rounded-xl bg-green-700 px-4 py-2.5 text-center text-xs font-semibold text-white shadow-sm transition hover:bg-green-800"
+          >
+            Konfirmasi Pembayaran via WhatsApp
+          </a>
+        </div>
+      ) : (
+        <div className="mt-4 rounded-xl bg-red-50 p-4 text-xs leading-6 text-red-700">
+          {qrGenerationError
+            ? "Gambar QRIS gagal dibuat. Silakan hubungi pengelola BMA."
+            : "Data QRIS belum tersedia pada transaksi ini. Silakan hubungi pengelola BMA."}
+        </div>
+      )}
+
+      {/* TOTAL (tepat di bawah QR agar nominal yang harus dibayar jelas) */}
+      <div className="mx-auto mt-4 w-full max-w-[280px] rounded-xl border border-green-100 bg-green-50 px-4 py-3 text-center">
+        <p className="text-xs font-medium text-green-800">Total pembayaran</p>
+        <p className="mt-1 break-words text-2xl font-extrabold text-green-900">
+          {formatRupiah(total)}
+        </p>
+      </div>
+    </div>
+  );
+
   return (
     <main className="min-h-screen w-full bg-gray-50 px-4 py-6 sm:py-8">
       <div className="mx-auto w-full max-w-md">
@@ -260,6 +346,15 @@ export default async function PaymentPage({
           </div>
 
           <div className="p-4 sm:p-5">
+            {/* QRIS PALING ATAS (hanya saat menunggu pembayaran QRIS) */}
+            {showQrisFirst && (
+              <div className="mb-5">
+                {qrisSection}
+                {countdownNode}
+                {pollerNode}
+              </div>
+            )}
+
             {/* TRANSACTION INFO */}
             <div className="mb-4 rounded-xl bg-gray-50 p-4">
               <div className="flex items-start justify-between gap-3">
@@ -276,13 +371,15 @@ export default async function PaymentPage({
               </div>
             </div>
 
-            {/* TOTAL */}
-            <div className="rounded-xl border border-green-100 bg-green-50 p-4 text-center">
-              <p className="text-xs font-medium text-green-800">Total pembayaran</p>
-              <p className="mt-2 break-words text-2xl font-extrabold text-green-900 sm:text-3xl">
-                {formatRupiah(total)}
-              </p>
-            </div>
+            {/* TOTAL (untuk QRIS yang menunggu, total sudah tampil di bawah QR) */}
+            {!showQrisFirst && (
+              <div className="rounded-xl border border-green-100 bg-green-50 p-4 text-center">
+                <p className="text-xs font-medium text-green-800">Total pembayaran</p>
+                <p className="mt-2 break-words text-2xl font-extrabold text-green-900 sm:text-3xl">
+                  {formatRupiah(total)}
+                </p>
+              </div>
+            )}
 
             {/* STATUS */}
             <div className="mt-5 text-center">
@@ -297,18 +394,9 @@ export default async function PaymentPage({
               <p className="mt-2 text-xs leading-5 text-gray-500">{status.description}</p>
             </div>
 
-            {/* TIMER MUNDUR (hanya saat pending) */}
-            {isPending && (
-              <PaymentCountdown expiresAt={expiryValue} serverNow={serverNow} />
-            )}
-
-            {/* POLLING STATUS (hanya saat pending dan pakai Casaku aktif) */}
-            {isPending && transaction.casakuTransactionId && !useStaticQris && (
-              <PaymentStatusPoller
-                casakuTransactionId={transaction.casakuTransactionId}
-                initialStatus={transaction.status}
-              />
-            )}
+            {/* TIMER & POLLING untuk metode non-QRIS (QRIS sudah di bagian atas) */}
+            {isPending && !showQrisFirst && countdownNode}
+            {!showQrisFirst && pollerNode}
 
             {/* SUCCESS MESSAGE */}
             {isPaid && (
@@ -323,70 +411,10 @@ export default async function PaymentPage({
               </div>
             )}
 
-            {/* PAYMENT INSTRUCTIONS */}
-            {isPending && (
+            {/* INSTRUKSI TRANSFER BANK (QRIS sudah di bagian atas) */}
+            {isPending && !isQris && (
               <div className="mt-6">
-                {isQris ? (
-                  <div className="text-center">
-                    <h2 className="text-base font-bold text-gray-900">
-                      {useStaticQris ? "Scan QRIS Statis (Manual)" : "Scan QRIS untuk Membayar"}
-                    </h2>
-                    <p className="mt-1 text-xs leading-5 text-gray-500">
-                      {useStaticQris
-                        ? "Gateway otomatis sedang offline. Silakan scan QRIS di bawah ini, lalu lakukan konfirmasi."
-                        : "Gunakan aplikasi pembayaran atau mobile banking yang mendukung QRIS."}
-                    </p>
-
-                    {/* QRIS DINAMIS ATAU QRIS STATIS FALLBACK */}
-                    {qrImageDataUrl && !useStaticQris ? (
-                      <div className="mx-auto mt-5 w-full max-w-[280px] rounded-xl border border-gray-200 bg-white p-3">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={qrImageDataUrl}
-                          alt="QRIS pembayaran donasi BMA"
-                          width={400}
-                          height={400}
-                          className="mx-auto block h-auto w-full"
-                        />
-                        <p className="mt-2 text-[11px] text-gray-500">QRIS resmi dari transaksi Casaku</p>
-                      </div>
-                    ) : useStaticQris ? (
-                      <div className="mx-auto mt-5 w-full max-w-[280px] rounded-xl border border-amber-200 bg-amber-50 p-3 text-center">
-                        <div className="mb-2 rounded-lg bg-white p-2 border border-gray-200">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src="/images/qris-statis.jpeg"
-                            alt="QRIS Statis BMA"
-                            width={400}
-                            height={400}
-                            className="mx-auto block h-auto w-full rounded"
-                          />
-                        </div>
-                        <p className="text-[11px] font-medium text-amber-900">
-                          QRIS Statis Baitul Maal Al Muttaqin
-                        </p>
-                        <p className="mt-1 text-[10px] text-amber-700">
-                          Pastikan nominal transfer sesuai: <span className="font-bold">{formatRupiah(total)}</span>
-                        </p>
-
-                        <a
-                          href={waConfirmationLink}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="mt-3 block w-full rounded-xl bg-green-700 px-4 py-2.5 text-center text-xs font-semibold text-white transition hover:bg-green-800 shadow-sm"
-                        >
-                          Konfirmasi Pembayaran via WhatsApp
-                        </a>
-                      </div>
-                    ) : (
-                      <div className="mt-5 rounded-xl bg-red-50 p-4 text-xs leading-6 text-red-700">
-                        {qrGenerationError
-                          ? "Gambar QRIS gagal dibuat. Silakan hubungi pengelola BMA."
-                          : "Data QRIS belum tersedia pada transaksi ini. Silakan hubungi pengelola BMA."}
-                      </div>
-                    )}
-                  </div>
-                ) : bank ? (
+                {bank ? (
                   <div>
                     <h2 className="text-base font-bold text-gray-900">Instruksi Transfer Bank</h2>
                     <p className="mt-1 text-xs leading-5 text-gray-500">
