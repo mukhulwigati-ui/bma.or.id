@@ -1,7 +1,7 @@
 // app/kuitansi/ReceiptPrint.tsx
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { donationId, donationTitle, formatDate } from '@/lib/member';
 
@@ -9,6 +9,10 @@ const SITE_NAME = 'Baitul Maal Al Muttaqin';
 const SITE_SHORT_NAME = 'BMA';
 const SITE_DOMAIN = 'bma.or.id';
 const SITE_LOCATION = 'Jepara';
+
+// Satu-satunya sumber path logo (dipakai juga oleh page.tsx untuk preload).
+// File harus ada di folder public/, mis. public/images/logo.png.
+export const LOGO_SRC = '/images/logo.png';
 
 // Angka ke huruf, mis. 150000 -> "seratus lima puluh ribu"
 function terbilang(n: number): string {
@@ -51,6 +55,7 @@ const css = `
     #bma-receipt .head { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 28px 32px; background: #102a43; color: #fff; }
     #bma-receipt .brand { display: flex; align-items: center; gap: 14px; }
     #bma-receipt .logo { width: 56px; height: 56px; padding: 5px; border-radius: 14px; background: #fff; object-fit: contain; flex-shrink: 0; }
+    #bma-receipt .logo-fallback { width: 56px; height: 56px; border-radius: 14px; background: #fff; color: #102a43; display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 800; letter-spacing: 0.04em; flex-shrink: 0; }
     #bma-receipt .org { font-size: 18px; font-weight: 700; }
     #bma-receipt .site { margin-top: 4px; font-size: 11px; color: #cbd5e1; }
     #bma-receipt .doc { text-align: right; }
@@ -83,7 +88,15 @@ const css = `
   }
 `;
 
-export default function ReceiptPrint({ receipt }: { receipt: any }) {
+export default function ReceiptPrint({
+  receipt,
+  logoFailed = false,
+}: {
+  receipt: any;
+  logoFailed?: boolean;
+}) {
+  const [imgError, setImgError] = useState(false);
+  const showLogo = !logoFailed && !imgError;
   const amount = Number(receipt.amount || 0);
   const words = Math.floor(amount) > 0 ? `${terbilang(Math.floor(amount))} rupiah` : 'nol rupiah';
 
@@ -94,7 +107,16 @@ export default function ReceiptPrint({ receipt }: { receipt: any }) {
       <div className="card">
         <div className="head">
           <div className="brand">
-            <img className="logo" src="/image/logo.png" alt={`Logo ${SITE_SHORT_NAME}`} />
+            {showLogo ? (
+              <img
+                className="logo"
+                src={LOGO_SRC}
+                alt={`Logo ${SITE_SHORT_NAME}`}
+                onError={() => setImgError(true)}
+              />
+            ) : (
+              <div className="logo-fallback">{SITE_SHORT_NAME}</div>
+            )}
             <div>
               <p className="org">{SITE_NAME}</p>
               <p className="site">{SITE_DOMAIN} • {SITE_LOCATION}</p>

@@ -19,7 +19,7 @@ import {
   ReceiptText,
   Loader2,
 } from 'lucide-react';
-import ReceiptPrint from './ReceiptPrint';
+import ReceiptPrint, { LOGO_SRC } from './ReceiptPrint';
 
 const SITE_NAME = 'Baitul Maal Al Muttaqin';
 const SITE_SHORT_NAME = 'BMA';
@@ -31,6 +31,7 @@ export default function KuitansiPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [receipt, setReceipt] = useState<any>(null);
+  const [logoFailed, setLogoFailed] = useState(false);
   const router = useRouter();
 
   const supabase = useMemo(
@@ -75,10 +76,17 @@ export default function KuitansiPage() {
     let cancelled = false;
     let id: number | undefined;
     const logo = new Image();
-    logo.src = '/image/logo.png';
+    logo.src = LOGO_SRC;
     logo
       .decode()
-      .catch(() => {})
+      .then(
+        () => {
+          if (!cancelled) setLogoFailed(false);
+        },
+        () => {
+          if (!cancelled) setLogoFailed(true);
+        }
+      )
       .then(() => {
         if (!cancelled) id = window.setTimeout(() => window.print(), 100);
       });
@@ -391,7 +399,7 @@ export default function KuitansiPage() {
 
       </div>
 
-      {receipt && <ReceiptPrint receipt={receipt} />}
+      {receipt && <ReceiptPrint receipt={receipt} logoFailed={logoFailed} />}
     </div>
   );
 }
