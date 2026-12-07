@@ -2,54 +2,39 @@
 
 import { useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { cleanReferral } from '@/lib/referral';
 
 const STORAGE_PREFIX = 'bma:ref-view:';
 const DEDUPE_HOURS = 6;
-const DEDUPE_MS =
-  DEDUPE_HOURS * 60 * 60 * 1000;
-
-function cleanReferral(
-  value: string | null
-) {
-  if (!value) return '';
-
-  return value
-    .replace(/[^0-9]/g, '')
-    .slice(0, 30);
-}
+const DEDUPE_MS = DEDUPE_HOURS * 60 * 60 * 1000;
 
 export default function ReferralTracker() {
   const searchParams = useSearchParams();
 
   useEffect(() => {
-    const referral =
-      cleanReferral(
-        searchParams.get('ref')
-      );
+    // Memakai aturan yang sama dengan middleware dan halaman statistik:
+    // kode nama (mis. "budi") atau nomor HP dari link lama.
+    // Sebelumnya semua karakter selain angka dibuang, sehingga
+    // kode berbasis nama menjadi kosong dan tidak pernah tercatat.
+    const referral = cleanReferral(searchParams.get('ref'));
 
     if (!referral) {
       return;
     }
 
-    const storageKey =
-      `${STORAGE_PREFIX}${referral}`;
+    const storageKey = `${STORAGE_PREFIX}${referral}`;
 
     let shouldCount = true;
 
     try {
-      const previous =
-        localStorage.getItem(
-          storageKey
-        );
+      const previous = localStorage.getItem(storageKey);
 
       if (previous) {
-        const previousTime =
-          Number(previous);
+        const previousTime = Number(previous);
 
         if (
           Number.isFinite(previousTime) &&
-          Date.now() - previousTime <
-            DEDUPE_MS
+          Date.now() - previousTime < DEDUPE_MS
         ) {
           shouldCount = false;
         }
@@ -64,48 +49,29 @@ export default function ReferralTracker() {
 
     const registerView = async () => {
       try {
-        const response =
-          await fetch(
-            '/api/views',
-            {
-              method: 'POST',
+        const response = await fetch('/api/views', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            type: 'referral',
+            slug: referral,
+          }),
+          cache: 'no-store',
+        });
 
-              headers: {
-                'Content-Type':
-                  'application/json',
-              },
+        const data = await response.json();
 
-              body: JSON.stringify({
-                type: 'referral',
-                slug: referral,
-              }),
-
-              cache: 'no-store',
-            }
-          );
-
-        const data =
-          await response.json();
-
-        if (
-          response.ok &&
-          data.success &&
-          data.counted !== false
-        ) {
+        if (response.ok && data.success && data.counted !== false) {
           try {
-            localStorage.setItem(
-              storageKey,
-              String(Date.now())
-            );
+            localStorage.setItem(storageKey, String(Date.now()));
           } catch {
             // Abaikan error localStorage.
           }
         }
       } catch (error) {
-        console.error(
-          '[REFERRAL VIEW] Gagal mencatat view:',
-          error
-        );
+        console.error('[REFERRAL VIEW] Gagal mencatat view:', error);
       }
     };
 
