@@ -1142,7 +1142,7 @@ export async function POST(request: Request) {
         status: 'pending',
         paymentVerified: false,
 
-        fonnteNotificationStatus: 'pending',
+        thankYouWhatsappStatus: 'pending',
 
         fundraiserPhone,
 

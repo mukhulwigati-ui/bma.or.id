@@ -48,6 +48,12 @@ export default defineType({
       type: 'string',
     }),
 
+    defineField({
+      name: 'donorEmail',
+      title: 'Email Donatur',
+      type: 'string',
+    }),
+
     // =========================================================
     // PROGRAM DONASI
     // =========================================================
@@ -105,7 +111,7 @@ export default defineType({
     }),
 
     // =========================================================
-    // STATUS PEMBAYARAN (DIBEBASKAN DARI READONLY AGAR BISA DIUBAH ADMIN)
+    // STATUS PEMBAYARAN (BISA DIUBAH ADMIN)
     // =========================================================
 
     defineField({
@@ -121,7 +127,8 @@ export default defineType({
         ],
         layout: 'radio',
       },
-      description: 'Admin dapat mengubah status secara manual jika verifikasi QRIS dilakukan via mutasi manual.',
+      description:
+        'Admin dapat mengubah status secara manual jika verifikasi QRIS dilakukan via mutasi manual.',
     }),
 
     defineField({
@@ -135,6 +142,13 @@ export default defineType({
       name: 'paidAt',
       title: 'Waktu Pembayaran Berhasil',
       type: 'datetime',
+    }),
+
+    defineField({
+      name: 'lastCasakuCheckAt',
+      title: 'Terakhir Dicek ke Casaku',
+      type: 'datetime',
+      readOnly: true,
     }),
 
     defineField({
@@ -264,6 +278,34 @@ export default defineType({
     }),
 
     defineField({
+      name: 'fundraiserId',
+      title: 'ID Fundraiser',
+      type: 'string',
+      readOnly: true,
+    }),
+
+    defineField({
+      name: 'fundraiserType',
+      title: 'Tipe Fundraiser',
+      type: 'string',
+      readOnly: true,
+    }),
+
+    defineField({
+      name: 'fundraiserFeePercentage',
+      title: 'Persentase Fee Fundraiser (%)',
+      type: 'number',
+      readOnly: true,
+    }),
+
+    defineField({
+      name: 'fundraiserFeeAmount',
+      title: 'Nominal Fee Fundraiser',
+      type: 'number',
+      readOnly: true,
+    }),
+
+    defineField({
       name: 'fundraiserCreditedAt',
       title: 'Waktu Kredit Fundraiser',
       type: 'datetime',
@@ -281,13 +323,117 @@ export default defineType({
     }),
 
     // =========================================================
-    // NOTIFIKASI
+    // NOTIFIKASI WHATSAPP TERIMA KASIH (FONNTE)
+    // Ditulis otomatis oleh lib/payments/casaku-whatsapp.ts
     // =========================================================
 
     defineField({
-      name: 'fonnteNotificationStatus',
-      title: 'Status Notifikasi WhatsApp',
+      name: 'thankYouWhatsappStatus',
+      title: 'Status WhatsApp Terima Kasih',
       type: 'string',
+      readOnly: true,
+      options: {
+        list: [
+          { title: 'Menunggu', value: 'pending' },
+          { title: 'Sedang dikirim', value: 'sending' },
+          { title: 'Terkirim', value: 'sent' },
+          { title: 'Gagal', value: 'failed' },
+        ],
+      },
+    }),
+
+    defineField({
+      name: 'thankYouWhatsappSentAt',
+      title: 'WhatsApp Terkirim Pada',
+      type: 'datetime',
+      readOnly: true,
+    }),
+
+    defineField({
+      name: 'thankYouWhatsappSendingAt',
+      title: 'WhatsApp Lock Pengiriman',
+      type: 'string',
+      readOnly: true,
+      description: 'Penanda internal anti-kirim-ganda. Kosong jika tidak sedang mengirim.',
+    }),
+
+    defineField({
+      name: 'thankYouWhatsappError',
+      title: 'Error WhatsApp',
+      type: 'text',
+      readOnly: true,
+    }),
+
+    defineField({
+      name: 'thankYouWhatsappMessageId',
+      title: 'ID Pesan Fonnte',
+      type: 'string',
+      readOnly: true,
+    }),
+
+    defineField({
+      name: 'thankYouWhatsappTarget',
+      title: 'Nomor Tujuan WhatsApp',
+      type: 'string',
+      readOnly: true,
+    }),
+
+    // Legacy: tidak lagi diperbarui oleh kode. Disembunyikan agar tidak
+    // membingungkan dan tidak muncul sebagai "unknown field".
+    defineField({
+      name: 'fonnteNotificationStatus',
+      title: 'Status Notifikasi WhatsApp (Legacy)',
+      type: 'string',
+      readOnly: true,
+      hidden: true,
+    }),
+
+    // =========================================================
+    // PENCATATAN GOOGLE SHEETS
+    // Ditulis otomatis oleh lib/payments/casaku-sheets.ts
+    // =========================================================
+
+    defineField({
+      name: 'sheetsSyncStatus',
+      title: 'Status Google Sheets',
+      type: 'string',
+      readOnly: true,
+      options: {
+        list: [
+          { title: 'Sedang mencatat', value: 'syncing' },
+          { title: 'Tercatat', value: 'synced' },
+          { title: 'Gagal', value: 'failed' },
+        ],
+      },
+    }),
+
+    defineField({
+      name: 'sheetsSyncedAt',
+      title: 'Dicatat ke Sheets Pada',
+      type: 'datetime',
+      readOnly: true,
+    }),
+
+    defineField({
+      name: 'sheetsSyncingAt',
+      title: 'Sheets Lock Pencatatan',
+      type: 'string',
+      readOnly: true,
+      description: 'Penanda internal anti-catat-ganda. Kosong jika tidak sedang mencatat.',
+    }),
+
+    defineField({
+      name: 'sheetsSyncError',
+      title: 'Error Google Sheets',
+      type: 'text',
+      readOnly: true,
+    }),
+
+    defineField({
+      name: 'sheetsRow',
+      title: 'Nomor Baris di Sheets',
+      type: 'number',
+      readOnly: true,
     }),
 
     // =========================================================
@@ -325,18 +471,21 @@ export default defineType({
       subtitle: 'donorName',
       status: 'status',
       amount: 'amount',
+      wa: 'thankYouWhatsappStatus',
     },
-    prepare({ title, subtitle, status, amount }) {
+    prepare({ title, subtitle, status, amount, wa }) {
       const nominal =
         typeof amount === 'number'
           ? `Rp ${amount.toLocaleString('id-ID')}`
           : 'Nominal belum tersedia';
 
+      const waLabel = wa ? ` • WA: ${wa}` : '';
+
       return {
         title: title || 'Transaksi tanpa invoice',
         subtitle: `${subtitle || 'Hamba Allah'} • ${nominal} • ${
           status || 'pending'
-        }`,
+        }${waLabel}`,
       };
     },
   },

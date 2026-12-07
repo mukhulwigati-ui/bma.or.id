@@ -21,6 +21,11 @@ const WHATSAPP_LOCK_TIMEOUT_MS =
 
 const FONNTE_TIMEOUT_MS = 15_000;
 
+const SITE_URL = (
+  process.env.NEXT_PUBLIC_SITE_URL ||
+  "https://www.bma.or.id"
+).replace(/\/+$/, "");
+
 interface WhatsappTransaction {
   _id: string;
   _rev?: string;
@@ -161,11 +166,20 @@ function buildThankYouMessage(
   amount: number,
   paidAt: string
 ): string {
-  const donorName =
-    cleanText(
-      transaction.donorName,
-      100
-    ) || "Hamba Allah";
+  const rawName = cleanText(
+    transaction.donorName,
+    100
+  );
+
+  // "Hamba Allah" adalah nama anonim, bukan nama panggilan,
+  // jadi disapa sebagai "Donatur" agar terdengar wajar.
+  const isAnonymous =
+    !rawName ||
+    rawName.toLowerCase() === "hamba allah";
+
+  const greetingName = isAnonymous
+    ? "Donatur"
+    : rawName;
 
   const programTitle = cleanText(
     transaction.programTitle,
@@ -175,40 +189,41 @@ function buildThankYouMessage(
   const lines = [
     "Assalamu'alaikum warahmatullahi wabarakatuh.",
     "",
-    `Yth. Bapak/Ibu ${donorName},`,
+    `Yth. Bapak/Ibu *${greetingName}*,`,
     "",
-    "Alhamdulillah, donasi Anda telah kami terima dengan baik.",
+    "Alhamdulillah, donasi Anda telah kami terima dengan baik. Terima kasih atas kepercayaan dan kepedulian Anda kepada *Baitul Maal Al Muttaqin (BMA)*.",
     "",
-    "Terima kasih atas kepercayaan dan kepedulian Anda untuk mendukung program kebaikan BMA.",
-    "",
-    "*Rincian donasi:*",
-    `Nominal: ${formatRupiah(amount)}`,
+    "*RINCIAN DONASI*",
+    `• Nominal: *${formatRupiah(amount)}*`,
   ];
 
   if (programTitle) {
-    lines.push(
-      `Program: ${programTitle}`
-    );
+    lines.push(`• Program: ${programTitle}`);
   }
 
   lines.push(
-    `Tanggal: ${formatDonationDate(paidAt)}`
+    `• Tanggal: ${formatDonationDate(paidAt)}`
   );
 
   if (transaction.orderId) {
     lines.push(
-      `ID transaksi: ${transaction.orderId}`
+      `• No. Transaksi: ${transaction.orderId}`
     );
   }
 
   lines.push(
+    "• Status: Berhasil",
     "",
-    "Semoga Allah SWT menerima amal kebaikan Anda, melipatgandakan pahala, serta memberikan keberkahan pada harta dan keluarga.",
+    "Semoga Allah SWT menerima amal kebaikan Anda, melipatgandakan pahalanya, serta melimpahkan keberkahan pada harta dan keluarga Anda. Aamiin.",
     "",
-    "Jazakumullahu khairan.",
+    "_Pesan ini dikirim otomatis sebagai konfirmasi donasi. Mohon simpan sebagai arsip Anda._",
+    "",
+    "Jazakumullahu khairan katsiran.",
+    "Wassalamu'alaikum warahmatullahi wabarakatuh.",
     "",
     "Hormat kami,",
-    "*BMA*"
+    "*Baitul Maal Al Muttaqin (BMA)*",
+    SITE_URL
   );
 
   return lines.join("\n");
