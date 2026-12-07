@@ -71,6 +71,15 @@ function isCancelledStatus(status?: string) {
   return ["cancel", "cancelled", "canceled", "failed", "failure"].includes(normalizeStatus(status));
 }
 
+// String tanpa zona waktu dianggap WIB (+07:00), konsisten dengan PaymentCountdown.
+function parseExpiry(value?: string | null): number {
+  if (!value) return NaN;
+  const v = value.trim();
+  const hasZone = /(Z|[+-]\d{2}:?\d{2})$/i.test(v);
+  const iso = hasZone ? v : `${v.replace(" ", "T")}+07:00`;
+  return new Date(iso).getTime();
+}
+
 function getStatus(status?: string) {
   if (isPaidStatus(status)) {
     return {
@@ -189,6 +198,20 @@ export default async function PaymentPage({
   const bank = !isQris ? getBank(transaction) : null;
   const total = transaction.totalAmount || transaction.amount || 0;
 
+  // Satu sumber waktu kedaluwarsa untuk timer dan tampilan batas waktu.
+  const expiryValue = transaction.expiresAt || transaction.expiredAt || null;
+  const expiryMs = parseExpiry(expiryValue);
+  const expiryDisplay = Number.isFinite(expiryMs)
+    ? new Date(expiryMs).toLocaleString("id-ID", {
+        dateStyle: "long",
+        timeStyle: "short",
+        timeZone: "Asia/Jakarta",
+      })
+    : null;
+
+  // Waktu server saat render, untuk koreksi jam perangkat donatur.
+  const serverNow = Date.now();
+
   let qrImageDataUrl: string | null = null;
   let qrGenerationError = false;
 
@@ -210,7 +233,7 @@ export default async function PaymentPage({
   const useStaticQris = isQris && isPending && (!transaction.qrString || qrGenerationError);
 
   // Link WhatsApp untuk konfirmasi manual jika menggunakan QRIS statis
-  const adminWhatsAppNumber = "628123456789"; // Ganti dengan nomor WhatsApp Admin BMA Anda
+  const adminWhatsAppNumber = "6288808691230"; // Ganti dengan nomor WhatsApp Admin BMA Anda
   const waMessage = encodeURIComponent(
     `Halo Admin BMA, saya ingin konfirmasi pembayaran donasi.\n\nNomor Invoice: ${transaction.orderId}\nNama Donatur: ${transaction.donorName || "Hamba Allah"}\nNominal: ${formatRupiah(total)}\n\n(Bukti transfer dilampirkan)`
   );
@@ -276,9 +299,7 @@ export default async function PaymentPage({
 
             {/* TIMER MUNDUR (hanya saat pending) */}
             {isPending && (
-              <PaymentCountdown
-                expiresAt={transaction.expiresAt || transaction.expiredAt || null}
-              />
+              <PaymentCountdown expiresAt={expiryValue} serverNow={serverNow} />
             )}
 
             {/* POLLING STATUS (hanya saat pending dan pakai Casaku aktif) */}
@@ -419,16 +440,11 @@ export default async function PaymentPage({
             )}
 
             {/* EXPIRATION TIME */}
-            {transaction.expiredAt && isPending && (
+            {expiryDisplay && isPending && (
               <div className="mt-5 rounded-xl bg-gray-50 p-4 text-center">
                 <p className="text-xs text-gray-500">Batas waktu pembayaran</p>
                 <p className="mt-1 text-xs font-semibold leading-5 text-gray-800">
-                  {new Date(transaction.expiredAt).toLocaleString("id-ID", {
-                    dateStyle: "long",
-                    timeStyle: "short",
-                    timeZone: "Asia/Jakarta",
-                  })}{" "}
-                  WIB
+                  {expiryDisplay} WIB
                 </p>
               </div>
             )}
