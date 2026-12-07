@@ -1,7 +1,4 @@
-
 import { NextResponse } from 'next/server';
-import { createClient } from '@sanity/client';
-import { google } from 'googleapis';
 import {
   createHmac,
   timingSafeEqual,
@@ -11,24 +8,11 @@ import {
   settleCasakuWebhook,
 } from '@/lib/payments/casaku-settlement';
 import { notifyDonationSuccess } from '@/lib/payments/casaku-whatsapp';
+import { syncDonationToSheets } from '@/lib/payments/casaku-sheets';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 export const runtime = 'nodejs';
-
-// ============================================================
-// SANITY CONFIGURATION - BMA.OR.ID
-// ============================================================
-
-const sanityClient = createClient({
-  projectId:
-    process.env.NEXT_PUBLIC_SANITY_PROJECT_ID || 'im4qx3kd',
-  dataset:
-    process.env.NEXT_PUBLIC_SANITY_DATASET || 'production',
-  apiVersion: '2026-09-24',
-  useCdn: false,
-  token: process.env.SANITY_API_WRITE_TOKEN || '',
-});
 
 // ============================================================
 // CONFIGURATION
@@ -36,19 +20,6 @@ const sanityClient = createClient({
 
 const CASAKU_WEBHOOK_SECRET =
   process.env.CASAKU_WEBHOOK_SECRET || '';
-
-const FONNTE_TOKEN =
-  process.env.FONNTE_TOKEN || '';
-
-const GOOGLE_SHEET_ID =
-  process.env.GOOGLE_SHEET_ID || '';
-
-const SITE_URL = (
-  process.env.NEXT_PUBLIC_SITE_URL ||
-  'https://www.bma.or.id'
-).replace(/\/$/, '');
-
-const UJRAH_PERCENTAGE = 0.1;
 
 // ============================================================
 // TYPES
@@ -61,36 +32,6 @@ interface CasakuWebhookPayload {
   appName?: string;
   status?: string;
   paidAt?: string;
-}
-
-interface DonationTransaction {
-  _id: string;
-  _rev: string;
-  orderId?: string;
-  casakuTransactionId?: string;
-  donorName?: string;
-  donorPhone?: string;
-  amount?: number;
-  totalAmount?: number;
-  paymentMethod?: string;
-  status?: string;
-  slug?: string;
-  programSlug?: string;
-  fundraiserPhone?: string;
-}
-
-interface DonationProgram {
-  _id: string;
-  title?: string;
-  collectedRaw?: number;
-  donors?: Array<{
-    orderId?: string;
-  }>;
-}
-
-interface Fundraiser {
-  _id: string;
-  name?: string;
 }
 
 // ============================================================
@@ -123,64 +64,6 @@ function cleanNumber(value: unknown): number {
   const number = Number(value);
 
   return Number.isFinite(number) ? number : 0;
-}
-
-function cleanPhone(value: unknown): string {
-  let phone = String(value ?? '').replace(/[^0-9]/g, '');
-
-  if (phone.startsWith('0')) {
-    phone = `62${phone.slice(1)}`;
-  }
-
-  return phone;
-}
-
-function formatPhoneForLookup(value: unknown): {
-  phone: string;
-  alternative: string;
-} {
-  const original = String(value ?? '').trim();
-  const digits = original.replace(/[^0-9]/g, '');
-
-  if (digits.startsWith('0')) {
-    return {
-      phone: original,
-      alternative: `62${digits.slice(1)}`,
-    };
-  }
-
-  if (digits.startsWith('62')) {
-    return {
-      phone: original,
-      alternative: `0${digits.slice(2)}`,
-    };
-  }
-
-  return {
-    phone: original,
-    alternative: digits,
-  };
-}
-
-// ============================================================
-// DATE HELPERS
-// ============================================================
-
-function getJakartaDate(date: Date): string {
-  return date.toLocaleDateString('id-ID', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'Asia/Jakarta',
-  });
-}
-
-function getJakartaTime(date: Date): string {
-  return date.toLocaleTimeString('id-ID', {
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'Asia/Jakarta',
-  });
 }
 
 // ============================================================
@@ -226,178 +109,6 @@ function verifyCasakuSignature(
     );
 
     return false;
-  }
-}
-
-// ============================================================
-// GOOGLE SHEETS
-// ============================================================
-
-async function appendToGoogleSheets(data: {
-  orderId: string;
-  name: string;
-  phone: string;
-  amount: number;
-  program: string;
-  date: string;
-}): Promise<void> {
-  if (
-    !GOOGLE_SHEET_ID ||
-    !process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL ||
-    !process.env.GOOGLE_PRIVATE_KEY
-  ) {
-    console.warn(
-      'Google Sheets belum dikonfigurasi. Sinkronisasi dilewati.'
-    );
-
-    return;
-  }
-
-  try {
-    const auth = new google.auth.GoogleAuth({
-      credentials: {
-        client_email:
-          process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL,
-        private_key:
-          process.env.GOOGLE_PRIVATE_KEY.replace(
-            /\\n/g,
-            '\n'
-          ),
-      },
-      scopes: [
-        'https://www.googleapis.com/auth/spreadsheets',
-      ],
-    });
-
-    const sheets = google.sheets({
-      version: 'v4',
-      auth,
-    });
-
-    const cleanPhone = cleanPhoneForSheet(data.phone);
-
-    const whatsappFormula = cleanPhone
-      ? `=HYPERLINK("https://wa.me/${cleanPhone}"; "${data.phone}")`
-      : '-';
-
-    await sheets.spreadsheets.values.append({
-      spreadsheetId: GOOGLE_SHEET_ID,
-      range: 'Sheet1!A:F',
-      valueInputOption: 'USER_ENTERED',
-      requestBody: {
-        values: [[
-          data.date,
-          data.orderId,
-          data.name,
-          whatsappFormula,
-          data.amount,
-          data.program,
-        ]],
-      },
-    });
-
-    console.log(
-      'BMA GOOGLE SHEETS SYNC BERHASIL:',
-      data.orderId
-    );
-  } catch (error) {
-    console.error(
-      'BMA GOOGLE SHEETS ERROR:',
-      error
-    );
-  }
-}
-
-function cleanPhoneForSheet(value: string): string {
-  let phone = value.replace(/[^0-9]/g, '');
-
-  if (phone.startsWith('0')) {
-    phone = `62${phone.slice(1)}`;
-  }
-
-  return phone;
-}
-
-// ============================================================
-// WHATSAPP NOTIFICATION VIA FONNTE
-// ============================================================
-
-async function sendWhatsAppNotification(data: {
-  phone: string;
-  name: string;
-  orderId: string;
-  program: string;
-  amount: number;
-  method: string;
-  date: string;
-  time: string;
-}): Promise<void> {
-  if (!FONNTE_TOKEN || !data.phone) {
-    return;
-  }
-
-  const phone = cleanPhone(data.phone);
-
-  if (!phone) {
-    return;
-  }
-
-  const message = `*DONASI BERHASIL DITERIMA* 🎉
-
-Jazakumullah khairan, Kak *${data.name}*.
-
-Alhamdulillah, pembayaran donasi Anda di BMA.or.id telah berhasil kami verifikasi.
-
-📝 *No. Invoice:* ${data.orderId}
-📌 *Program:* ${data.program}
-💰 *Nominal:* Rp ${data.amount.toLocaleString('id-ID')}
-💳 *Metode:* ${data.method}
-⏰ *Tanggal:* ${data.date} - ${data.time} WIB
-
-Semoga sedekah yang ditunaikan menjadi amal jariyah, penggugur dosa, pembuka pintu rezeki, dan membawa keberkahan bagi Anda beserta keluarga.
-
-Aamiin ya Rabbal 'alamiin.
-
-----------------------------
-*BMA.or.id*
-Platform Sedekah, Infak & Zakat Online Amanah
-${SITE_URL}`;
-
-  try {
-    const response = await fetch(
-      'https://api.fonnte.com/send',
-      {
-        method: 'POST',
-        headers: {
-          Authorization: FONNTE_TOKEN,
-        },
-        body: new URLSearchParams({
-          target: phone,
-          message,
-        }),
-        cache: 'no-store',
-        signal: AbortSignal.timeout(10000),
-      }
-    );
-
-    if (!response.ok) {
-      console.error(
-        'FONNTE RESPONSE ERROR:',
-        response.status
-      );
-
-      return;
-    }
-
-    console.log(
-      'BMA WHATSAPP NOTIFICATION SENT:',
-      data.orderId
-    );
-  } catch (error) {
-    console.error(
-      'BMA FONNTE ERROR:',
-      error
-    );
   }
 }
 
@@ -640,80 +351,41 @@ export async function POST(request: Request) {
     const orderId = cleanString(settled.orderId);
     const donationAmount = cleanNumber(settled.amount);
 
-    // Callback ulang: kredit sudah dipastikan oleh settlement,
-    // tetapi Sheets dan WhatsApp tidak boleh terkirim dua kali.
-    if (alreadySuccess) {
-      // Idempoten: hanya terkirim jika sebelumnya belum berhasil terkirim.
-      await notifyDonationSuccess(settled._id);
-
-      console.log(
-        'CASAKU TRANSACTION ALREADY PROCESSED:',
-        orderId
-      );
-
-      return jsonResponse({
-        success: true,
-        message: 'Transaction already processed.',
-        orderId,
-      });
-    }
-
-    const donorName =
-      cleanString(settled.donorName) || 'Hamba Allah';
-
-    const donorPhone = cleanString(settled.donorPhone);
-
-    const paymentMethod = (
-      cleanString(settled.paymentMethod) || 'qris'
-    ).toUpperCase();
-
-    const now = new Date();
-    const currentDate = getJakartaDate(now);
-    const currentTime = getJakartaTime(now);
-
-    const finalProgram = {
-      title: cleanString(settled.programTitle),
-    };
-
     console.log('BMA CASAKU SETTLEMENT BERHASIL:', {
       orderId,
       casakuTransactionId,
       donationAmount,
+      alreadySuccess,
       program: settlement.credits.program.reason,
       fundraiser: settlement.credits.fundraiser.reason,
     });
 
     // ========================================================
-    // 14. GOOGLE SHEETS
+    // 7. GOOGLE SHEETS & WHATSAPP
     //
-    // Diproses setelah settlement Sanity berhasil.
-    // Kegagalan Sheets tidak membatalkan pembayaran.
+    // Keduanya idempoten (flag + lock di dokumen transaksi), jadi
+    // aman dipanggil pada setiap webhook, termasuk callback ulang
+    // atau saat poller sudah lebih dulu menandai sukses.
+    // Kegagalan salah satunya tidak membatalkan pembayaran.
     // ========================================================
 
-    await appendToGoogleSheets({
-      date: currentDate,
-      orderId,
-      name: donorName,
-      phone: donorPhone,
-      amount: donationAmount,
-      program: cleanString(finalProgram.title),
-    });
+    const [sheet, whatsapp] = await Promise.all([
+      syncDonationToSheets(settled._id),
+      notifyDonationSuccess(settled._id),
+    ]);
 
-    // ========================================================
-    // 15. WHATSAPP NOTIFICATION
-    // ========================================================
-
-    const whatsapp = await notifyDonationSuccess(settled._id);
-
+    console.log('CASAKU SHEETS:', sheet);
     console.log('CASAKU WHATSAPP:', whatsapp);
 
     // ========================================================
-    // 16. SELESAI
+    // 8. SELESAI
     // ========================================================
 
     return jsonResponse({
       success: true,
-      message: 'Donation payment successfully processed.',
+      message: alreadySuccess
+        ? 'Transaction already processed.'
+        : 'Donation payment successfully processed.',
       orderId,
       transactionId: casakuTransactionId,
       amount: donationAmount,

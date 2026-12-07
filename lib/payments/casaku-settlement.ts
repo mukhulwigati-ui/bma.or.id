@@ -952,12 +952,13 @@ async function markTransactionSuccess(
     latest.paidAt ||
     new Date().toISOString();
 
+  // paymentMethod TIDAK ditimpa di sini: nilai asli (qris / ewallet)
+  // sudah disimpan saat checkout dan tidak boleh berubah menjadi "qris".
   const patch: Record<string, unknown> = {
     status: "success",
     paymentProvider: "casaku",
     gateway: "casaku",
     paymentVerified: true,
-    paymentMethod: "qris",
     paidAt,
     paidAmount: result.amount,
     updatedAt: new Date().toISOString(),
@@ -1098,7 +1099,7 @@ export async function settleCasakuWebhook({
 }
 
 // ============================================================================
-// MARK PAYMENT FAILED
+// MARK PAYMENT FAILED / EXPIRED / CANCELLED
 // ============================================================================
 
 async function markTransactionFailed(
@@ -1128,8 +1129,17 @@ async function markTransactionFailed(
     return;
   }
 
+  // Simpan status aslinya agar halaman pembayaran bisa membedakan
+  // "kedaluwarsa" dari "dibatalkan" / "gagal".
+  const finalStatus =
+    result.status === "expired"
+      ? "expired"
+      : result.status === "cancel"
+        ? "cancel"
+        : "failed";
+
   const patch: Record<string, unknown> = {
-    status: "failed",
+    status: finalStatus,
     paymentProvider: "casaku",
     gateway: "casaku",
     updatedAt: new Date().toISOString(),
@@ -1163,6 +1173,7 @@ async function markTransactionFailed(
     throw error;
   }
 
+  // Tabel Supabase hanya mengenal pending / success / failed.
   await syncSupabaseStatus(
     latest.orderId,
     "failed"
@@ -1739,6 +1750,30 @@ export async function verifyAndSyncCasakuTransaction(
       );
     }
 
+    // Pencatatan Google Sheets. Best-effort dan idempoten: baris hanya
+    // ditulis sekali walaupun poller, cron, dan webhook sama-sama sampai
+    // di sini.
+    try {
+      const { syncDonationToSheets } = await import(
+        "./casaku-sheets"
+      );
+
+      const sheet = await syncDonationToSheets(
+        updatedTransaction._id
+      );
+
+      console.log("[CASAKU VERIFY] Hasil Google Sheets:", {
+        orderId: updatedTransaction.orderId,
+        synced: sheet.synced,
+        reason: sheet.reason,
+      });
+    } catch (error) {
+      console.error(
+        "[CASAKU VERIFY] Google Sheets gagal:",
+        getErrorMessage(error)
+      );
+    }
+
     return {
       status: "success",
       casakuStatus: checkResult.status,
@@ -1754,8 +1789,9 @@ export async function verifyAndSyncCasakuTransaction(
   ) {
     await markTransactionFailed(transaction, checkResult);
 
+    // Kembalikan status aslinya (expired / cancel / failed).
     return {
-      status: "failed",
+      status: checkResult.status,
       casakuStatus: checkResult.status,
       updated: true,
     };
@@ -1831,12 +1867,16 @@ export async function reconcilePendingCasakuDonations(
           transactionId: txnId,
           status: "success",
         });
-      } else if (syncResult.status === "failed") {
+      } else if (
+        ["failed", "expired", "cancel"].includes(
+          syncResult.status
+        )
+      ) {
         failed++;
         results.push({
           orderId: tx.orderId,
           transactionId: txnId,
-          status: "failed",
+          status: syncResult.status,
         });
       } else {
         pending++;

@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
-import { clientPublik as client } from '@/lib/sanity';
+// clientServer = useCdn: false, sehingga donasi baru langsung terbaca.
+// (clientPublik memakai CDN dan bisa menunda data beberapa menit.)
+import { clientServer as client } from '@/lib/sanity';
 
 // ============================================================
 // NEXT.JS
@@ -35,13 +37,19 @@ type DonationTransaction = {
   donorName?: string;
   donorPhone?: string;
   fundraiserPhone?: string | null;
-  fundraiserName?: string | null;
   _createdAt?: string;
   paidAt?: string;
   programId?: string | { _ref?: string };
-  programName?: string;
+  programRef?: string | null;
+  programName?: unknown;
   programSlug?: string;
   slug?: string | { current?: string };
+  status?: string;
+};
+
+type FundraiserDoc = {
+  name?: string;
+  phone?: string;
   status?: string;
 };
 
@@ -265,19 +273,26 @@ function normalizeTransactionDonor(
 // FUNDRAISER AGGREGATION
 // ============================================================
 
+// Akun dengan status ini tidak ditampilkan di daftar publik.
+const BLOCKED_FUNDRAISER_STATUSES = [
+  'rejected',
+  'blocked',
+  'inactive',
+  'suspended',
+];
+
 /**
  * Mengelompokkan transaksi sukses berdasarkan nomor fundraiser.
- * Transaksi diurutkan terbaru dahulu, sehingga nama yang dipakai
- * adalah nama terbaru yang tersimpan pada transaksi.
+ * Nama diambil dari dokumen "fundraiser" (berlaku juga untuk
+ * transaksi lama). Nomor asli tidak pernah dikirim ke browser.
  */
 function buildFundraisers(
-  transactions: DonationTransaction[]
+  transactions: DonationTransaction[],
+  directory: Map<string, { name: string; status: string }>
 ): ProgramFundraiser[] {
   const map = new Map<
     string,
     {
-      name: string;
-      phone: string;
       totalAmount: number;
       orderIds: Set<string>;
       txCount: number;
@@ -290,8 +305,6 @@ function buildFundraisers(
     if (!phone) continue;
 
     const entry = map.get(phone) || {
-      name: '',
-      phone,
       totalAmount: 0,
       orderIds: new Set<string>(),
       txCount: 0,
@@ -317,27 +330,24 @@ function buildFundraisers(
       toNumber(tx?.amount, 0)
     );
 
-    if (!entry.name) {
-      entry.name = normalizeString(tx?.fundraiserName);
-    }
-
     map.set(phone, entry);
   }
 
-  return Array.from(map.values())
-    .map((entry) => ({
-      id: `fr-${entry.phone.slice(-6)}-${entry.txCount}`,
-      name: entry.name || 'Fundraiser',
-      phoneMasked: maskPhone(entry.phone),
+  return Array.from(map.entries())
+    .filter(
+      ([phone]) =>
+        !BLOCKED_FUNDRAISER_STATUSES.includes(
+          directory.get(phone)?.status || ''
+        )
+    )
+    .map(([phone, entry], index) => ({
+      id: `fr-${phone.slice(-6)}-${index}`,
+      name: directory.get(phone)?.name || 'Fundraiser',
+      phoneMasked: maskPhone(phone),
       totalAmount: entry.totalAmount,
       donorsCount: entry.txCount,
     }))
-    .sort((a, b) => b.totalAmount - a.totalAmount)
-    .map((item, index) => ({
-      ...item,
-      // Pastikan id unik walaupun dua nomor berakhiran sama.
-      id: `${item.id}-${index}`,
-    }));
+    .sort((a, b) => b.totalAmount - a.totalAmount);
 }
 
 // ============================================================
@@ -417,20 +427,29 @@ export async function GET() {
 
             fundraiserPhone,
 
-            fundraiserName,
-
             _createdAt,
 
             paidAt,
 
             programId,
 
-            programName,
-
-            slug,
+            "programRef": programName._ref,
 
             programSlug,
 
+            slug,
+
+            status
+          },
+
+        "fundraiserDocs":
+          *[
+            _type == "fundraiser" &&
+            !(_id in path("drafts.**"))
+          ]
+          {
+            name,
+            phone,
             status
           }
       }
@@ -459,6 +478,32 @@ export async function GET() {
         : [];
 
     // ========================================================
+    // DIREKTORI FUNDRAISER (nomor -> nama & status)
+    // ========================================================
+
+    const fundraiserDirectory = new Map<
+      string,
+      { name: string; status: string }
+    >();
+
+    const fundraiserDocs: FundraiserDoc[] = Array.isArray(
+      result?.fundraiserDocs
+    )
+      ? result.fundraiserDocs
+      : [];
+
+    for (const doc of fundraiserDocs) {
+      const key = canonicalPhone(doc?.phone);
+
+      if (!key) continue;
+
+      fundraiserDirectory.set(key, {
+        name: normalizeString(doc?.name),
+        status: normalizeString(doc?.status).toLowerCase(),
+      });
+    }
+
+    // ========================================================
     // FORMAT PROGRAMS
     // ========================================================
 
@@ -479,20 +524,19 @@ export async function GET() {
 
         // ====================================================
         // TRANSAKSI YANG SESUAI DENGAN PROGRAM
+        //
+        // Transaksi baru menyimpan program sebagai reference
+        // (programName._ref) dan programSlug.
         // ====================================================
 
         const matchingTransactions =
           successTransactions.filter((tx) => {
-            const txProgramId = normalizeReference(
-              tx?.programId
-            );
+            const txProgramId =
+              normalizeReference(tx?.programId) ||
+              normalizeString(tx?.programRef);
 
             const txProgramSlug = normalizeSlug(
               tx?.programSlug || tx?.slug
-            );
-
-            const txProgramName = normalizeString(
-              tx?.programName
             );
 
             const matchById =
@@ -504,16 +548,7 @@ export async function GET() {
               Boolean(programSlug) &&
               txProgramSlug === programSlug;
 
-            const matchByName =
-              Boolean(txProgramName) &&
-              txProgramName.toLowerCase() ===
-                programTitle.toLowerCase();
-
-            return (
-              matchById ||
-              matchBySlug ||
-              matchByName
-            );
+            return matchById || matchBySlug;
           });
 
         // ====================================================
@@ -525,7 +560,8 @@ export async function GET() {
         // ====================================================
 
         const fundraisers = buildFundraisers(
-          matchingTransactions
+          matchingTransactions,
+          fundraiserDirectory
         );
 
         // ====================================================
@@ -551,7 +587,7 @@ export async function GET() {
         // ====================================================
         // DEDUPLIKASI BERDASARKAN ORDER ID
         //
-        // Webhook menyimpan donatur ke:
+        // Settlement menyimpan donatur ke:
         // 1. program.donors
         // 2. donationTransaction
         //
@@ -594,9 +630,6 @@ export async function GET() {
 
         // ====================================================
         // DEDUPLIKASI TAMBAHAN
-        //
-        // Menghindari transaksi yang sama muncul dua kali
-        // akibat data lama atau pencatatan ganda.
         // ====================================================
 
         const seenDonorIds = new Set<string>();
@@ -632,8 +665,6 @@ export async function GET() {
         //
         // Jangan menggunakan totalAmount transaksi.
         // totalAmount bisa mengandung kode unik transfer.
-        //
-        // Akumulasi program menggunakan amount.
         // ====================================================
 
         const rawAmount = Math.max(
@@ -727,17 +758,9 @@ export async function GET() {
               '/images/banner.png'
             ),
 
-          // ================================================
-          // VERSIONING SHARE
-          // ================================================
-
           updatedAt,
 
           shareVersion,
-
-          // ================================================
-          // NOMINAL
-          // ================================================
 
           collected:
             `Rp ${rawAmount.toLocaleString('id-ID')}`,
@@ -750,10 +773,6 @@ export async function GET() {
             `Rp ${targetAmount.toLocaleString('id-ID')}`,
 
           targetAmount,
-
-          // ================================================
-          // INFORMASI LAIN
-          // ================================================
 
           daysLeft:
             program?.daysLeft ?? null,

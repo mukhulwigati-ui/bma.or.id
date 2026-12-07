@@ -81,6 +81,14 @@ export default function PaymentStatusPoller({
       }, 5000);
     };
 
+    // Muat ulang halaman agar server menampilkan status final
+    // (berhasil / kedaluwarsa / dibatalkan) beserta instruksinya.
+    const reloadSoon = () => {
+      timeoutId = setTimeout(() => {
+        window.location.reload();
+      }, 1500);
+    };
+
     const checkStatus = async () => {
       if (stopped) return;
 
@@ -159,11 +167,7 @@ export default function PaymentStatusPoller({
           stopped = true;
           setStatus('success');
           setMessage('Pembayaran berhasil terdeteksi!');
-
-          timeoutId = setTimeout(() => {
-            window.location.reload();
-          }, 1500);
-
+          reloadSoon();
           return;
         }
 
@@ -171,6 +175,7 @@ export default function PaymentStatusPoller({
           stopped = true;
           setStatus('expired');
           setMessage('Transaksi telah kedaluwarsa.');
+          reloadSoon();
           return;
         }
 
@@ -178,6 +183,7 @@ export default function PaymentStatusPoller({
           stopped = true;
           setStatus('cancel');
           setMessage('Transaksi telah dibatalkan.');
+          reloadSoon();
           return;
         }
 
@@ -265,7 +271,7 @@ export default function PaymentStatusPoller({
           Transaksi kedaluwarsa
         </p>
         <p className="mt-1 text-xs text-red-700">
-          Silakan buat transaksi pembayaran baru.
+          Memperbarui halaman. Silakan buat transaksi pembayaran baru.
         </p>
       </div>
     );
@@ -276,6 +282,9 @@ export default function PaymentStatusPoller({
       <div className="mt-4 rounded-xl border border-gray-200 bg-gray-50 p-4 text-center">
         <p className="text-sm font-semibold text-gray-800">
           Transaksi dibatalkan
+        </p>
+        <p className="mt-1 text-xs text-gray-600">
+          Memperbarui halaman pembayaran...
         </p>
       </div>
     );
