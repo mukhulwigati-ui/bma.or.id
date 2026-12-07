@@ -1,4 +1,3 @@
-
 import { NextResponse } from 'next/server';
 import { clientPublik as client } from '@/lib/sanity';
 
@@ -35,6 +34,8 @@ type DonationTransaction = {
   totalAmount?: number;
   donorName?: string;
   donorPhone?: string;
+  fundraiserPhone?: string | null;
+  fundraiserName?: string | null;
   _createdAt?: string;
   paidAt?: string;
   programId?: string | { _ref?: string };
@@ -42,6 +43,14 @@ type DonationTransaction = {
   programSlug?: string;
   slug?: string | { current?: string };
   status?: string;
+};
+
+type ProgramFundraiser = {
+  id: string;
+  name: string;
+  phoneMasked: string;
+  totalAmount: number;
+  donorsCount: number;
 };
 
 type SanityProgram = {
@@ -144,6 +153,35 @@ function formatDate(value: unknown): string {
   });
 }
 
+/**
+ * Menyeragamkan nomor telepon Indonesia:
+ * "+62 812-3456-7890", "6281234567890" dan "081234567890"
+ * semuanya menjadi "081234567890".
+ */
+function canonicalPhone(value: unknown): string {
+  let digits = String(value ?? '').replace(/[^0-9]/g, '');
+
+  if (!digits) return '';
+
+  if (digits.startsWith('62')) {
+    digits = `0${digits.slice(2)}`;
+  } else if (digits.startsWith('8')) {
+    digits = `0${digits}`;
+  }
+
+  return digits;
+}
+
+/**
+ * Samarkan nomor sebelum dikirim ke browser.
+ * Nomor asli fundraiser tidak boleh keluar dari server.
+ */
+function maskPhone(canonical: string): string {
+  if (canonical.length < 7) return '';
+
+  return `${canonical.slice(0, 4)}****${canonical.slice(-3)}`;
+}
+
 // ============================================================
 // DONOR NORMALIZATION
 // ============================================================
@@ -224,6 +262,85 @@ function normalizeTransactionDonor(
 }
 
 // ============================================================
+// FUNDRAISER AGGREGATION
+// ============================================================
+
+/**
+ * Mengelompokkan transaksi sukses berdasarkan nomor fundraiser.
+ * Transaksi diurutkan terbaru dahulu, sehingga nama yang dipakai
+ * adalah nama terbaru yang tersimpan pada transaksi.
+ */
+function buildFundraisers(
+  transactions: DonationTransaction[]
+): ProgramFundraiser[] {
+  const map = new Map<
+    string,
+    {
+      name: string;
+      phone: string;
+      totalAmount: number;
+      orderIds: Set<string>;
+      txCount: number;
+    }
+  >();
+
+  for (const tx of transactions) {
+    const phone = canonicalPhone(tx?.fundraiserPhone);
+
+    if (!phone) continue;
+
+    const entry = map.get(phone) || {
+      name: '',
+      phone,
+      totalAmount: 0,
+      orderIds: new Set<string>(),
+      txCount: 0,
+    };
+
+    const orderId = normalizeOrderId(tx?.orderId);
+
+    // Hindari transaksi yang sama terhitung dua kali.
+    if (orderId) {
+      if (entry.orderIds.has(orderId)) {
+        map.set(phone, entry);
+        continue;
+      }
+
+      entry.orderIds.add(orderId);
+    }
+
+    entry.txCount += 1;
+
+    // Gunakan amount, bukan totalAmount (bisa memuat kode unik).
+    entry.totalAmount += Math.max(
+      0,
+      toNumber(tx?.amount, 0)
+    );
+
+    if (!entry.name) {
+      entry.name = normalizeString(tx?.fundraiserName);
+    }
+
+    map.set(phone, entry);
+  }
+
+  return Array.from(map.values())
+    .map((entry) => ({
+      id: `fr-${entry.phone.slice(-6)}-${entry.txCount}`,
+      name: entry.name || 'Fundraiser',
+      phoneMasked: maskPhone(entry.phone),
+      totalAmount: entry.totalAmount,
+      donorsCount: entry.txCount,
+    }))
+    .sort((a, b) => b.totalAmount - a.totalAmount)
+    .map((item, index) => ({
+      ...item,
+      // Pastikan id unik walaupun dua nomor berakhiran sama.
+      id: `${item.id}-${index}`,
+    }));
+}
+
+// ============================================================
 // GET PROGRAMS
 // ============================================================
 
@@ -297,6 +414,10 @@ export async function GET() {
             donorName,
 
             donorPhone,
+
+            fundraiserPhone,
+
+            fundraiserName,
 
             _createdAt,
 
@@ -394,6 +515,18 @@ export async function GET() {
               matchByName
             );
           });
+
+        // ====================================================
+        // FUNDRAISER (dari semua transaksi sukses program ini)
+        //
+        // Dihitung SEBELUM deduplikasi donatur, supaya transaksi
+        // yang sudah tercatat di program.donors tetap terhitung
+        // untuk fundraisernya.
+        // ====================================================
+
+        const fundraisers = buildFundraisers(
+          matchingTransactions
+        );
 
         // ====================================================
         // TRANSAKSI MENJADI DATA DONATUR
@@ -631,6 +764,10 @@ export async function GET() {
           donors: uniqueDonors,
 
           donorsCount: totalDonorsCount,
+
+          fundraisers,
+
+          fundraisersCount: fundraisers.length,
 
           reports:
             Array.isArray(program?.reports)

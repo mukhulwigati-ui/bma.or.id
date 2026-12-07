@@ -1,4 +1,3 @@
-
 'use client';
 
 import React, { useState, useEffect } from 'react';
@@ -35,6 +34,15 @@ const PRESET_AMOUNTS = [
 
 type PaymentMethod = 'qris' | 'ewallet';
 type BankProvider = 'bri' | 'bsi';
+type DetailTab = 'cerita' | 'donatur' | 'fundraiser' | 'laporan';
+
+type FundraiserItem = {
+  id: string;
+  name: string;
+  phoneMasked: string;
+  totalAmount: number;
+  donorsCount: number;
+};
 
 // ===================================================================
 // HELPER
@@ -108,6 +116,28 @@ function getErrorMessage(error: unknown, fallback: string) {
   }
 
   return fallback;
+}
+
+/**
+ * Merapikan daftar fundraiser dari API.
+ * Nomor yang diterima sudah disamarkan oleh server.
+ */
+function normalizeFundraisers(value: unknown): FundraiserItem[] {
+  if (!Array.isArray(value)) return [];
+
+  return value
+    .map((item: any, index: number): FundraiserItem => ({
+      id: String(item?.id || item?._id || `fundraiser-${index}`),
+      name:
+        String(item?.name || '').trim() || 'Fundraiser',
+      phoneMasked: String(item?.phoneMasked || '').trim(),
+      totalAmount: Math.max(0, parseAmount(item?.totalAmount, 0)),
+      donorsCount: Math.max(0, parseAmount(item?.donorsCount, 0)),
+    }))
+    .sort(
+      (a: FundraiserItem, b: FundraiserItem) =>
+        b.totalAmount - a.totalAmount
+    );
 }
 
 /**
@@ -754,9 +784,7 @@ export default function CampaignDetailClient({
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<
-    'cerita' | 'donatur' | 'laporan'
-  >('cerita');
+  const [activeTab, setActiveTab] = useState<DetailTab>('cerita');
 
   // =================================================================
   // VIEWS
@@ -1137,6 +1165,10 @@ export default function CampaignDetailClient({
           ? found.reports
           : [];
 
+        const fundraisers = normalizeFundraisers(
+          found?.fundraisers
+        );
+
         const donorsCount = Math.max(
           donors.length,
           parseAmount(found?.donorsCount, donors.length)
@@ -1150,6 +1182,7 @@ export default function CampaignDetailClient({
           targetAmount,
           donors,
           donorsCount,
+          fundraisers,
           reports,
         });
       } catch (error) {
@@ -1306,6 +1339,12 @@ export default function CampaignDetailClient({
     )
   );
 
+  const fundraiserList: FundraiserItem[] = Array.isArray(
+    program.fundraisers
+  )
+    ? program.fundraisers
+    : [];
+
   const reportList = Array.isArray(program.reports)
     ? program.reports
     : [];
@@ -1322,6 +1361,13 @@ export default function CampaignDetailClient({
 
   const whatsappText =
     `${program?.title || 'Program Kebaikan'}\n\n${canonicalShareUrl}`;
+
+  const tabItems: ReadonlyArray<readonly [DetailTab, string]> = [
+    ['cerita', 'Cerita'],
+    ['donatur', `Donatur (${donorCount})`],
+    ['fundraiser', `Fundraiser (${fundraiserList.length})`],
+    ['laporan', `Laporan (${reportList.length})`],
+  ];
 
   // =================================================================
   // RENDER
@@ -1406,42 +1452,21 @@ export default function CampaignDetailClient({
           </div>
 
           {/* TAB NAVIGATION */}
-          <div className="flex space-x-6 border-b border-gray-200 pt-2 text-xs font-bold text-slate-500 sm:text-sm">
-            <button
-              type="button"
-              onClick={() => setActiveTab('cerita')}
-              className={`cursor-pointer border-b-2 pb-2.5 transition ${
-                activeTab === 'cerita'
-                  ? 'border-emerald-900 text-emerald-900'
-                  : 'border-transparent'
-              }`}
-            >
-              Cerita
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('donatur')}
-              className={`cursor-pointer border-b-2 pb-2.5 transition ${
-                activeTab === 'donatur'
-                  ? 'border-emerald-900 text-emerald-900'
-                  : 'border-transparent'
-              }`}
-            >
-              Donatur ({donorCount})
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('laporan')}
-              className={`cursor-pointer border-b-2 pb-2.5 transition ${
-                activeTab === 'laporan'
-                  ? 'border-emerald-900 text-emerald-900'
-                  : 'border-transparent'
-              }`}
-            >
-              Laporan ({reportList.length})
-            </button>
+          <div className="flex space-x-5 overflow-x-auto whitespace-nowrap border-b border-gray-200 pt-2 text-xs font-bold text-slate-500 sm:text-sm">
+            {tabItems.map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setActiveTab(key)}
+                className={`shrink-0 cursor-pointer border-b-2 pb-2.5 transition ${
+                  activeTab === key
+                    ? 'border-emerald-900 text-emerald-900'
+                    : 'border-transparent'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
 
           {/* ISI TAB */}
@@ -1517,6 +1542,53 @@ export default function CampaignDetailClient({
                 ) : (
                   <p className="py-8 text-center text-sm text-slate-400 sm:text-base">
                     Belum ada donatur.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* FUNDRAISER */}
+            {activeTab === 'fundraiser' && (
+              <div className="space-y-3 py-1">
+                {fundraiserList.length > 0 ? (
+                  fundraiserList.map((fundraiser, idx) => (
+                    <div
+                      key={fundraiser.id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-gray-200/80 bg-gray-50 p-3.5"
+                    >
+                      <div className="flex min-w-0 items-center space-x-3">
+                        <div
+                          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-bold shadow-inner ${
+                            idx === 0
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-emerald-50 text-emerald-900'
+                          }`}
+                        >
+                          {idx + 1}
+                        </div>
+
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-bold text-slate-800 sm:text-base">
+                            {fundraiser.name}
+                          </p>
+
+                          <p className="truncate text-xs font-normal text-slate-400">
+                            {fundraiser.donorsCount} donasi
+                            {fundraiser.phoneMasked
+                              ? ` • ${fundraiser.phoneMasked}`
+                              : ''}
+                          </p>
+                        </div>
+                      </div>
+
+                      <p className="shrink-0 text-sm font-bold text-emerald-900 sm:text-base">
+                        Rp {formatRupiah(fundraiser.totalAmount)}
+                      </p>
+                    </div>
+                  ))
+                ) : (
+                  <p className="py-8 text-center text-sm text-slate-400 sm:text-base">
+                    Belum ada fundraiser.
                   </p>
                 )}
               </div>
