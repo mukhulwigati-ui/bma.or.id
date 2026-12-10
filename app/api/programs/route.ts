@@ -339,7 +339,7 @@ function buildFundraisers(
         )
     )
     .map(([phone, entry], index) => ({
-      id: `fr-${phone.slice(-6)}-${index}`,
+      id: `fr-${index}`,
       name: directory.get(phone)?.name || 'Fundraiser',
       phoneMasked: maskPhone(phone),
       totalAmount: entry.totalAmount,
@@ -362,7 +362,7 @@ export async function GET() {
       {
         "programs":
           *[
-            _type in ["program", "campaign"]
+            _type in ["program", "campaign"] && !(_id in path("drafts.**")) && coalesce(active,true) != false && defined(slug.current)
           ]
           | order(_createdAt desc)
           {
@@ -399,7 +399,7 @@ export async function GET() {
 
             description,
 
-            donors,
+            "donors": donors[]{_key,id,orderId,name,donorName,amount,date},
 
             reports
           },
@@ -407,7 +407,7 @@ export async function GET() {
         "transactions":
           *[
             _type == "donationTransaction" &&
-            status == "success"
+            status == "success" && !(_id in path("drafts.**"))
           ]
           | order(_createdAt desc)
           {
@@ -416,8 +416,6 @@ export async function GET() {
             orderId,
 
             amount,
-
-            totalAmount,
 
             donorName,
 
@@ -525,11 +523,12 @@ export async function GET() {
         // (programName._ref) dan programSlug.
         // ====================================================
 
+        const seenOrders = new Set<string>();
         const matchingTransactions =
           successTransactions.filter((tx) => {
             const txProgramId =
-              normalizeReference(tx?.programId) ||
-              normalizeString(tx?.programRef);
+              normalizeString(tx?.programRef) ||
+              normalizeReference(tx?.programId);
 
             const txProgramSlug = normalizeSlug(
               tx?.programSlug || tx?.slug
@@ -544,7 +543,11 @@ export async function GET() {
               Boolean(programSlug) &&
               txProgramSlug === programSlug;
 
-            return matchById || matchBySlug;
+            if (!(txProgramId ? matchById : matchBySlug)) return false;
+            const key = normalizeOrderId(tx.orderId) || normalizeString(tx._id);
+            if (!key || seenOrders.has(key)) return false;
+            seenOrders.add(key);
+            return true;
           });
 
         // ====================================================
@@ -726,7 +729,7 @@ export async function GET() {
           sectionType:
             normalizeString(
               program?.sectionType,
-              'pilihan'
+              ''
             ),
 
           image:
