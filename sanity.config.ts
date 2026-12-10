@@ -320,6 +320,10 @@ export default defineConfig([
     // SCHEMA
     // ========================================================
 
+    document: {
+      actions: (actions, context) => context.schemaType === 'fundraiserPhoneClaim' ? [] : actions,
+      newDocumentOptions: (options) => options.filter(option => option.templateId !== 'fundraiserPhoneClaim'),
+    },
     schema: {
       types:
         schemaTypes,
