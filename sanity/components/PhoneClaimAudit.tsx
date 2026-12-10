@@ -11,7 +11,9 @@ export function PhoneClaimAudit(props:ObjectInputProps){
  try{
  const docs=await client.fetch<Array<{_id:string;_rev:string;userId?:string}>>('*[_id in $ids]{_id,_rev,userId}',{ids:[id,'drafts.'+id]});
  if(!docs.length){setMessage('Kunci sudah tidak ada. Silakan login dengan akun baru.');return;}
- if(docs.some(doc=>doc.userId!=='31e4a7cd-6da0-4008-81db-38fcb48cdd4c'))throw new Error('Pemilik kunci saat ini berbeda. Tidak ada data dihapus.');
+ if(docs.some(doc=>!doc._rev||![id,'drafts.'+id].includes(doc._id)))throw new Error('Dokumen tidak valid.');
+ const owners=docs.map(doc=>doc._id+': '+(doc.userId||'(kosong)')).join('\n');
+ if(!window.confirm('Konfirmasi pelepasan pemilik aktual nomor 0895324383400:\n'+owners+'\nLanjutkan hanya jika nomor memang akan dipindahkan ke akun lain.'))return;
  let tx=client.transaction();
  for(const doc of docs){tx=tx.patch(doc._id,p=>p.ifRevisionId(doc._rev).set({releaseRequestedAt:new Date().toISOString()})).delete(doc._id);}
  await tx.commit();
