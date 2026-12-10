@@ -1,3 +1,4 @@
+import { loadProgramsResponse } from '@/lib/public-programs';
 import 'server-only';
 // app/page.tsx
 import React from 'react';
@@ -918,20 +919,14 @@ export default async function HomePage() {
     // CAMPAIGN
     // ========================================================
 
-    mendesakPrograms =
-      normalizePrograms(
-        data?.mendesak
-      );
-
-    unggulanPrograms =
-      normalizePrograms(
-        data?.unggulan
-      );
-
-    pilihanPrograms =
-      normalizePrograms(
-        data?.pilihan
-      );
+    const programsResponse = await loadProgramsResponse();
+    if (!programsResponse.ok) throw new Error('Program statistics unavailable');
+    const programsPayload = await programsResponse.json();
+    if (!Array.isArray(programsPayload.data)) throw new Error('Invalid program data');
+    const programs: ProgramItem[] = programsPayload.data;
+    mendesakPrograms = normalizePrograms(programs.filter(p => p.sectionType === 'mendesak'));
+    unggulanPrograms = normalizePrograms(programs.filter(p => p.sectionType === 'unggulan'));
+    pilihanPrograms = normalizePrograms(programs.filter(p => p.sectionType === 'pilihan'));
 
   } catch (error) {
     console.error(
