@@ -1,6 +1,7 @@
 import Link from 'next/link';
 export const metadata = { title: 'Komunitas dan Relawan BMA', description: 'Berpartisipasi dalam gerakan kebaikan BMA melalui relawan, sedekah rutin dan fundraiser.', alternates: { canonical: '/relawan' } };
 const activities = [
+  { title: 'Jadwal Sholat & Alarm', description: 'Lihat jadwal lima waktu dan aktifkan pengingat ibadah di browser.', href: '/jadwal-sholat', action: 'Lihat jadwal sholat' },
   { title: 'Relawan BMA', description: 'Tanyakan kebutuhan relawan dan proses pendaftaran kepada tim BMA.', href: 'https://wa.me/6281325182875?text=Assalamualaikum%2C%20saya%20ingin%20mengetahui%20proses%20pendaftaran%20relawan%20BMA.', action: 'Hubungi tim relawan' },
   { title: 'BMA Istiqamah', description: 'Susun target sedekah rutin di perangkat Anda tanpa pendebitan otomatis.', href: '/istiqamah', action: 'Atur target sedekah' },
   { title: 'Fundraiser BMA', description: 'Bagikan program melalui referral dan pantau hasil melalui akun Anda.', href: '/referral', action: 'Buka fundraiser' },
