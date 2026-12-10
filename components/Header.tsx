@@ -29,7 +29,7 @@ export default function Header() {
 
     const query = searchQuery.trim();
 
-    if (!query) return;
+    if (!query || query.length > 120) return;
 
     router.push(
       `/search?q=${encodeURIComponent(query)}`
@@ -65,6 +65,7 @@ export default function Header() {
             SEARCH BAR
         ====================================================== */}
         <form
+          role="search"
           onSubmit={handleSearchSubmit}
           className="min-w-0 flex-1"
         >
@@ -84,6 +85,8 @@ export default function Header() {
 
             <input
               type="search"
+              maxLength={120}
+              enterKeyHint="search"
               value={searchQuery}
               onChange={(e) =>
                 setSearchQuery(e.target.value)
@@ -118,7 +121,7 @@ export default function Header() {
 
         {/* ======================================================
             NOTIFICATION
-            Paksa SVG / icon di dalam NotificationDropdown hitam
+            NotificationDropdown mengatur gaya tombol dan ikon sendiri
         ====================================================== */}
         <div
           className="
@@ -129,20 +132,9 @@ export default function Header() {
             items-center
             justify-center
 
-            [&_button]:flex
-            [&_button]:h-10
-            [&_button]:w-10
-            [&_button]:items-center
-            [&_button]:justify-center
-            [&_button]:rounded-full
 
-            [&_button]:text-black
-            [&_button]:transition-colors
 
-            [&_button:hover]:bg-stone-100
 
-            [&_svg]:text-black
-            [&_svg]:stroke-black
           "
         >
           <NotificationDropdown />
