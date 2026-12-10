@@ -78,6 +78,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // STATIC ROUTES
   // ==========================================================
   const staticRoutes: MetadataRoute.Sitemap = [
+    { url: BASE_URL + '/relawan', changeFrequency: 'monthly' },
     { url: BASE_URL + '/amanah', changeFrequency: 'weekly' },
     { url: BASE_URL + '/kalkulator', changeFrequency: 'monthly' },
     {
