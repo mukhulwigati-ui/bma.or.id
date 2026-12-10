@@ -48,7 +48,7 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({
           success: true,
           status: transaction.status || syncResult.status,
-          transaction,
+          transaction: { status: transaction.status || syncResult.status },
         });
       } catch (err) {
         console.error("[STATUS POLLER] Gagal verifikasi instan ke Casaku:", err);
@@ -58,10 +58,10 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       success: true,
       status: transaction.status,
-      transaction,
+      transaction: { status: transaction.status },
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Terjadi kesalahan internal pada server.";
+    const message = "Terjadi kesalahan internal pada server.";
     console.error("[STATUS API ERROR]", error);
     
     return NextResponse.json(
