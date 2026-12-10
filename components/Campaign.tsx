@@ -51,14 +51,8 @@ interface CampaignProps {
 function getCollected(
   item: CampaignItem
 ): number {
-  return Math.max(
-    0,
-    Number(
-      item.collectedAmount ??
-        item.collectedRaw ??
-        0
-    ) || 0
-  );
+  const value = Number(item.collectedAmount ?? item.collectedRaw ?? 0);
+  return Number.isFinite(value) && value >= 0 ? value : 0;
 }
 
 function getTarget(
@@ -104,7 +98,7 @@ function getDonorsCount(
       item.donorsCount ?? 0
     ) || 0;
 
-  if (explicit > 0) {
+  if (Number.isFinite(explicit) && explicit > 0) {
     return explicit;
   }
 

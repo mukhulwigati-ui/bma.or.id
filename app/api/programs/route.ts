@@ -376,7 +376,7 @@ export async function GET() {
 
             title,
 
-            category,
+            "category": coalesce(category->title,category,"Program"),
 
             sectionType,
 
@@ -393,7 +393,7 @@ export async function GET() {
 
             collected,
 
-            targetAmount,
+            "targetAmount": coalesce(targetAmount,targetRaw,0),
 
             daysLeft,
 
@@ -720,7 +720,7 @@ export async function GET() {
           category:
             normalizeString(
               program?.category,
-              'Kemanusiaan'
+              'Program'
             ),
 
           sectionType:

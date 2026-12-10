@@ -7,7 +7,7 @@ export default async function ProgramDirectory({section}:{section?:Section}){
  const title=section==='mendesak'?'Penggalangan Dana Mendesak':section==='unggulan'?'Program Unggulan':section==='pilihan'?'Program Pilihan':'Semua Program Kebaikan';
  let items:Item[]=[];let failed=false;
  try {
- const data=await clientServer.fetch<Item[]>(`*[_type in ["program","campaign"] && defined(slug.current) && slug.current != "" && coalesce(active,true) != false && ($section == "" || sectionType == $section)] | order(order asc,_createdAt desc) {"id":_id,title,"slug":slug.current,"image":coalesce(mainImage.asset->url,image.asset->url,banner.asset->url,thumbnail.asset->url),category,"collectedRaw":coalesce(collectedAmount,collectedRaw,collected,0),"targetRaw":coalesce(targetAmount,targetRaw,0),daysLeft,"donorsCount":coalesce(count(donors),0)}`,{section:section??''},{cache:'no-store'});
+ const data=await clientServer.fetch<Item[]>(`*[_type == "program" && defined(slug.current) && slug.current != "" && coalesce(active,true) != false && ($section == "" || sectionType == $section)] | order(order asc,_createdAt desc) {"id":_id,title,"slug":slug.current,"image":coalesce(image.asset->url,mainImage.asset->url,thumbnail.asset->url,banner.asset->url),"category":coalesce(category->title,category,"Program"),"collectedRaw":coalesce(collectedAmount,collectedRaw,collected,0),"targetRaw":coalesce(targetAmount,targetRaw,0),daysLeft,"donorsCount":coalesce(count(donors),0)}`,{section:section??''},{cache:'no-store'});
  if(!Array.isArray(data))throw new Error('Invalid program response');
  items=data;
  }catch{failed=true;}

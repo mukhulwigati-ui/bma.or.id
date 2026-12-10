@@ -599,13 +599,15 @@ export default async function HomePage() {
               coalesce(
                 collectedAmount,
                 collectedRaw,
+                collected,
                 0
               ),
 
             "collectedRaw":
               coalesce(
-                collectedRaw,
                 collectedAmount,
+                collectedRaw,
+                collected,
                 0
               ),
 
@@ -674,13 +676,15 @@ export default async function HomePage() {
               coalesce(
                 collectedAmount,
                 collectedRaw,
+                collected,
                 0
               ),
 
             "collectedRaw":
               coalesce(
-                collectedRaw,
                 collectedAmount,
+                collectedRaw,
+                collected,
                 0
               ),
 
@@ -749,13 +753,15 @@ export default async function HomePage() {
               coalesce(
                 collectedAmount,
                 collectedRaw,
+                collected,
                 0
               ),
 
             "collectedRaw":
               coalesce(
-                collectedRaw,
                 collectedAmount,
+                collectedRaw,
+                collected,
                 0
               ),
 
