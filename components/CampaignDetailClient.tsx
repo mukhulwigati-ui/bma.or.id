@@ -1,5 +1,6 @@
 'use client';
 
+import FavoriteButton from '@/components/FavoriteButton';
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { PortableText } from '@portabletext/react';
@@ -1404,6 +1405,7 @@ export default function CampaignDetailClient({
           <h1 className="text-base font-bold leading-snug tracking-tight text-slate-900 sm:text-xl">
             {program.title}
           </h1>
+          <FavoriteButton slug={slug} title={String(program.title || 'Program Donasi')} />
 
           {/* VIEWS */}
           <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">

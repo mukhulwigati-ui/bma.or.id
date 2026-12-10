@@ -1,6 +1,7 @@
 // app/donasi-saya/page.tsx
 'use client';
 
+import KindnessCalendar from '@/components/KindnessCalendar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createBrowserClient } from '@supabase/ssr';
 import {
@@ -343,6 +344,7 @@ export default function DonasiSayaPage() {
           </div>
         </section>
 
+        <KindnessCalendar donations={successfulDonations} />
         {/* SEARCH, FILTER, & REFRESH */}
         <section className="space-y-3 px-0">
           <div className="flex items-center justify-between px-1 gap-2">
