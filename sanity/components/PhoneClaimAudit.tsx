@@ -9,10 +9,15 @@ export function PhoneClaimAudit(props:ObjectInputProps){
  if(!window.confirm('Lepaskan kunci nomor 0895324383400? Akun baru dapat mengakses riwayat komisi terkait nomor ini.'))return;
  setBusy(true);
  try{
- const doc=await client.getDocument(id);
- if(!doc||doc.userId!=='31e4a7cd-6da0-4008-81db-38fcb48cdd4c')throw new Error('Pemilik kunci berubah atau dokumen sudah tidak ada');
- await client.transaction().patch(id,p=>p.ifRevisionId(doc._rev).set({releaseRequestedAt:new Date().toISOString()})).delete(id).delete('drafts.'+id).commit();
- setMessage('Kunci berhasil dilepaskan. Silakan login dengan akun baru.');
+ const docs=await client.fetch<Array<{_id:string;_rev:string;userId?:string}>>('*[_id in $ids]{_id,_rev,userId}',{ids:[id,'drafts.'+id]});
+ if(!docs.length){setMessage('Kunci sudah tidak ada. Silakan login dengan akun baru.');return;}
+ if(docs.some(doc=>doc.userId!=='31e4a7cd-6da0-4008-81db-38fcb48cdd4c'))throw new Error('Pemilik kunci saat ini berbeda. Tidak ada data dihapus.');
+ let tx=client.transaction();
+ for(const doc of docs){tx=tx.patch(doc._id,p=>p.ifRevisionId(doc._rev).set({releaseRequestedAt:new Date().toISOString()})).delete(doc._id);}
+ await tx.commit();
+ const remaining=await client.fetch<number>('count(*[_id in $ids])',{ids:[id,'drafts.'+id]});
+ setMessage(remaining===0?'Kunci berhasil dilepaskan. Silakan login dengan akun baru.':'Kunci masih ada atau dibuat ulang. Muat ulang halaman dan periksa akun lama.');
+
  }catch(e){setMessage(e instanceof Error?e.message:'Pelepasan gagal');}finally{setBusy(false);}
  }
  async function audit(){
