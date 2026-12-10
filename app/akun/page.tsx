@@ -499,6 +499,7 @@ export default function AkunPage() {
             { href: '/istiqamah', label: 'BMA Istiqamah', detail: 'Rencana sedekah rutin', icon: CalendarDays },
             { href: '/kurban/target', label: 'Target Kurban', icon: Target },
             { href: '/kalkulator', label: 'Kalkulator Zakat', icon: Calculator },
+            { href: '/jadwal-sholat', label: 'Jadwal Sholat & Alarm', detail: 'Pengingat waktu ibadah', icon: CalendarDays },
           ] },
           { title: 'Akun & Bantuan', items: [
             { href: '/pengaturan', label: 'Pengaturan Akun', icon: Settings },
