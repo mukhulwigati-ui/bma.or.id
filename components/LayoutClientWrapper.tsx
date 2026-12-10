@@ -37,6 +37,23 @@ interface BeforeInstallPromptEvent extends Event {
   }>;
 }
 
+// Storage can be unavailable in private browsing or restricted webviews.
+function readPromptClosed(): string | null {
+  try {
+    return sessionStorage.getItem('bma_pwa_prompt_closed');
+  } catch {
+    return null;
+  }
+}
+
+function rememberPromptClosed(): void {
+  try {
+    sessionStorage.setItem('bma_pwa_prompt_closed', 'true');
+  } catch {
+    // React state still keeps the prompt closed for this mount.
+  }
+}
+
 export default function LayoutClientWrapper({
   children,
 }: LayoutClientWrapperProps) {
@@ -225,9 +242,7 @@ export default function LayoutClientWrapper({
     }
 
     const closedInSession =
-      sessionStorage.getItem(
-        'bma_pwa_prompt_closed'
-      );
+      readPromptClosed();
 
     if (
       closedInSession === 'true'
@@ -253,9 +268,7 @@ export default function LayoutClientWrapper({
       }
 
       const closed =
-        sessionStorage.getItem(
-          'bma_pwa_prompt_closed'
-        );
+        readPromptClosed();
 
       if (
         closed === 'true'
@@ -320,10 +333,7 @@ export default function LayoutClientWrapper({
       setShowIOSGuide(false);
       setHasClosedPrompt(true);
 
-      sessionStorage.setItem(
-        'bma_pwa_prompt_closed',
-        'true'
-      );
+      rememberPromptClosed();
 
       clearTimers();
     };
@@ -391,10 +401,7 @@ export default function LayoutClientWrapper({
         setShowPrompt(false);
         setHasClosedPrompt(true);
 
-        sessionStorage.setItem(
-          'bma_pwa_prompt_closed',
-          'true'
-        );
+        rememberPromptClosed();
       }
     };
 
@@ -409,10 +416,7 @@ export default function LayoutClientWrapper({
     setShowIOSGuide(false);
     setHasClosedPrompt(true);
 
-    sessionStorage.setItem(
-      'bma_pwa_prompt_closed',
-      'true'
-    );
+    rememberPromptClosed();
   };
 
   return (
