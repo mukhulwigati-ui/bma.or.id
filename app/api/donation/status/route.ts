@@ -7,13 +7,17 @@ import {
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
+function statusJson(body: unknown, init: { status?: number } = {}) {
+  return NextResponse.json(body, { ...init, headers: { "Cache-Control": "private, no-store, max-age=0", "X-Content-Type-Options": "nosniff" } });
+}
+
 export async function GET(request: NextRequest) {
   try {
     const searchParams = request.nextUrl.searchParams;
-    const orderId = searchParams.get("orderId") || searchParams.get("order_id");
+    const orderId = (searchParams.get("orderId") || searchParams.get("order_id") || "").trim();
 
-    if (!orderId) {
-      return NextResponse.json(
+    if (!orderId || orderId.length > 300) {
+      return statusJson(
         { success: false, message: "Order ID tidak ditemukan." },
         { status: 400 }
       );
@@ -24,7 +28,7 @@ export async function GET(request: NextRequest) {
 
     // Fallback jika helper belum mencakup pencarian fleksibel
     if (!transaction) {
-      return NextResponse.json(
+      return statusJson(
         { success: false, message: "Transaksi tidak ditemukan di database." },
         { status: 404 }
       );
@@ -45,7 +49,7 @@ export async function GET(request: NextRequest) {
           transaction = updatedTransaction;
         }
 
-        return NextResponse.json({
+        return statusJson({
           success: true,
           status: transaction.status || syncResult.status,
           transaction: { status: transaction.status || syncResult.status },
@@ -55,7 +59,7 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    return NextResponse.json({
+    return statusJson({
       success: true,
       status: transaction.status,
       transaction: { status: transaction.status },
@@ -64,7 +68,7 @@ export async function GET(request: NextRequest) {
     const message = "Terjadi kesalahan internal pada server.";
     console.error("[STATUS API ERROR]", error);
     
-    return NextResponse.json(
+    return statusJson(
       { success: false, message },
       { status: 500 }
     );

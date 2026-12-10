@@ -23,7 +23,7 @@ export async function GET(
         'src'
       );
 
-    if (!src) {
+    if (!src || src.length > 4096) {
       return NextResponse.json(
         {
           success: false,
@@ -99,7 +99,7 @@ export async function GET(
       console.error(
         'Sanity image error:',
         response.status,
-        imageUrl.toString()
+        imageUrl.hostname
       );
 
       return NextResponse.json(
@@ -126,8 +126,33 @@ export async function GET(
       );
     }
 
-    const imageBuffer =
-      await response.arrayBuffer();
+    const maxBytes = 10 * 1024 * 1024;
+    const declaredSize = Number(response.headers.get('content-length') || 0);
+    if (declaredSize > maxBytes) {
+      await response.body?.cancel();
+      return NextResponse.json({ success: false, message: 'Gambar terlalu besar.' }, { status: 413 });
+    }
+    const reader = response.body?.getReader();
+    if (!reader) return NextResponse.json({ success: false, message: 'Gambar kosong.' }, { status: 502 });
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > maxBytes) {
+          await reader.cancel();
+          return NextResponse.json({ success: false, message: 'Gambar terlalu besar.' }, { status: 413 });
+        }
+        chunks.push(value);
+      }
+    } finally { reader.releaseLock(); }
+    if (!size) return NextResponse.json({ success: false, message: 'Gambar kosong.' }, { status: 502 });
+    const imageBuffer = new ArrayBuffer(size);
+    const bytes = new Uint8Array(imageBuffer);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
 
     // ========================================================
     // RETURN IMAGE
