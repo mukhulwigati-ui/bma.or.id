@@ -1,6 +1,7 @@
 // sanity.config.ts
 
 import React from 'react';
+import {auditPhoneClaim} from './sanity/actions/auditPhoneClaim';
 
 import {
   defineConfig,
@@ -321,7 +322,7 @@ export default defineConfig([
     // ========================================================
 
     document: {
-      actions: (actions, context) => context.schemaType === 'fundraiserPhoneClaim' ? [] : actions,
+      actions: (actions, context) => context.schemaType === 'fundraiserPhoneClaim' ? [auditPhoneClaim] : actions,
       newDocumentOptions: (options) => options.filter(option => option.templateId !== 'fundraiserPhoneClaim'),
     },
     schema: {
