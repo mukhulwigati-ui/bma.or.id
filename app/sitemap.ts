@@ -87,10 +87,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     },
 
     {
-      url: `${BASE_URL}/zakat`,
-      lastModified: now,
-      changeFrequency: 'weekly',
+      url: `${BASE_URL}/program`,
+      changeFrequency: 'daily',
       priority: 0.9,
+    },
+    {
+      url: `${BASE_URL}/news`,
+      changeFrequency: 'daily',
+      priority: 0.8,
     },
 
     {
