@@ -488,6 +488,9 @@ export default function AkunPage() {
 
           <div className="px-2 pb-2 space-y-0.5">
 
+            <Link href="/amanah" className="block px-3 py-3 text-sm text-emerald-900">BMA Amanah — Laporan Penyaluran</Link>
+            <Link href="/istiqamah" className="block px-3 py-3 text-sm text-emerald-900">BMA Istiqamah — Rencana Sedekah</Link>
+            <Link href="/kalkulator" className="block px-3 py-3 text-sm text-emerald-900">Kalkulator Zakat</Link>
             <Link
               href="/donasi-saya"
               className="group flex items-center justify-between px-2.5 py-3 hover:bg-[#f8f8f6] transition border-b border-slate-100/60 last:border-b-0"

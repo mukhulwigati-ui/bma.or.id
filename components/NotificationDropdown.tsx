@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { createBrowserClient } from '@supabase/ssr';
 import Link from 'next/link';
+import { getCurrentUser, isSuccessful, isPending, formatDate } from '@/lib/member';
 
 const SITE_NAME = 'Baitul Maal Al Muttaqin';
 const SITE_SHORT_NAME = 'BMA';
@@ -138,6 +139,35 @@ export default function NotificationDropdown() {
   // ============================================================
   // DATA NOTIFIKASI
   // ============================================================
+  const [loadError, setLoadError] = useState(false);
+  useEffect(() => {
+    setNotifications([]);
+    setLoadError(false);
+    if (!isOpen || !user?.id) return;
+    let active = true;
+    const load = async () => {
+      try {
+        const current = await getCurrentUser(supabase);
+        if (!current || current.id !== user.id) return;
+        const { data, error } = await supabase.from('donations')
+          .select('id,status,created_at').eq('user_id', current.id)
+          .order('created_at', { ascending: false }).limit(10);
+        if (error) throw error;
+        if (!active) return;
+        setNotifications((data || []).map((row: {id: unknown; status: unknown; created_at: unknown}) => ({
+          id: String(row.id),
+          title: isSuccessful(row.status) ? 'Donasi berhasil' : isPending(row.status) ? 'Menunggu pembayaran' : 'Status donasi diperbarui',
+          message: 'Lihat riwayat donasi untuk informasi transaksi.',
+          date: formatDate(row.created_at, 'short'),
+          read: true,
+          type: isSuccessful(row.status) ? 'success' : 'info',
+        })));
+      } catch { if (active) setLoadError(true); }
+    };
+    void load();
+    return () => { active = false; };
+  }, [isOpen, user?.id, supabase]);
+
   const unreadCount =
     notifications.filter(
       (notification) =>
@@ -440,7 +470,7 @@ export default function NotificationDropdown() {
                 </div>
 
                 <h4 className="mt-4 text-[12px] font-bold text-[#102a43]">
-                  Belum Ada Notifikasi
+                  {loadError ? 'Notifikasi gagal dimuat' : 'Belum Ada Notifikasi'}
                 </h4>
 
                 <p className="mt-2 text-[9px] leading-relaxed text-slate-400">
