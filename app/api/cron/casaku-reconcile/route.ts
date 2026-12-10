@@ -30,7 +30,7 @@ function isAuthorized(request: NextRequest): boolean {
   // Use Authorization: Bearer <secret> (Vercel Cron) or x-cron-secret.
   // Avoid credentials in query strings because URLs are often logged.
   const authorization = request.headers.get("authorization") ?? "";
-  const bearerMatch = authorization.match(/^Bearer\\s+(.+)$/i);
+  const bearerMatch = authorization.match(/^Bearer\s+(.+)$/i);
   const provided = (bearerMatch?.[1] ?? request.headers.get("x-cron-secret") ?? "").trim();
 
   if (!provided) return false;
