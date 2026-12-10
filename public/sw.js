@@ -7,7 +7,7 @@
 const CACHE_PREFIX = 'bma-pwa-cache';
 
 // WAJIB dinaikkan setiap ada perubahan penting PWA
-const CACHE_VERSION = 'v4';
+const CACHE_VERSION = 'v5';
 
 const CACHE_NAME = `${CACHE_PREFIX}-${CACHE_VERSION}`;
 
@@ -18,7 +18,7 @@ const OFFLINE_URL = '/offline';
 // ============================================================
 
 const PRECACHE_ASSETS = [
-  '/',
+  '/offline',
   '/manifest.json',
   '/images/logo-bma.png',
   '/images/icon-192x192.png',
@@ -32,8 +32,6 @@ const PRECACHE_ASSETS = [
 const BYPASS_HOSTS = [
   'sanity.io',
   'cdn.sanity.io',
-  'midtrans.com',
-  'app.midtrans.com',
   'pakasir.com',
   'app.pakasir.com',
   'supabase.co',
@@ -48,7 +46,10 @@ function shouldBypassRequest(url) {
   if (
     url.pathname.startsWith('/studio') ||
     url.pathname.startsWith('/api/') ||
-    url.pathname.startsWith('/auth/')
+    url.pathname.startsWith('/auth/') ||
+    ['/payment', '/pay-qris', '/donation', '/donasi-saya', '/akun', '/kuitansi', '/fundraiser', '/login', '/register'].some(
+      (path) => url.pathname === path || url.pathname.startsWith(`${path}/`)
+    )
   ) {
     return true;
   }
@@ -68,7 +69,10 @@ function shouldBypassRequest(url) {
 function isCacheableResponse(response) {
   if (!response) return false;
 
-  if (!response.ok) return false;
+  if (!response.ok || response.redirected) return false;
+
+  const cacheControl = response.headers.get('Cache-Control') || '';
+  if (/\b(no-store|private|no-cache)\b/i.test(cacheControl)) return false;
 
   return (
     response.type === 'basic' ||
@@ -397,9 +401,8 @@ self.addEventListener('fetch', (event) => {
   // REQUEST INTERNAL LAIN = NETWORK FIRST
   // ========================================================
 
-  event.respondWith(
-    networkFirst(request)
-  );
+  // Do not persist internal data requests (including Next.js RSC payloads).
+  return;
 });
 
 // ============================================================
