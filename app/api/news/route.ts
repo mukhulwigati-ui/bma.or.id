@@ -352,7 +352,7 @@ export async function GET() {
         },
       }
     );
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error(
       '🔥 BMA NEWS API ERROR:',
       error
@@ -376,7 +376,6 @@ export async function GET() {
         data: [],
 
         error:
-          error?.message ||
           'Gagal mengambil berita dari Sanity BMA.',
       },
       {
