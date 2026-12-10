@@ -199,8 +199,6 @@ function normalizeManualDonor(
   index: number
 ): ProgramDonor {
   return {
-    ...donor,
-
     id:
       normalizeString(
         donor?.id || donor?._key,
@@ -422,8 +420,6 @@ export async function GET() {
             totalAmount,
 
             donorName,
-
-            donorPhone,
 
             fundraiserPhone,
 
@@ -780,7 +776,12 @@ export async function GET() {
           description:
             program?.description ?? null,
 
-          donors: uniqueDonors,
+          donors: uniqueDonors.map((donor, index) => ({
+            id: `donor-${index}`,
+            name: donor.name,
+            amount: donor.amount,
+            date: donor.date,
+          })),
 
           donorsCount: totalDonorsCount,
 
@@ -826,11 +827,6 @@ export async function GET() {
       }
     );
   } catch (error: unknown) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : 'Gagal mengambil data program.';
-
     console.error(
       '🔥 BMA Sanity Programs Fetch Error:',
       error
@@ -840,7 +836,7 @@ export async function GET() {
       {
         success: false,
 
-        error: message,
+        error: 'Gagal mengambil data program.',
       },
       {
         status: 500,
