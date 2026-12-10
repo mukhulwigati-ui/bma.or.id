@@ -55,9 +55,9 @@ interface SitemapSanityData {
 // ============================================================
 function safeDate(
   value?: string
-): Date {
+): Date | undefined {
   if (!value) {
-    return new Date();
+    return undefined;
   }
 
   const parsed = new Date(value);
@@ -65,7 +65,7 @@ function safeDate(
   return Number.isNaN(
     parsed.getTime()
   )
-    ? new Date()
+    ? undefined
     : parsed;
 }
 
@@ -73,7 +73,6 @@ function safeDate(
 // SITEMAP
 // ============================================================
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const now = new Date();
 
   // ==========================================================
   // STATIC ROUTES
@@ -81,7 +80,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const staticRoutes: MetadataRoute.Sitemap = [
     {
       url: BASE_URL,
-      lastModified: now,
       changeFrequency: 'daily',
       priority: 1,
     },
@@ -99,56 +97,48 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
     {
       url: `${BASE_URL}/tentang-kami`,
-      lastModified: now,
       changeFrequency: 'monthly',
       priority: 0.8,
     },
 
     {
       url: `${BASE_URL}/kontak`,
-      lastModified: now,
       changeFrequency: 'monthly',
       priority: 0.8,
     },
 
     {
       url: `${BASE_URL}/faq`,
-      lastModified: now,
       changeFrequency: 'monthly',
       priority: 0.7,
     },
 
     {
       url: `${BASE_URL}/bantuan`,
-      lastModified: now,
       changeFrequency: 'monthly',
       priority: 0.7,
     },
 
     {
       url: `${BASE_URL}/peta-situs`,
-      lastModified: now,
       changeFrequency: 'weekly',
       priority: 0.6,
     },
 
     {
       url: `${BASE_URL}/kebijakan-privasi`,
-      lastModified: now,
       changeFrequency: 'yearly',
       priority: 0.4,
     },
 
     {
       url: `${BASE_URL}/syarat-ketentuan`,
-      lastModified: now,
       changeFrequency: 'yearly',
       priority: 0.4,
     },
 
     {
       url: `${BASE_URL}/refund-policy`,
-      lastModified: now,
       changeFrequency: 'yearly',
       priority: 0.4,
     },
@@ -218,7 +208,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
               program
             ): MetadataRoute.Sitemap[number] => ({
               url:
-                `${BASE_URL}/campaign/${program.slug}`,
+                `${BASE_URL}/campaign/${encodeURIComponent(program.slug)}`,
 
               lastModified:
                 safeDate(
@@ -254,7 +244,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
               article
             ): MetadataRoute.Sitemap[number] => ({
               url:
-                `${BASE_URL}/news/${article.slug}`,
+                `${BASE_URL}/news/${encodeURIComponent(article.slug)}`,
 
               lastModified:
                 safeDate(
@@ -279,9 +269,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // ==========================================================
   // FINAL SITEMAP
   // ==========================================================
-  return [
+  return Array.from(new Map([
     ...staticRoutes,
     ...campaignRoutes,
     ...newsRoutes,
-  ];
+  ].map((entry) => [entry.url, entry])).values());
 }

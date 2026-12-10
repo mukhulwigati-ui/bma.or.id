@@ -22,8 +22,12 @@ export default function DetailHeader({ title = 'Program Donasi' }: DetailHeaderP
         console.log('Share canceled/failed', err);
       }
     } else {
-      await navigator.clipboard.writeText(window.location.href);
-      alert('Tautan berhasil disalin!');
+      try {
+        await navigator.clipboard.writeText(window.location.href);
+        alert('Tautan berhasil disalin!');
+      } catch {
+        window.prompt('Salin tautan berikut:', window.location.href);
+      }
     }
   };
 
@@ -32,6 +36,7 @@ export default function DetailHeader({ title = 'Program Donasi' }: DetailHeaderP
       <div className="w-full max-w-md mx-auto px-4 h-14 flex items-center justify-between">
         {/* Tombol Back Kiri */}
         <button
+          type="button"
           onClick={() => router.back()}
           className="flex items-center justify-center p-1.5 border border-white/30 rounded-lg hover:bg-white/10 transition-colors"
           aria-label="Kembali"
@@ -46,6 +51,7 @@ export default function DetailHeader({ title = 'Program Donasi' }: DetailHeaderP
 
         {/* Tombol Share Kanan */}
         <button
+          type="button"
           onClick={handleShare}
           className="flex items-center justify-center p-1.5 border border-white/30 rounded-lg hover:bg-white/10 transition-colors"
           aria-label="Bagikan"
