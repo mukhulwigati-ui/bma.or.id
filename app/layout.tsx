@@ -298,19 +298,6 @@ export default function RootLayout({
         />
 
         {/* ===================================================
-            MIDTRANS
-        ==================================================== */}
-
-        <Script
-          src="https://app.midtrans.com/snap/snap.js"
-          data-client-key={
-            process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY || ''
-          }
-          strategy="lazyOnload"
-          crossOrigin="anonymous"
-        />
-
-        {/* ===================================================
             REFERRAL TRACKER
 
             Contoh URL:
