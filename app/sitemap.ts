@@ -4,7 +4,7 @@ import { createClient } from '@sanity/client';
 
 const SITE_NAME = 'Baitul Maal Al Muttaqin';
 const SITE_DOMAIN = 'bma.or.id';
-const BASE_URL = 'https://bma.or.id';
+const BASE_URL = 'https://www.bma.or.id';
 
 // ============================================================
 // SANITY CONFIG
@@ -87,10 +87,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     },
 
     {
-      url: `${BASE_URL}/zakat`,
-      lastModified: now,
-      changeFrequency: 'weekly',
+      url: `${BASE_URL}/program`,
+      changeFrequency: 'daily',
       priority: 0.9,
+    },
+    {
+      url: `${BASE_URL}/news`,
+      changeFrequency: 'daily',
+      priority: 0.8,
     },
 
     {
