@@ -41,7 +41,9 @@ export default function ZakatCalculator() {
   // ============================================================
   // KONFIGURASI NISHAB
   // ============================================================
-  const HARGA_EMAS = 1400000;
+  const [hargaEmas, setHargaEmas] = useState('');
+  const HARGA_EMAS = Number(hargaEmas) || 0;
+  const validPrice = Number.isSafeInteger(HARGA_EMAS) && HARGA_EMAS >= 1000 && HARGA_EMAS <= 100000000;
   const NISHAB_EMAS_GRAM = 85;
 
   const NISHAB_TAHUNAN =
@@ -59,7 +61,7 @@ export default function ZakatCalculator() {
     value: string
   ) => {
     const raw =
-      value.replace(/[^0-9]/g, '');
+      value.replace(/[^0-9]/g, '').slice(0, 15);
 
     return raw
       ? Number(
@@ -161,8 +163,8 @@ export default function ZakatCalculator() {
     }
 
     return {
-      totalWajibZakat,
-      isWajib,
+      totalWajibZakat: validPrice ? totalWajibZakat : 0,
+      isWajib: validPrice && isWajib,
       deskripsiNishab,
       nilaiDasar,
     };
@@ -175,6 +177,8 @@ export default function ZakatCalculator() {
     beratEmas,
     NISHAB_BULANAN,
     NISHAB_TAHUNAN,
+    HARGA_EMAS,
+    validPrice,
   ]);
 
   const {
@@ -225,6 +229,7 @@ export default function ZakatCalculator() {
 
   return (
     <div className="w-full space-y-4">
+      <label className="block text-sm">Harga emas acuan per gram (Rp)<input type="number" min="1000" max="100000000" step="1" value={hargaEmas} onChange={e=>setHargaEmas(e.target.value)} className="block w-full border p-2" /></label><p className="text-xs text-slate-600">Masukkan harga acuan terbaru dari BMA atau otoritas zakat. Hasil adalah estimasi; ketentuan haul dan jenis harta perlu diperhatikan.</p>{!validPrice&&<p role="status" className="text-sm">Masukkan harga emas yang valid sebelum menghitung zakat.</p>}
 
       {/* =====================================================
           TAB MENU
@@ -289,7 +294,7 @@ export default function ZakatCalculator() {
             </p>
 
             <p className="mt-1 text-[9px] leading-relaxed text-slate-500">
-              {deskripsiNishab}
+              {validPrice ? deskripsiNishab : "Nishab menunggu harga emas acuan."}
             </p>
 
           </div>
