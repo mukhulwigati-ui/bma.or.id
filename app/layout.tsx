@@ -89,7 +89,7 @@ export const metadata: Metadata = {
 
   applicationName: SITE_NAME,
 
-  manifest: '/manifest.json',
+
 
   // ==========================================================
   // AUTHOR
@@ -222,13 +222,7 @@ export const metadata: Metadata = {
   // APPLE / PWA
   // ==========================================================
 
-  appleWebApp: {
-    capable: true,
 
-    statusBarStyle: 'default',
-
-    title: 'BMA',
-  },
 };
 
 // ============================================================

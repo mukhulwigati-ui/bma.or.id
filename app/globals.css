@@ -12,7 +12,7 @@
   --color-foreground: var(--foreground);
   --color-primary: var(--primary-color);
   --color-gold: var(--gold-accent);
-  --font-sans: Arial, Helvetica, sans-serif;
+  --font-sans: var(--font-geist-sans), Arial, Helvetica, sans-serif;
   --font-mono: monospace;
 }
 
@@ -20,4 +20,18 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
+}
+/* Readability across public BMA screens; Studio and print remain untouched. */
+@media screen {
+.bma-public { font-size: 16px; line-height: 1.55; }
+.bma-public :is(.text-xs,.text-sm,[class*="text-[10px]"],[class*="text-[11px]"],[class*="text-[12px]"],[class*="text-[13px]"]) { font-size: 0.9375rem; line-height: 1.45; }
+.bma-public :is(p,li,label).text-sm { font-size: 1rem; line-height: 1.6; }
+.bma-public :is(input,select,textarea) { font-size: 1rem; }
+.bma-public :is(button,a,input,select,textarea):focus-visible { outline: 2px solid #16876a; outline-offset: 3px; }
+.bma-public :is(p,h1,h2,h3) { overflow-wrap: anywhere; }
+}
+@media screen and (max-width: 640px) {
+.bma-public :is(input:not([type=checkbox]):not([type=radio]),select,textarea) { min-height: 44px; }
+.bma-public :is(button,a)[class*="py-3"] { min-height: 44px; }
+.bma-public :is(.text-xs,[class*="text-[9px]"],[class*="text-[10px]"],[class*="text-[11px]"]) { font-size: 0.875rem; line-height: 1.4; }
 }
