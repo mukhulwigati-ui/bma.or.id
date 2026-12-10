@@ -34,7 +34,7 @@ export const metadata: Metadata = {
 
 export default function KalkulatorPage() {
   return (
-    <main className="min-h-screen bg-[#f8f8f6] text-slate-900 pb-28 pt-2 flex justify-center">
+    <main className="bma-service-screen min-h-screen bg-[#f8f8f6] text-slate-900 pb-28 pt-2 flex justify-center">
       <div className="w-full max-w-[420px] space-y-3 px-0">
 
         {/* =====================================================

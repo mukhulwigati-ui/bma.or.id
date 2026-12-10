@@ -115,7 +115,7 @@ export default function KuitansiPage() {
 
   if (loadError) {
     return (
-      <main className="min-h-screen bg-[#f8f8f6] flex items-center justify-center px-4">
+      <main className="bma-service-screen min-h-screen bg-[#f8f8f6] flex items-center justify-center px-4">
         <div className="w-full max-w-[420px] bg-white border border-slate-200 p-6 text-center">
           <p className="text-[12px] font-bold text-slate-800">{loadError}</p>
           <button type="button" onClick={() => window.location.reload()} className="mt-4 bg-[#073f2e] px-4 py-2.5 text-[9px] font-bold uppercase tracking-wider text-white">

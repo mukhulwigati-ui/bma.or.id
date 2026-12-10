@@ -8,7 +8,7 @@ const activities = [
   { title: 'Program donasi', description: 'Temukan program kebaikan yang dapat Anda dukung.', href: '/program', action: 'Lihat program' },
 ];
 export default function Relawan() {
-  return <main className="mx-auto max-w-md p-4 pb-28 space-y-5">
+  return <main className="bma-service-screen mx-auto max-w-md p-4 pb-28 space-y-5">
     <header className="rounded-2xl bg-emerald-950 p-5 text-white"><h1 className="text-2xl font-bold">BMA Community</h1><p className="mt-2 text-sm">Gerakan kebaikan bersama Baitul Maal Al Muttaqin.</p></header>
     {activities.map(item => <section key={item.href} className="rounded-xl border p-4 space-y-2"><h2 className="font-bold text-emerald-900">{item.title}</h2><p className="text-sm">{item.description}</p>{item.href.startsWith('https://') ? <a className="inline-block rounded-lg bg-emerald-900 px-4 py-2 text-white" href={item.href} target="_blank" rel="noopener noreferrer">{item.action}</a> : <Link className="inline-block rounded-lg bg-emerald-900 px-4 py-2 text-white" href={item.href}>{item.action}</Link>}</section>)}
     <p className="text-sm">Pengajuan minat bukan konfirmasi penerimaan relawan. Jangan mengirim dokumen identitas atau informasi sensitif sebelum diminta melalui prosedur resmi.</p><Link href="/kontak" className="underline">Kontak resmi BMA</Link>

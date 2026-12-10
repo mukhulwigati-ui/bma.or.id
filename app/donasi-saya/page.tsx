@@ -273,7 +273,7 @@ export default function DonasiSayaPage() {
 
   if (authError) {
     return (
-      <main className="min-h-screen bg-[#f8f8f6] flex items-center justify-center px-4">
+      <main className="bma-service-screen min-h-screen bg-[#f8f8f6] flex items-center justify-center px-4">
         <div className="w-full max-w-[420px] bg-white border border-slate-200 p-6 text-center shadow-sm">
           <AlertCircle className="w-8 h-8 text-[#a37c32] mx-auto" />
           <h1 className="mt-3 text-[15px] font-bold text-slate-800">Riwayat donasi belum dapat dimuat</h1>
@@ -287,7 +287,7 @@ export default function DonasiSayaPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#f8f8f6] text-slate-900 pb-28 pt-2 flex justify-center">
+    <main className="bma-service-screen min-h-screen bg-[#f8f8f6] text-slate-900 pb-28 pt-2 flex justify-center">
       <div className="w-full max-w-[420px] space-y-3 px-0">
         
         {/* PREMIUM HEADER */}
