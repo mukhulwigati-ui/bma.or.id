@@ -9,7 +9,7 @@ import React, {
 } from 'react';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 
 import {
   HeartHandshake,
@@ -43,6 +43,7 @@ interface NavItem {
 
 export default function BottomNav() {
   const pathname = usePathname();
+  const router = useRouter();
 
   const [
     showLoginModal,
@@ -169,6 +170,10 @@ export default function BottomNav() {
     // CEK USER SUPABASE
     // ========================================================
 
+    // Stop Link navigation before awaiting authentication.
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+
     try {
       const {
         data: { user },
@@ -179,6 +184,7 @@ export default function BottomNav() {
       // ======================================================
 
       if (user) {
+        router.push('/akun');
         return;
       }
 
@@ -289,6 +295,7 @@ export default function BottomNav() {
                       ? '/login'
                       : item.href
                   }
+                  aria-current={isActive ? 'page' : undefined}
                   onClick={(e) =>
                     handleNavClick(
                       e,
