@@ -28,7 +28,7 @@ export const metadata: Metadata = {
     'bma.or.id',
   ],
   alternates: {
-    canonical: '/zakat',
+    canonical: '/kalkulator',
   },
 };
 
