@@ -28,9 +28,8 @@ function cleanSlug(
     return '';
   }
 
-  return value
-    .trim()
-    .slice(0, 300);
+  const slug = value.trim();
+  return slug.length <= 300 ? slug : '';
 }
 
 function isBot(
@@ -154,8 +153,11 @@ export async function POST(
     >;
 
     try {
-      body =
-        await request.json();
+      const parsed: unknown = await request.json();
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('Invalid request body');
+      }
+      body = parsed as Record<string, unknown>;
     } catch {
       return noStoreJson(
         {
@@ -189,7 +191,7 @@ export async function POST(
     // Bot / crawler tidak menambah angka.
     // Namun tetap kembalikan jumlah saat ini.
     if (isBot(userAgent)) {
-      const { data } =
+      const { data, error } =
         await supabaseAdmin
           .from('content_views')
           .select('views')
@@ -202,6 +204,11 @@ export async function POST(
             slug
           )
           .maybeSingle();
+
+      if (error) {
+        console.error('[VIEWS BOT GET] Supabase:', error);
+        return noStoreJson({ success: false, error: 'Gagal membaca jumlah views.' }, 500);
+      }
 
       return noStoreJson({
         success: true,
