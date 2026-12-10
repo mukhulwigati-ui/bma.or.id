@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { timingSafeEqual } from "node:crypto";
 import { reconcilePendingCasakuDonations } from "@/lib/payments/casaku-settlement";
 
 // ============================================================================
@@ -18,24 +19,27 @@ const BATCH_LIMIT = 25;
 // ============================================================================
 
 function isAuthorized(request: NextRequest): boolean {
-  const cronSecret = process.env.CRON_SECRET;
+  const cronSecret = process.env.CRON_SECRET?.trim();
 
-  // Jika CRON_SECRET tidak diset di env, izinkan akses (atau tolak jika ingin super ketat)
+  // Fail closed: never expose the reconciliation job without a configured secret.
   if (!cronSecret) {
-    console.warn(
-      "[CASAKU CRON] Peringatan: CRON_SECRET belum diatur di environment variable."
-    );
-    return true; 
+    console.error("[CASAKU CRON] CRON_SECRET belum dikonfigurasi.");
+    return false;
   }
 
-  const authorization = request.headers.get("authorization");
-  const urlParams = request.nextUrl.searchParams;
-  const secretParam = urlParams.get("secret");
+  // Use Authorization: Bearer <secret> (Vercel Cron) or x-cron-secret.
+  // Avoid credentials in query strings because URLs are often logged.
+  const authorization = request.headers.get("authorization") ?? "";
+  const bearerMatch = authorization.match(/^Bearer\\s+(.+)$/i);
+  const provided = (bearerMatch?.[1] ?? request.headers.get("x-cron-secret") ?? "").trim();
 
-  // Mendukung Bearer Token (standar Vercel) atau query parameter ?secret=... (untuk cron-job.org)
+  if (!provided) return false;
+
+  const receivedBuffer = Buffer.from(provided, "utf8");
+  const expectedBuffer = Buffer.from(cronSecret, "utf8");
   return (
-    authorization === `Bearer ${cronSecret}` ||
-    secretParam === cronSecret
+    receivedBuffer.length === expectedBuffer.length &&
+    timingSafeEqual(receivedBuffer, expectedBuffer)
   );
 }
 
