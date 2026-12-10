@@ -127,21 +127,6 @@ export const metadata: Metadata = {
   ],
 
   // ==========================================================
-  // CANONICAL HOMEPAGE
-  //
-  // Child page seperti:
-  //
-  // /campaign/[slug]
-  // /news/[slug]
-  //
-  // dapat menimpa canonical ini melalui generateMetadata().
-  // ==========================================================
-
-  alternates: {
-    canonical: SITE_URL,
-  },
-
-  // ==========================================================
   // OPEN GRAPH
   // ==========================================================
 
