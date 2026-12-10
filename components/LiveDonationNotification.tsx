@@ -81,7 +81,7 @@ export default function LiveDonationNotification({ donations }: LiveDonationNoti
         {/* Konten Teks Data */}
         <div className="flex flex-col text-left">
           <p className="text-sm text-gray-900 leading-relaxed font-medium">
-            Alhamdulillah, <span className="text-gray-950 font-bold">{currentDonation.name}</span> baru saja bersedekah{' '}
+            Alhamdulillah, <span className="text-gray-950 font-bold">{currentDonation.name}</span> telah bersedekah{' '}
             <span className="text-emerald-600 font-black">{currentDonation.amount}</span> untuk <span className="text-[#0d5c91] font-semibold">{currentDonation.program}</span>
           </p>
           

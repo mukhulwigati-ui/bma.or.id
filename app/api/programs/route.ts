@@ -144,13 +144,13 @@ function normalizeOrderId(value: unknown): string {
 
 function formatDate(value: unknown): string {
   if (typeof value !== 'string' || !value.trim()) {
-    return 'Baru Saja';
+    return 'Tanggal tidak tersedia';
   }
 
   const date = new Date(value);
 
   if (Number.isNaN(date.getTime())) {
-    return 'Baru Saja';
+    return 'Tanggal tidak tersedia';
   }
 
   return date.toLocaleDateString('id-ID', {
@@ -223,7 +223,7 @@ function normalizeManualDonor(
     date:
       normalizeString(
         donor?.date,
-        'Baru Saja'
+        'Tanggal tidak tersedia'
       ),
   };
 }
@@ -690,20 +690,7 @@ export async function GET() {
         // JUMLAH DONATUR
         // ====================================================
 
-        let totalDonorsCount = uniqueDonors.length;
-
-        // Perkiraan lama tetap dipertahankan sebagai
-        // fallback jika program punya akumulasi dana
-        // tetapi belum mempunyai data donatur.
-        if (
-          totalDonorsCount === 0 &&
-          rawAmount > 0
-        ) {
-          totalDonorsCount = Math.max(
-            1,
-            Math.floor(rawAmount / 50000)
-          );
-        }
+        const totalDonorsCount = uniqueDonors.length;
 
         // ====================================================
         // UPDATED AT
