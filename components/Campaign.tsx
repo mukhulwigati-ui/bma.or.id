@@ -64,16 +64,8 @@ function getCollected(
 function getTarget(
   item: CampaignItem
 ): number {
-  const target =
-    Number(
-      item.targetAmount ??
-        item.targetRaw ??
-        50000000
-    ) || 50000000;
-
-  return target > 0
-    ? target
-    : 50000000;
+  const target = Number(item.targetAmount ?? item.targetRaw ?? 0);
+  return Number.isFinite(target) && target > 0 ? target : 0;
 }
 
 function getPercentage(
@@ -413,11 +405,7 @@ function GeneralCampaignCard({
         </div>
 
         <div className="mt-2">
-          <ProgressBar
-            percentage={
-              percentage
-            }
-          />
+          {getTarget(item)>0 ? <ProgressBar percentage={percentage}/> : <span className="text-xs text-gray-500">Target belum ditetapkan</span>}
         </div>
       </div>
     </Link>
@@ -583,11 +571,7 @@ function UrgentCampaignCard({
         </div>
 
         <div className="mt-2">
-          <ProgressBar
-            percentage={
-              percentage
-            }
-          />
+          {getTarget(item)>0 ? <ProgressBar percentage={percentage}/> : <span className="text-xs text-gray-500">Target belum ditetapkan</span>}
         </div>
 
       </div>
@@ -787,11 +771,7 @@ function FeaturedCampaignCard({
 
       {/* PROGRESS */}
       <div className="mt-2.5">
-        <ProgressBar
-          percentage={
-            percentage
-          }
-        />
+        {getTarget(item)>0 ? <ProgressBar percentage={percentage}/> : <span className="text-xs text-gray-500">Target belum ditetapkan</span>}
       </div>
     </Link>
   );
