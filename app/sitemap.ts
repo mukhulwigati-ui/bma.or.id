@@ -29,7 +29,7 @@ const sanityClient = createClient({
   projectId,
   dataset,
   apiVersion: '2026-08-01',
-  useCdn: true,
+  useCdn: false,
   perspective: 'published',
 });
 

@@ -18,7 +18,7 @@ const client = createClient({
   projectId: PROJECT_ID,
   dataset: DATASET,
   apiVersion: '2026-08-01',
-  useCdn: true,
+  useCdn: false,
   perspective: 'published',
 
   // ==========================================================
