@@ -11,6 +11,7 @@ import React, {
 
 import { createBrowserClient } from "@supabase/ssr";
 import Link from "next/link";
+import ReferralQR from "@/components/ReferralQR";
 
 import {
   ArrowLeft,
@@ -1176,6 +1177,7 @@ export default function ReferralPage() {
                         </p>
                       </div>
 
+                      <ReferralQR url={affiliateUrl} />
                       <div className="grid grid-cols-2 border-t border-[#eee9dc]">
                         <button
                           type="button"

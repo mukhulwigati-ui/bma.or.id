@@ -158,7 +158,15 @@ export default function AkunPage() {
     };
   }
 
-  const targetBulanan = 500000;
+  const [targetBulanan, setTargetBulanan] = useState(500000);
+  useEffect(() => {
+    try {
+      const plan = JSON.parse(localStorage.getItem('bma-istiqamah') || 'null');
+      const amount = Number(plan?.amount);
+      const factor = plan?.frequency === 'daily' ? 30 : plan?.frequency === 'weekly' ? 4 : plan?.frequency === 'monthly' ? 1 : 0;
+      if (Number.isSafeInteger(amount) && amount >= 1000 && amount <= 100000000 && factor) setTargetBulanan(amount * factor);
+    } catch { /* keep default */ }
+  }, []);
 
   const progressPercent = Math.min(
     Math.floor((monthAmount / targetBulanan) * 100),
