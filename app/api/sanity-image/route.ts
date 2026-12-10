@@ -59,9 +59,12 @@ export async function GET(
     // ========================================================
 
     if (
-      !ALLOWED_HOSTS.has(
-        imageUrl.hostname
-      )
+      imageUrl.protocol !== 'https:' ||
+      imageUrl.port !== '' ||
+      imageUrl.username !== '' ||
+      imageUrl.password !== '' ||
+      !ALLOWED_HOSTS.has(imageUrl.hostname) ||
+      !imageUrl.pathname.startsWith('/images/')
     ) {
       return NextResponse.json(
         {
@@ -83,6 +86,8 @@ export async function GET(
       imageUrl.toString(),
       {
         cache: 'force-cache',
+        redirect: 'error',
+        signal: AbortSignal.timeout(10000),
 
         headers: {
           Accept: 'image/*',
@@ -112,7 +117,14 @@ export async function GET(
     const contentType =
       response.headers.get(
         'content-type'
-      ) || 'image/jpeg';
+      ) || '';
+
+    if (!/^image\/(jpeg|png|gif|webp|avif|bmp|tiff|x-icon|vnd\.microsoft\.icon)(?:;|$)/i.test(contentType)) {
+      return NextResponse.json(
+        { success: false, message: 'Format gambar tidak didukung.' },
+        { status: 415 }
+      );
+    }
 
     const imageBuffer =
       await response.arrayBuffer();
@@ -129,6 +141,7 @@ export async function GET(
         headers: {
           'Content-Type':
             contentType,
+          'X-Content-Type-Options': 'nosniff',
 
           'Cache-Control':
             'public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400',
