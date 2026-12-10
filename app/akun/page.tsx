@@ -20,7 +20,9 @@ import {
   Loader2,
   Eye,
   ShieldCheck,
-  ArrowUpRight,
+  Users,
+  CalendarDays,
+  Calculator,
 } from 'lucide-react';
 import { normalizePhone } from '@/lib/fundraiser/core';
 import {
@@ -254,7 +256,7 @@ export default function AkunPage() {
 
   return (
     <main className="min-h-screen bg-[#f8f8f6] text-slate-900 pb-28 pt-2 flex justify-center">
-      <div className="w-full max-w-[420px] space-y-3 px-0">
+      <div className="w-full max-w-[420px] space-y-3 px-3">
 
         {/* =========================================================
             HEADER PROFILE
@@ -310,6 +312,12 @@ export default function AkunPage() {
             </Link>
           </div>
         </section>
+
+        <Link href="/referral" className="group flex items-center gap-3 rounded-xl border border-[#d7b66a] bg-[#073f2e] p-4 text-white shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/10 text-[#e2c77f]"><HandCoins className="h-6 w-6" aria-hidden="true" /></span>
+          <span className="min-w-0 flex-1"><span className="block text-xs font-semibold text-[#e2c77f]">BMA Fundraiser</span><span className="block text-base font-bold">Fundraiser Center</span><span className="block text-xs leading-relaxed text-white/80">Kelola referral, donasi dan komisi Anda</span></span>
+          <ChevronRight className="h-5 w-5 shrink-0 text-[#e2c77f]" aria-hidden="true" />
+        </Link>
 
         {/* =========================================================
             DONATION SUMMARY
@@ -479,167 +487,44 @@ export default function AkunPage() {
 
         </section>
 
-        {/* =========================================================
-            MENU
-        ========================================================= */}
-        <section className="bg-white border-y border-slate-200/70 overflow-hidden shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
-
-          <div className="px-4 pt-4 pb-2">
-            <p className="text-[8px] font-bold uppercase tracking-[0.2em] text-slate-400">
-              {SITE_SHORT_NAME} Account Center
-            </p>
-
-            <h3 className="mt-0.5 text-[12px] font-bold text-slate-800">
-              Menu Akun
-            </h3>
-          </div>
-
-          <div className="px-2 pb-2 space-y-0.5">
-
-            <Link href="/amanah" className="block px-3 py-3 text-sm text-emerald-900">BMA Amanah — Laporan Penyaluran</Link>
-            <Link href="/relawan" className="block px-3 py-3 text-sm text-emerald-900">Relawan BMA</Link>
-            <Link href="/kurban/target" className="block px-3 py-3 text-sm text-emerald-900">Target Kurban</Link>
-            <Link href="/istiqamah" className="block px-3 py-3 text-sm text-emerald-900">BMA Istiqamah — Rencana Sedekah</Link>
-            <Link href="/kalkulator" className="block px-3 py-3 text-sm text-emerald-900">Kalkulator Zakat</Link>
-            <Link
-              href="/donasi-saya"
-              className="group flex items-center justify-between px-2.5 py-3 hover:bg-[#f8f8f6] transition border-b border-slate-100/60 last:border-b-0"
-            >
-              <div className="flex items-center gap-3">
-
-                <div className="w-8 h-8 bg-[#f5f6f7] flex items-center justify-center group-hover:bg-[#f7f2e7] transition">
-                  <History className="w-3.5 h-3.5 text-slate-700" />
-                </div>
-
-                <span className="text-[11px] font-semibold text-slate-700">
-                  Riwayat Donasi
-                </span>
-
-              </div>
-
-              <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-[#073f2e] transition" />
-            </Link>
-
-            <Link
-              href="/kuitansi"
-              className="group flex items-center justify-between px-2.5 py-3 hover:bg-[#f8f8f6] transition border-b border-slate-100/60 last:border-b-0"
-            >
-              <div className="flex items-center gap-3">
-
-                <div className="w-8 h-8 bg-[#f5f6f7] flex items-center justify-center group-hover:bg-[#f7f2e7] transition">
-                  <FileText className="w-3.5 h-3.5 text-slate-700" />
-                </div>
-
-                <span className="text-[11px] font-semibold text-slate-700">
-                  Kuitansi & Sertifikat
-                </span>
-
-              </div>
-
-              <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-[#073f2e] transition" />
-            </Link>
-
-            <Link
-              href="/favorit"
-              className="group flex items-center justify-between px-2.5 py-3 hover:bg-[#f8f8f6] transition border-b border-slate-100/60 last:border-b-0"
-            >
-              <div className="flex items-center gap-3">
-
-                <div className="w-8 h-8 bg-[#f5f6f7] flex items-center justify-center group-hover:bg-[#f7f2e7] transition">
-                  <Bookmark className="w-3.5 h-3.5 text-slate-700" />
-                </div>
-
-                <span className="text-[11px] font-semibold text-slate-700">
-                  Program Favorit
-                </span>
-
-              </div>
-
-              <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-[#073f2e] transition" />
-            </Link>
-
-            <Link
-              href="/referral"
-              className="group relative flex items-center justify-between overflow-hidden border-y border-[#eadfca]/70 bg-gradient-to-r from-[#fbf8f0] to-white px-3 py-3.5 transition-all duration-300 hover:from-[#f7f0df] hover:to-[#fffdf8]"
-            >
-              <div className="absolute bottom-0 left-0 top-0 w-[3px] bg-gradient-to-b from-[#b08a3d] via-[#dfc27e] to-[#b08a3d]" />
-
-              <div className="flex items-center gap-3">
-                <div className="relative flex h-10 w-10 shrink-0 items-center justify-center bg-[#073f2e] shadow-[0_5px_15px_rgba(7,63,46,0.14)] transition-transform duration-300 group-hover:scale-[1.04]">
-                  <HandCoins className="h-[18px] w-[18px] text-[#e2c77f]" />
-
-                  <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full border-2 border-white bg-[#d7b66a]" />
-                </div>
-
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-bold text-[#073f2e]">
-                      Fundraiser Center
-                    </span>
-
-                    <span className="bg-[#073f2e] px-1.5 py-0.5 text-[6px] font-bold uppercase tracking-[0.12em] text-[#ead69e]">
-                      BMA
-                    </span>
-                  </div>
-
-                  <span className="mt-0.5 block text-[8px] leading-relaxed text-slate-400">
-                    Kelola referral, donasi & komisi Anda
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center border border-[#e6dbc3] bg-white text-[#a37c32] transition-all duration-300 group-hover:border-[#073f2e] group-hover:bg-[#073f2e] group-hover:text-[#e2c77f]">
-                <ChevronRight className="h-3.5 w-3.5" />
-              </div>
-            </Link>
-
-            <Link
-              href="/pengaturan"
-              className="group flex items-center justify-between px-2.5 py-3 hover:bg-[#f8f8f6] transition border-b border-slate-100/60 last:border-b-0"
-            >
-              <div className="flex items-center gap-3">
-
-                <div className="w-8 h-8 bg-[#f5f6f7] flex items-center justify-center">
-                  <Settings className="w-3.5 h-3.5 text-slate-700" />
-                </div>
-
-                <span className="text-[11px] font-semibold text-slate-700">
-                  Pengaturan Akun
-                </span>
-
-              </div>
-
-              <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-[#073f2e] transition" />
-            </Link>
-
-            <Link
-              href="/bantuan"
-              className="group flex items-center justify-between px-2.5 py-3 hover:bg-[#f8f8f6] transition border-b border-slate-100/60 last:border-b-0"
-            >
-              <div className="flex items-center gap-3">
-
-                <div className="w-8 h-8 bg-[#f5f6f7] flex items-center justify-center">
-                  <HelpCircle className="w-3.5 h-3.5 text-slate-700" />
-                </div>
-
-                <span className="text-[11px] font-semibold text-slate-700">
-                  Bantuan & FAQ
-                </span>
-
-              </div>
-
-              <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-[#073f2e] transition" />
-            </Link>
-
-          </div>
-        </section>
+        {[
+          { title: 'Donasi Saya', items: [
+            { href: '/donasi-saya', label: 'Riwayat Donasi', icon: History },
+            { href: '/kuitansi', label: 'Kuitansi & Sertifikat', icon: FileText },
+            { href: '/favorit', label: 'Program Favorit', icon: Bookmark },
+            { href: '/amanah', label: 'BMA Amanah', detail: 'Laporan penyaluran', icon: ShieldCheck },
+          ] },
+          { title: 'Program & Komunitas', items: [
+            { href: '/relawan', label: 'BMA Community', detail: 'Komunitas dan relawan', icon: Users },
+            { href: '/istiqamah', label: 'BMA Istiqamah', detail: 'Rencana sedekah rutin', icon: CalendarDays },
+            { href: '/kurban/target', label: 'Target Kurban', icon: Target },
+            { href: '/kalkulator', label: 'Kalkulator Zakat', icon: Calculator },
+          ] },
+          { title: 'Akun & Bantuan', items: [
+            { href: '/pengaturan', label: 'Pengaturan Akun', icon: Settings },
+            { href: '/bantuan', label: 'Bantuan & FAQ', icon: HelpCircle },
+          ] },
+        ].map(group => (
+          <section key={group.title} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <h2 className="px-4 pt-4 pb-2 text-xs font-bold uppercase tracking-wider text-[#073f2e]">{group.title}</h2>
+            <div className="divide-y divide-slate-100 px-3">
+              {group.items.map(({href,label,icon: Icon, ...item}) => (
+                <Link key={href} href={href} className="group flex min-h-[60px] items-center gap-3 rounded-lg px-1 py-2.5 hover:bg-emerald-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#edf4f0] text-[#073f2e]"><Icon className="h-5 w-5" aria-hidden="true" /></span>
+                  <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-slate-800">{label}</span>{'detail' in item && <span className="block text-xs text-slate-500">{item.detail}</span>}</span>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 group-hover:text-[#073f2e]" aria-hidden="true" />
+                </Link>
+              ))}
+            </div>
+          </section>
+        ))}
 
         {/* =========================================================
             LOGOUT
         ========================================================= */}
         <button
           onClick={handleLogout}
-          className="w-full py-3.5 bg-white border-y border-slate-200/70 text-[9px] font-bold uppercase tracking-[0.18em] text-slate-500 hover:text-rose-600 hover:bg-rose-50/50 transition flex items-center justify-center gap-2 cursor-pointer shadow-[0_2px_12px_rgba(0,0,0,0.03)]"
+          className="w-full py-3.5 bg-white border-y border-slate-200/70 text-sm font-semibold text-slate-600 hover:text-rose-600 hover:bg-rose-50/50 transition flex items-center justify-center gap-2 cursor-pointer shadow-[0_2px_12px_rgba(0,0,0,0.03)]"
         >
           <LogOut className="w-3.5 h-3.5" />
           Keluar dari Akun
