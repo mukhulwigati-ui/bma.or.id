@@ -13,6 +13,7 @@ const sanityClient = createClient({
   dataset: process.env.NEXT_PUBLIC_SANITY_DATASET || 'production',
   apiVersion: '2026-06-20',
   useCdn: false,
+  perspective: 'published',
 });
 
 export async function GET(request: Request) {
@@ -40,7 +41,7 @@ export async function GET(request: Request) {
     // ===================================================================
     // Karena 'program' menggunakan type string biasa, sedangkan 'news' kemungkinan mereferensikan dokumen kategori,
     // kita gunakan fungsi select() atau pengondisian agar tipe datanya tidak bentrok/null.
-    const query = `*[(_type == "news" || _type == "program") && title match $keyword][0...50] {
+    const query = `*[(_type == "news" || _type == "program") && !(_id in path("drafts.**")) && defined(slug.current) && coalesce(active,true) != false && title match $keyword][0...50] {
       "id": _id,
       "type": _type,
       "slug": slug.current,

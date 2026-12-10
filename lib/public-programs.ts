@@ -382,7 +382,7 @@ function buildFundraisers(
     .map(([phone, entry], index) => ({
       id: `fr-${index}`,
       name: directory.get(phone)?.name || 'Fundraiser',
-      phoneMasked: maskPhone(phone),
+      phoneMasked: '',
       totalAmount: entry.totalAmount,
       donorsCount: entry.txCount,
     }))
@@ -442,7 +442,7 @@ export async function loadProgramsResponse() {
 
             "donors": donors[]{_key,id,orderId,transactionId,casakuTransactionId,name,donorName,amount,date},
 
-            reports
+            reports[]{_id,_key,title,date,content}
           },
 
         "transactions":
