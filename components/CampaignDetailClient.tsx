@@ -1149,12 +1149,12 @@ export default function CampaignDetailClient({
         );
 
         const targetAmount = Math.max(
-          1,
+          0,
           parseAmount(
             found?.targetAmount ??
             found?.target ??
-            50000000,
-            50000000
+            0,
+            0
           )
         );
 
@@ -1309,12 +1309,12 @@ export default function CampaignDetailClient({
   // =================================================================
 
   const rawTarget = Math.max(
-    1,
+    0,
     parseAmount(
       program.targetAmount ??
       program.target ??
-      50000000,
-      50000000
+      0,
+      0
     )
   );
 
@@ -1350,7 +1350,7 @@ export default function CampaignDetailClient({
     ? program.reports
     : [];
 
-  const percentage = Math.min(
+  const percentage = rawTarget > 0 ? Math.min(
     Math.max(
       Math.round(
         (currentCollected / rawTarget) * 100
@@ -1358,7 +1358,7 @@ export default function CampaignDetailClient({
       0
     ),
     100
-  );
+  ) : 0;
 
   const whatsappText =
     `${program?.title || 'Program Kebaikan'}\n\n${canonicalShareUrl}`;
@@ -1426,20 +1426,17 @@ export default function CampaignDetailClient({
 
             <div className="flex items-center justify-between text-xs font-medium text-slate-500 sm:text-sm">
               <span>
-                Terkumpul dari{' '}
-                <strong className="text-slate-800">
-                  Rp {formatRupiah(rawTarget)}
-                </strong>
+                {rawTarget > 0 ? <>Terkumpul dari{' '}<strong className="text-slate-800">Rp {formatRupiah(rawTarget)}</strong></> : 'Target belum ditetapkan'}
               </span>
 
               <span>
                 {program.daysLeft
                   ? `${program.daysLeft} hari lagi`
-                  : 'Mendesak'}
+                  : 'Batas waktu tidak tersedia'}
               </span>
             </div>
 
-            <div className="h-2.5 w-full overflow-hidden rounded-full bg-gray-100 shadow-inner">
+            {rawTarget > 0 && <><div className="h-2.5 w-full overflow-hidden rounded-full bg-gray-100 shadow-inner">
               <div
                 className="h-full bg-[#e91e63] transition-all duration-500"
                 style={{
@@ -1450,7 +1447,7 @@ export default function CampaignDetailClient({
 
             <p className="text-right text-[11px] font-semibold text-emerald-900">
               {percentage}% tercapai
-            </p>
+            </p></>}
           </div>
 
           {/* TAB NAVIGATION */}

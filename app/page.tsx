@@ -466,9 +466,9 @@ function normalizePrograms(
       targetAmount:
         Number(
           item.targetAmount ??
-            50000000
+            0
         ) ||
-        50000000,
+        0,
 
       daysLeft:
         item.daysLeft !==
@@ -563,7 +563,7 @@ export default async function HomePage() {
         "mendesak":
           *[
             _type == "program" &&
-            sectionType == "mendesak" &&
+            sectionType == "mendesak" && coalesce(active,true) != false &&
             defined(slug.current)
           ]
           | order(
@@ -613,7 +613,7 @@ export default async function HomePage() {
               coalesce(
                 targetAmount,
                 targetRaw,
-                50000000
+                0
               ),
 
             daysLeft,
@@ -638,7 +638,7 @@ export default async function HomePage() {
         "unggulan":
           *[
             _type == "program" &&
-            sectionType == "unggulan" &&
+            sectionType == "unggulan" && coalesce(active,true) != false &&
             defined(slug.current)
           ]
           | order(
@@ -688,7 +688,7 @@ export default async function HomePage() {
               coalesce(
                 targetAmount,
                 targetRaw,
-                50000000
+                0
               ),
 
             daysLeft,
@@ -713,7 +713,7 @@ export default async function HomePage() {
         "pilihan":
           *[
             _type == "program" &&
-            sectionType == "pilihan" &&
+            sectionType == "pilihan" && coalesce(active,true) != false &&
             defined(slug.current)
           ]
           | order(
@@ -763,7 +763,7 @@ export default async function HomePage() {
               coalesce(
                 targetAmount,
                 targetRaw,
-                50000000
+                0
               ),
 
             daysLeft,

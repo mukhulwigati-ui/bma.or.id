@@ -678,13 +678,7 @@ export async function GET() {
         // TARGET PROGRAM
         // ====================================================
 
-        const targetAmount = Math.max(
-          1,
-          toNumber(
-            program?.targetAmount,
-            50000000
-          )
-        );
+        const targetAmount = Math.max(0, toNumber(program?.targetAmount, 0));
 
         // ====================================================
         // JUMLAH DONATUR
@@ -753,7 +747,7 @@ export async function GET() {
           collectedAmount: rawAmount,
 
           target:
-            `Rp ${targetAmount.toLocaleString('id-ID')}`,
+            targetAmount > 0 ? `Rp ${targetAmount.toLocaleString('id-ID')}` : 'Target belum ditetapkan',
 
           targetAmount,
 

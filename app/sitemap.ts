@@ -78,6 +78,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // STATIC ROUTES
   // ==========================================================
   const staticRoutes: MetadataRoute.Sitemap = [
+    { url: BASE_URL + '/campaign/mendesak', changeFrequency: 'daily' },
+    { url: BASE_URL + '/campaign/unggulan', changeFrequency: 'daily' },
+    { url: BASE_URL + '/campaign/pilihan', changeFrequency: 'daily' },
     { url: BASE_URL + '/relawan', changeFrequency: 'monthly' },
     { url: BASE_URL + '/amanah', changeFrequency: 'weekly' },
     { url: BASE_URL + '/kalkulator', changeFrequency: 'monthly' },
@@ -160,7 +163,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     const query = `{
       "programs":
         *[
-          _type == "program" &&
+          _type == "program" && coalesce(active,true) != false &&
           defined(slug.current)
         ]
         | order(_updatedAt desc) {
