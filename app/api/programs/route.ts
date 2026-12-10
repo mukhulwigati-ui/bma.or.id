@@ -20,6 +20,8 @@ type ProgramDonor = {
   _key?: string;
   id?: string;
   orderId?: string;
+  transactionId?: string;
+  casakuTransactionId?: string;
   name?: string;
   donorName?: string;
   amount?: number;
@@ -31,6 +33,8 @@ type ProgramDonor = {
 
 type DonationTransaction = {
   _id?: string;
+  transactionId?: string;
+  casakuTransactionId?: string;
   orderId?: string;
   amount?: number;
   totalAmount?: number;
@@ -142,6 +146,24 @@ function normalizeOrderId(value: unknown): string {
   return normalizeString(value).toUpperCase();
 }
 
+// Casaku IDs are case-sensitive; order IDs retain legacy normalization.
+function paymentKeys(row: ProgramDonor | DonationTransaction): string[] {
+  const casaku = normalizeString(row.casakuTransactionId) || normalizeString(row.transactionId);
+  const order = normalizeOrderId(row.orderId);
+  return [...(casaku ? ['casaku:' + casaku] : []), ...(order ? ['order:' + order] : [])];
+}
+
+// Register both aliases even when a duplicate is encountered.
+function uniquePayments<T extends ProgramDonor | DonationTransaction>(rows: T[]): T[] {
+  const seen = new Set<string>();
+  return rows.filter(row => {
+    const keys = paymentKeys(row);
+    const duplicate = keys.some(key => seen.has(key));
+    keys.forEach(key => seen.add(key));
+    return !duplicate;
+  });
+}
+
 function formatDate(value: unknown): string {
   if (typeof value !== 'string' || !value.trim()) {
     return 'Tanggal tidak tersedia';
@@ -207,6 +229,8 @@ function normalizeManualDonor(
 
     orderId:
       normalizeString(donor?.orderId),
+    transactionId: normalizeString(donor.transactionId),
+    casakuTransactionId: normalizeString(donor.casakuTransactionId),
 
     name:
       normalizeString(
@@ -243,6 +267,8 @@ function normalizeTransactionDonor(
       ),
 
     orderId,
+    transactionId: normalizeString(transaction.transactionId),
+    casakuTransactionId: normalizeString(transaction.casakuTransactionId),
 
     name:
       normalizeString(
@@ -399,7 +425,7 @@ export async function GET() {
 
             description,
 
-            "donors": donors[]{_key,id,orderId,name,donorName,amount,date},
+            "donors": donors[]{_key,id,orderId,transactionId,casakuTransactionId,name,donorName,amount,date},
 
             reports
           },
@@ -414,6 +440,8 @@ export async function GET() {
             _id,
 
             orderId,
+            transactionId,
+            casakuTransactionId,
 
             amount,
 
@@ -523,9 +551,8 @@ export async function GET() {
         // (programName._ref) dan programSlug.
         // ====================================================
 
-        const seenOrders = new Set<string>();
         const matchingTransactions =
-          successTransactions.filter((tx) => {
+          uniquePayments(successTransactions.filter((tx) => {
             const txProgramId =
               normalizeString(tx?.programRef) ||
               normalizeReference(tx?.programId);
@@ -543,12 +570,8 @@ export async function GET() {
               Boolean(programSlug) &&
               txProgramSlug === programSlug;
 
-            if (!(txProgramId ? matchById : matchBySlug)) return false;
-            const key = normalizeOrderId(tx.orderId) || normalizeString(tx._id);
-            if (!key || seenOrders.has(key)) return false;
-            seenOrders.add(key);
-            return true;
-          });
+            return txProgramId ? matchById : matchBySlug;
+          }));
 
         // ====================================================
         // FUNDRAISER (dari semua transaksi sukses program ini)
@@ -595,37 +618,10 @@ export async function GET() {
         // lagi.
         // ====================================================
 
-        const manualOrderIds = new Set(
-          manualDonors
-            .map((donor) =>
-              normalizeOrderId(donor?.orderId)
-            )
-            .filter(Boolean)
-        );
-
-        const uniqueTransactionDonors =
-          formattedTxDonors.filter((donor) => {
-            const orderId = normalizeOrderId(
-              donor?.orderId
-            );
-
-            // Jika transaksi tidak memiliki orderId,
-            // gunakan ID transaksi untuk identifikasi.
-            if (!orderId) {
-              return true;
-            }
-
-            return !manualOrderIds.has(orderId);
-          });
-
-        // ====================================================
-        // GABUNG DONATUR
-        // ====================================================
-
-        const combinedDonors = [
+        const combinedDonors = uniquePayments([
           ...manualDonors,
-          ...uniqueTransactionDonors,
-        ];
+          ...formattedTxDonors,
+        ]);
 
         // ====================================================
         // DEDUPLIKASI TAMBAHAN
