@@ -7,7 +7,7 @@
 const CACHE_PREFIX = 'bma-pwa-cache';
 
 // WAJIB dinaikkan setiap ada perubahan penting PWA
-const CACHE_VERSION = 'v5';
+const CACHE_VERSION = 'v6';
 
 const CACHE_NAME = `${CACHE_PREFIX}-${CACHE_VERSION}`;
 
@@ -202,10 +202,12 @@ async function networkFirst(request) {
     if (
       isCacheableResponse(networkResponse)
     ) {
-      await cache.put(
-        request,
-        networkResponse.clone()
-      );
+      try {
+        await cache.put(request, networkResponse.clone());
+      } catch (cacheError) {
+        // Cache failures must not discard a successful network response.
+        console.warn('[BMA Service Worker] Cache write failed:', cacheError);
+      }
     }
 
     return networkResponse;
@@ -280,10 +282,12 @@ async function cacheFirst(request) {
     if (
       isCacheableResponse(networkResponse)
     ) {
-      await cache.put(
-        request,
-        networkResponse.clone()
-      );
+      try {
+        await cache.put(request, networkResponse.clone());
+      } catch (cacheError) {
+        // Cache failures must not discard a successful network response.
+        console.warn('[BMA Service Worker] Cache write failed:', cacheError);
+      }
     }
 
     return networkResponse;
