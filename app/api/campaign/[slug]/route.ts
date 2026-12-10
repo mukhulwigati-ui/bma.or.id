@@ -10,11 +10,15 @@ const client = createClient({
   useCdn: false, // Wajib false agar data langsung ditarik real-time
   apiVersion: '2024-01-01',
   token: process.env.SANITY_API_TOKEN,
+  perspective: 'published',
 });
 
 export async function GET(request: Request, { params }: { params: Promise<{ slug: string }> }) {
   try {
     const { slug } = await params;
+    if (!slug.trim() || slug.length > 300) {
+      return NextResponse.json({ success: false, message: 'Slug tidak valid' }, { status: 400 });
+    }
 
     // 🚀 Query lengkap untuk menarik data kampanye, gambar, serta relasi donatur & laporan
     const query = `*[(_type == "program" || _type == "campaign") && (slug.current == $slug || slug == $slug)][0] {
@@ -65,8 +69,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
         reports: data.reports || []
       }
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('🔥 Gagal memuat detail campaign:', error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: 'Gagal memuat detail campaign.' }, { status: 500 });
   }
 }
