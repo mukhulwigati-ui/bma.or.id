@@ -4,7 +4,7 @@ import { createClient } from '@sanity/client';
 
 const SITE_NAME = 'Baitul Maal Al Muttaqin';
 const SITE_DOMAIN = 'bma.or.id';
-const BASE_URL = 'https://bma.or.id';
+const BASE_URL = 'https://www.bma.or.id';
 
 // ============================================================
 // SANITY CONFIG
