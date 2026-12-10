@@ -16,8 +16,14 @@ export async function POST(request: Request) {
     const account = await getAccount();
 
     const body = await request.json().catch(() => null);
-    if (!body || typeof body !== "object") throw new ApiError(400, "Format permintaan tidak valid.");
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new ApiError(400, "Format permintaan tidak valid.");
 
+    if (typeof body.amount !== "number" && typeof body.amount !== "string") {
+      throw new ApiError(400, "Nominal penarikan tidak valid.");
+    }
+    if (body.note != null && typeof body.note !== "string") {
+      throw new ApiError(400, "Catatan penarikan tidak valid.");
+    }
     const amount = parseAmount(body.amount);
     if (!amount) throw new ApiError(400, "Nominal penarikan tidak valid.");
     if (amount < config.minimum) throw new ApiError(400, `Minimal penarikan adalah ${rupiah(config.minimum)}.`);
