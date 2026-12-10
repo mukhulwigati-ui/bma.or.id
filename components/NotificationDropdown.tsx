@@ -25,6 +25,7 @@ const SITE_DOMAIN = 'bma.or.id';
 
 interface NotificationItem {
   id: string;
+  readKey: string;
   title: string;
   message: string;
   date: string;
@@ -140,10 +141,15 @@ export default function NotificationDropdown() {
   // DATA NOTIFIKASI
   // ============================================================
   const [loadError, setLoadError] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [owner, setOwner] = useState('');
   useEffect(() => {
     setNotifications([]);
     setLoadError(false);
+    setOwner('');
+    setLoading(false);
     if (!isOpen || !user?.id) return;
+    setLoading(true);
     let active = true;
     const load = async () => {
       try {
@@ -154,27 +160,39 @@ export default function NotificationDropdown() {
           .order('created_at', { ascending: false }).limit(10);
         if (error) throw error;
         if (!active) return;
+        let seen: string[] = [];
+        try { const stored: unknown = JSON.parse(localStorage.getItem('bma-notification-read:'+current.id)||'[]'); if(Array.isArray(stored)) seen=stored.filter((x): x is string=>typeof x==='string').slice(0,200); } catch {}
+        setOwner(current.id);
         setNotifications((data || []).map((row: {id: unknown; status: unknown; created_at: unknown}) => ({
           id: String(row.id),
+          readKey: JSON.stringify([row.id,row.status]),
           title: isSuccessful(row.status) ? 'Donasi berhasil' : isPending(row.status) ? 'Menunggu pembayaran' : 'Status donasi diperbarui',
           message: 'Lihat riwayat donasi untuk informasi transaksi.',
           date: formatDate(row.created_at, 'short'),
-          read: true,
+          read: seen.includes(JSON.stringify([row.id,row.status])),
           type: isSuccessful(row.status) ? 'success' : 'info',
         })));
-      } catch { if (active) setLoadError(true); }
+      } catch { if (active) setLoadError(true); } finally { if(active) setLoading(false); }
     };
     void load();
     return () => { active = false; };
   }, [isOpen, user?.id, supabase]);
 
+  const visibleNotifications = owner === user?.id ? notifications : [];
   const unreadCount =
-    notifications.filter(
+    visibleNotifications.filter(
       (notification) =>
         !notification.read
     ).length;
 
   const markAllAsRead = () => {
+    if (!user?.id || owner !== user.id) return;
+    try {
+      const key='bma-notification-read:'+user.id;
+      const previous: unknown=JSON.parse(localStorage.getItem(key)||'[]');
+      const old=Array.isArray(previous)?previous.filter((x): x is string=>typeof x==='string'):[];
+      localStorage.setItem(key,JSON.stringify([...new Set([...visibleNotifications.map(n=>n.readKey),...old])].slice(0,200)));
+    } catch { /* session-only fallback */ }
     setNotifications((prev) =>
       prev.map(
         (notification) => ({
@@ -460,7 +478,7 @@ export default function NotificationDropdown() {
                 </Link>
 
               </div>
-            ) : notifications.length === 0 ? (
+            ) : visibleNotifications.length === 0 ? (
 
               /* EMPTY STATE */
               <div className="px-6 py-10 text-center">
@@ -470,7 +488,7 @@ export default function NotificationDropdown() {
                 </div>
 
                 <h4 className="mt-4 text-[12px] font-bold text-[#102a43]">
-                  {loadError ? 'Notifikasi gagal dimuat' : 'Belum Ada Notifikasi'}
+                  {loading ? 'Memuat notifikasi…' : loadError ? 'Notifikasi gagal dimuat' : 'Belum Ada Notifikasi'}
                 </h4>
 
                 <p className="mt-2 text-[9px] leading-relaxed text-slate-400">
@@ -485,7 +503,7 @@ export default function NotificationDropdown() {
               /* NOTIFICATION LIST */
               <div className="divide-y divide-slate-100">
 
-                {notifications.map(
+                {visibleNotifications.map(
                   (item) => (
                     <div
                       key={item.id}
