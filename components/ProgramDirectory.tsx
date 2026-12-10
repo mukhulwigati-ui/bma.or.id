@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import Campaign from '@/components/Campaign';
-import { clientServer } from '@/lib/sanity';
+import { readRealtime as clientServer } from '@/lib/sanity-read';
 type Section = 'mendesak' | 'unggulan' | 'pilihan';
 type Item = {id:string;title:string;slug:string;image:string;category?:string;collectedRaw?:number;targetRaw?:number;daysLeft?:number;donorsCount?:number};
 export default async function ProgramDirectory({section}:{section?:Section}){

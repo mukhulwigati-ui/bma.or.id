@@ -1,3 +1,4 @@
+import 'server-only';
 // app/peta-situs/page.tsx
 export const dynamic = 'force-dynamic';
 
@@ -42,6 +43,7 @@ if (!projectId) {
 }
 
 const sanityClient = createClient({
+  token: process.env.SANITY_API_READ_TOKEN,
   projectId,
   dataset,
   apiVersion: '2026-06-20',

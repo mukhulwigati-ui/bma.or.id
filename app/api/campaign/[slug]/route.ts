@@ -1,3 +1,4 @@
+import 'server-only';
 // app/api/campaign/[slug]/route.ts
 import { NextResponse } from 'next/server';
 import { createClient } from '@sanity/client';
@@ -5,11 +6,11 @@ import { createClient } from '@sanity/client';
 export const dynamic = 'force-dynamic';
 
 const client = createClient({
+  token: process.env.SANITY_API_READ_TOKEN,
   projectId: process.env.NEXT_PUBLIC_SANITY_PROJECT_ID,
   dataset: process.env.NEXT_PUBLIC_SANITY_DATASET || 'production',
   useCdn: false, // Wajib false agar data langsung ditarik real-time
   apiVersion: '2024-01-01',
-  token: process.env.SANITY_API_TOKEN,
   perspective: 'published',
 });
 
@@ -21,7 +22,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
     }
 
     // 🚀 Query lengkap untuk menarik data kampanye, gambar, serta relasi donatur & laporan
-    const query = `*[(_type == "program" || _type == "campaign") && (slug.current == $slug || slug == $slug)][0] {
+    const query = `*[(_type == "program" || _type == "campaign") && coalesce(active,true) != false && (slug.current == $slug || slug == $slug)][0] {
       _id,
       title,
       "slug": coalesce(slug.current, slug),
@@ -34,7 +35,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
       "thumbnailUrl": thumbnail.asset->url,
       "bannerUrl": banner.asset->url,
       "donors": *[_type == "donationTransaction" && (programId == ^._id || programName == ^.title) && status == "success"] {
-        "name": donorName,
+        "name": "Donatur BMA",
         "amount": amount,
         "date": _createdAt
       },
@@ -62,7 +63,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
         slug: data.slug,
         category: data.category,
         description: data.description,
-        targetAmount: data.targetAmount || 50000000,
+        targetAmount: data.targetAmount || 0,
         collectedRaw: data.collectedRaw || 0,
         image: finalImageUrl, // Disamakan agar sesuai dengan pemanggilan di komponen frontend
         donors: data.donors || [],

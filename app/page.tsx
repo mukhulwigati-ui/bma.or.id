@@ -1,3 +1,4 @@
+import 'server-only';
 // app/page.tsx
 import React from 'react';
 import type { Metadata } from 'next';
@@ -285,6 +286,7 @@ export const metadata: Metadata = {
 
 const serverClient =
   createClient({
+  token: process.env.SANITY_API_READ_TOKEN,
     projectId:
       SANITY_PROJECT_ID,
 

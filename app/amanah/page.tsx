@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import {clientPublik,urlFor} from '@/lib/sanity';
+import {readPublished as clientPublik,urlFor} from '@/lib/sanity-read';
 export const revalidate=300;
 export const metadata={title:'BMA Amanah — Laporan Penyaluran',alternates:{canonical:'/amanah'}};
 type Report={_id:string;title:string;date:string;programTitle?:string;slug?:string;summary?:string;image?:{asset:{_ref:string}}};

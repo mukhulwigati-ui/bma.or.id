@@ -1,3 +1,4 @@
+import 'server-only';
 // app/api/news/route.ts
 
 import { NextResponse } from 'next/server';
@@ -11,6 +12,7 @@ const PROJECT_ID = 'im4qx3kd';
 const DATASET = 'production';
 
 const client = createClient({
+  token: process.env.SANITY_API_READ_TOKEN,
   projectId: PROJECT_ID,
   dataset: DATASET,
   apiVersion: '2026-08-01',

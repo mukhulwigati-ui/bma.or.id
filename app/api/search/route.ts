@@ -1,3 +1,4 @@
+import 'server-only';
 // app/api/search/route.ts
 
 // 🚀 JURUS SAKTI 1: Paksa Next.js mengabaikan optimasi statis agar lolos "npm run build"
@@ -7,6 +8,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from 'next-sanity';
 
 const sanityClient = createClient({
+  token: process.env.SANITY_API_READ_TOKEN,
   projectId: process.env.NEXT_PUBLIC_SANITY_PROJECT_ID || '', // 🚀 AMAN: Fallback string kosong jika env belum terbaca saat build
   dataset: process.env.NEXT_PUBLIC_SANITY_DATASET || 'production',
   apiVersion: '2026-06-20',

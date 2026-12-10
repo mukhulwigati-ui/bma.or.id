@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 // clientServer = useCdn: false, sehingga donasi baru langsung terbaca.
 // (clientPublik memakai CDN dan bisa menunda data beberapa menit.)
-import { clientServer as client } from '@/lib/sanity';
+import { readRealtime as client } from '@/lib/sanity-read';
 
 // ============================================================
 // NEXT.JS
@@ -771,7 +771,7 @@ export async function GET() {
 
           donors: uniqueDonors.map((donor, index) => ({
             id: `donor-${index}`,
-            name: donor.name,
+            name: 'Donatur BMA',
             amount: donor.amount,
             date: donor.date,
           })),
