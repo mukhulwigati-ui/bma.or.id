@@ -339,7 +339,7 @@ interface ProgramItem {
 
   daysLeft?: number;
 
-  donors?: unknown[];
+  legacyDonorsCount?: number;
 
   donorsCount?: number;
 }
@@ -480,26 +480,10 @@ function normalizePrograms(
             )
           : undefined,
 
-      donors:
-        Array.isArray(
-          item.donors
-        )
-          ? item.donors
-          : [],
-
       donorsCount:
-        item.donorsCount !==
-          undefined &&
-        item.donorsCount !==
-          null
-          ? Number(
-              item.donorsCount
-            ) || 0
-          : Array.isArray(
-              item.donors
-            )
-          ? item.donors.length
-          : 0,
+        Number(item.donorsCount) > 0
+          ? Number(item.donorsCount)
+          : Number(item.legacyDonorsCount) || 0,
     });
   }
 
@@ -634,7 +618,7 @@ export default async function HomePage() {
 
             daysLeft,
 
-            donors,
+            "legacyDonorsCount": coalesce(count(donors), 0),
 
             "donorsCount":
               count(
@@ -709,7 +693,7 @@ export default async function HomePage() {
 
             daysLeft,
 
-            donors,
+            "legacyDonorsCount": coalesce(count(donors), 0),
 
             "donorsCount":
               count(
@@ -784,7 +768,7 @@ export default async function HomePage() {
 
             daysLeft,
 
-            donors,
+            "legacyDonorsCount": coalesce(count(donors), 0),
 
             "donorsCount":
               count(
