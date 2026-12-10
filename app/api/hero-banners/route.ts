@@ -72,7 +72,7 @@ export async function GET() {
         },
       }
     );
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error(
       'Gagal membaca banner Sanity BMA:',
       error
@@ -86,7 +86,6 @@ export async function GET() {
         count: 0,
         data: [],
         error:
-          error?.message ||
           'Gagal mengambil banner dari Sanity.',
       },
       {
