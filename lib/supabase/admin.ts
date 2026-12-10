@@ -1,7 +1,7 @@
 // lib/supabase/admin.ts
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-let client: ReturnType<typeof createClient> | undefined;
+let client: SupabaseClient | undefined;
 
 // Initialize only when a server request actually needs database access.
 export function getSupabaseAdmin() {
@@ -17,7 +17,7 @@ export function getSupabaseAdmin() {
 }
 
 // Preserve existing server-side consumers without initializing at import time.
-export const supabaseAdmin = new Proxy({} as ReturnType<typeof createClient>, {
+export const supabaseAdmin = new Proxy({} as SupabaseClient, {
   get(_target, property) {
     const instance = getSupabaseAdmin();
     const value = Reflect.get(instance, property, instance);
