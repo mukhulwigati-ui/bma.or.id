@@ -1,54 +1,26 @@
 // lib/supabase/admin.ts
-
 import { createClient } from '@supabase/supabase-js';
 
-// ============================================================
-// ENVIRONMENT
-// ============================================================
+let client: ReturnType<typeof createClient> | undefined;
 
-const supabaseUrl =
-  process.env.NEXT_PUBLIC_SUPABASE_URL;
-
-const supabaseServiceRoleKey =
-  process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-// ============================================================
-// VALIDATION
-// ============================================================
-
-if (!supabaseUrl) {
-  throw new Error(
-    'NEXT_PUBLIC_SUPABASE_URL belum tersedia.'
-  );
+// Initialize only when a server request actually needs database access.
+export function getSupabaseAdmin() {
+  if (client) return client;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url) throw new Error('NEXT_PUBLIC_SUPABASE_URL belum tersedia.');
+  if (!key) throw new Error('SUPABASE_SERVICE_ROLE_KEY belum tersedia.');
+  client = createClient(url, key, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  return client;
 }
 
-if (!supabaseServiceRoleKey) {
-  throw new Error(
-    'SUPABASE_SERVICE_ROLE_KEY belum tersedia.'
-  );
-}
-
-// ============================================================
-// SUPABASE ADMIN CLIENT
-//
-// PERINGATAN:
-//
-// Client ini HANYA BOLEH digunakan di server:
-// - Route Handler
-// - Server Action
-// - server-side utility
-//
-// JANGAN import file ini ke komponen "use client".
-// Service Role Key dapat melewati RLS.
-// ============================================================
-
-export const supabaseAdmin = createClient(
-  supabaseUrl,
-  supabaseServiceRoleKey,
-  {
-    auth: {
-      autoRefreshToken: false,
-      persistSession: false,
-    },
-  }
-);
+// Preserve existing server-side consumers without initializing at import time.
+export const supabaseAdmin = new Proxy({} as ReturnType<typeof createClient>, {
+  get(_target, property) {
+    const instance = getSupabaseAdmin();
+    const value = Reflect.get(instance, property, instance);
+    return typeof value === 'function' ? value.bind(instance) : value;
+  },
+});
