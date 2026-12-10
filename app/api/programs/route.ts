@@ -153,15 +153,29 @@ function paymentKeys(row: ProgramDonor | DonationTransaction): string[] {
   return [...(casaku ? ['casaku:' + casaku] : []), ...(order ? ['order:' + order] : [])];
 }
 
-// Register both aliases even when a duplicate is encountered.
+// Resolve connected aliases before selecting a representative, independent of row order.
 function uniquePayments<T extends ProgramDonor | DonationTransaction>(rows: T[]): T[] {
-  const seen = new Set<string>();
-  return rows.filter(row => {
+  const parent = rows.map((_, i) => i);
+  const aliases = new Map<string, number>();
+  function root(i: number): number {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
+    }
+    return i;
+  }
+  rows.forEach((row, i) => {
     const keys = paymentKeys(row);
-    const duplicate = keys.some(key => seen.has(key));
-    keys.forEach(key => seen.add(key));
-    return !duplicate;
+    for (const key of keys) {
+      const previous = aliases.get(key);
+      if (previous === undefined) aliases.set(key, i);
+      else {
+        const a = root(i), b = root(previous);
+        if (a !== b) parent[Math.max(a,b)] = Math.min(a,b);
+      }
+    }
   });
+  return rows.filter((_, i) => root(i) === i);
 }
 
 function formatDate(value: unknown): string {
@@ -590,10 +604,6 @@ export async function GET() {
         // TRANSAKSI MENJADI DATA DONATUR
         // ====================================================
 
-        const formattedTxDonors =
-          matchingTransactions.map(
-            normalizeTransactionDonor
-          );
 
         // ====================================================
         // DONATUR MANUAL DARI SANITY
@@ -620,7 +630,10 @@ export async function GET() {
 
         const combinedDonors = uniquePayments([
           ...manualDonors,
-          ...formattedTxDonors,
+          ...successTransactions.filter(tx => {
+            const id = normalizeString(tx.programRef) || normalizeReference(tx.programId);
+            return id ? id === programId : Boolean(programSlug) && normalizeSlug(tx.programSlug || tx.slug) === programSlug;
+          }).map(normalizeTransactionDonor),
         ]);
 
         // ====================================================
