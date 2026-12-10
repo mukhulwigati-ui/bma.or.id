@@ -102,7 +102,7 @@ export async function GET(
     if (
       !slug ||
       typeof slug !== 'string' ||
-      !slug.trim()
+      !slug.trim() || slug.trim().length > 300
     ) {
       return NextResponse.json(
         {
@@ -584,7 +584,6 @@ export async function GET(
           DATASET,
 
         error:
-          error?.message ||
           'Gagal mengambil detail berita dari Sanity BMA.',
       },
       {
