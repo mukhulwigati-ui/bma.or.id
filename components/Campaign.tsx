@@ -325,6 +325,8 @@ function GeneralCampaignCard({
             item.image
           )}
           alt={item.title}
+          loading="lazy"
+          decoding="async"
           className="
             h-full
             w-full
@@ -468,6 +470,8 @@ function UrgentCampaignCard({
             item.image
           )}
           alt={item.title}
+          loading="lazy"
+          decoding="async"
           className="
             h-full
             w-full
@@ -651,6 +655,7 @@ function FeaturedCampaignCard({
           )}
           alt={item.title}
           loading="lazy"
+          decoding="async"
           className="
             h-full
             w-full
@@ -837,6 +842,8 @@ function CompactCampaignCard({
             item.image
           )}
           alt={item.title}
+          loading="lazy"
+          decoding="async"
           className="
             h-full
             w-full
