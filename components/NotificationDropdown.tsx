@@ -66,25 +66,18 @@ export default function NotificationDropdown() {
   useEffect(() => {
     setIsMounted(true);
 
-    const checkUserSession =
-      async () => {
-        try {
-          const {
-            data: { user },
-          } = await supabase.auth.getUser();
-
-          setUser(user);
-        } catch (error) {
-          console.error(
-            'Gagal memeriksa session:',
-            error
-          );
-
-          setUser(null);
+    // Keep the header in sync with login, logout and session changes.
+    // This is UI state only; protected data must be authorized server-side.
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        setUser(session?.user ?? null);
+        if (!session) {
+          setNotifications([]);
         }
-      };
+      }
+    );
 
-    checkUserSession();
+    return () => subscription.unsubscribe();
   }, [supabase]);
 
   // ============================================================
