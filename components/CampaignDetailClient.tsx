@@ -1352,9 +1352,7 @@ export default function CampaignDetailClient({
 
   const percentage = rawTarget > 0 ? Math.min(
     Math.max(
-      Math.round(
-        (currentCollected / rawTarget) * 100
-      ),
+      (currentCollected / rawTarget) * 100,
       0
     ),
     100
@@ -1375,7 +1373,7 @@ export default function CampaignDetailClient({
   // =================================================================
 
   return (
-    <div className="min-h-screen bg-gray-50 pb-28">
+    <div className="min-h-screen bg-white pb-28">
       <DetailHeader
         title="Program Donasi"
         onOpenShare={() =>
@@ -1383,11 +1381,11 @@ export default function CampaignDetailClient({
         }
       />
 
-      <div className="mx-auto w-full max-w-md space-y-4 px-3 pt-4">
-        <div className="space-y-4 rounded-xl border border-gray-200/90 bg-white p-4 shadow-sm sm:p-6">
+      <div className="mx-auto w-full max-w-[420px] min-w-0">
+        <div className="space-y-4 bg-white px-4 pb-5">
 
           {/* GAMBAR */}
-          <div className="aspect-[16/10] w-full overflow-hidden rounded-xl border border-gray-100 bg-gray-100 shadow-inner">
+          <div className="aspect-[16/10] -mx-4 overflow-hidden bg-gray-100">
             {program.image ? (
               <img
                 src={program.image}
@@ -1402,10 +1400,10 @@ export default function CampaignDetailClient({
           </div>
 
           {/* JUDUL */}
-          <h1 className="text-base font-bold leading-snug tracking-tight text-slate-900 sm:text-xl">
+          <h1 className="text-xl font-bold leading-snug tracking-tight text-slate-900">
             {program.title}
           </h1>
-          <FavoriteButton slug={slug} title={String(program.title || 'Program Donasi')} />
+          <div className="flex flex-wrap items-center justify-between gap-2"><FavoriteButton slug={slug} title={String(program.title || 'Program Donasi')} />
 
           {/* VIEWS */}
           <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
@@ -1418,13 +1416,14 @@ export default function CampaignDetailClient({
             </span>
           </div>
 
+          </div>
           {/* PROGRES DONASI */}
-          <div className="space-y-2 pt-1">
-            <p className="text-lg font-extrabold text-emerald-900 sm:text-xl">
+          <div className="space-y-2 border-y border-emerald-100 py-4">
+            <p className="text-2xl font-bold text-emerald-900">
               Rp {formatRupiah(currentCollected)}
             </p>
 
-            <div className="flex items-center justify-between text-xs font-medium text-slate-500 sm:text-sm">
+            <div className="grid grid-cols-2 gap-3 text-xs font-medium text-slate-600">
               <span>
                 {rawTarget > 0 ? <>Terkumpul dari{' '}<strong className="text-slate-800">Rp {formatRupiah(rawTarget)}</strong></> : 'Target belum ditetapkan'}
               </span>
@@ -1436,9 +1435,9 @@ export default function CampaignDetailClient({
               </span>
             </div>
 
-            {rawTarget > 0 && <><div className="h-2.5 w-full overflow-hidden rounded-full bg-gray-100 shadow-inner">
+            {rawTarget > 0 && <><div className="h-2 w-full overflow-hidden rounded-full bg-emerald-50">
               <div
-                className="h-full bg-[#e91e63] transition-all duration-500"
+                className="h-full bg-emerald-700 transition-all duration-500"
                 style={{
                   width: `${percentage}%`,
                 }}
@@ -1446,24 +1445,24 @@ export default function CampaignDetailClient({
             </div>
 
             <p className="text-right text-[11px] font-semibold text-emerald-900">
-              {percentage}% tercapai
+              {percentage.toLocaleString("id-ID", { maximumFractionDigits: 2 })}% tercapai
             </p></>}
           </div>
 
           {/* TAB NAVIGATION */}
-          <div className="flex space-x-5 overflow-x-auto whitespace-nowrap border-b border-gray-200 pt-2 text-xs font-bold text-slate-500 sm:text-sm">
+          <div className="grid grid-cols-4 gap-0 border-b border-gray-200 text-slate-600">
             {tabItems.map(([key, label]) => (
               <button
                 key={key}
                 type="button"
                 onClick={() => setActiveTab(key)}
-                className={`shrink-0 cursor-pointer border-b-2 pb-2.5 transition ${
+                className={`min-w-0 cursor-pointer border-b-2 px-0.5 py-3 font-semibold leading-tight transition ${
                   activeTab === key
                     ? 'border-emerald-900 text-emerald-900'
                     : 'border-transparent'
                 }`}
               >
-                {label}
+                <span className="block text-[12px]">{label.split(" (")[0]}</span>{key !== "cerita" && <span className="mt-1 block text-[12px] tabular-nums">{label.match(/\((\d+)\)/)?.[1]}</span>}
               </button>
             ))}
           </div>
@@ -1480,7 +1479,7 @@ export default function CampaignDetailClient({
                   />
                 )}
 
-                <div className="space-y-4 text-base font-normal leading-relaxed text-slate-800 sm:text-lg">
+                <div className="space-y-4 break-words text-base font-normal leading-relaxed text-slate-800 [&_img]:max-w-full [&_img]:h-auto">
                   {program.description ? (
                     typeof program.description === 'string' ? (
                       <p>{program.description}</p>
@@ -1511,7 +1510,7 @@ export default function CampaignDetailClient({
                           donor.id ||
                           idx
                         }
-                        className="flex items-center justify-between rounded-xl border border-gray-200/80 bg-gray-50 p-3.5"
+                        className="flex items-center justify-between border-b border-gray-200 py-3"
                       >
                         <div className="flex items-center space-x-3">
                           <div className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-50 text-base font-bold text-emerald-900 shadow-inner">
@@ -1606,7 +1605,7 @@ export default function CampaignDetailClient({
                           report.id ||
                           idx
                         }
-                        className="space-y-2.5 rounded-xl border border-gray-200/80 bg-gray-50 p-4"
+                        className="space-y-2.5 border-b border-gray-200 py-4"
                       >
                         <div className="flex items-center justify-between border-b border-gray-200 pb-2.5">
                           <h4 className="text-sm font-bold text-slate-800 sm:text-base">
@@ -1641,12 +1640,12 @@ export default function CampaignDetailClient({
       </div>
 
       {/* FLOATING BUTTON */}
-      <div className="pointer-events-none fixed bottom-0 left-0 right-0 z-50 flex justify-center pb-3">
-        <div className="pointer-events-auto w-[calc(100%-1.5rem)] max-w-md rounded-2xl border border-gray-200 bg-white p-3.5 shadow-xl">
+      <div className="pointer-events-none fixed bottom-0 left-0 right-0 z-50 flex justify-center">
+        <div className="pointer-events-auto w-full max-w-[420px] border-t border-gray-200 bg-white px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
           <button
             type="button"
             onClick={() => setIsMobileFormOpen(true)}
-            className="w-full cursor-pointer rounded-2xl bg-[#e91e63] py-4 text-sm font-extrabold uppercase tracking-wide text-white shadow-md transition-all hover:bg-pink-700 active:scale-[0.99] sm:text-base"
+            className="w-full cursor-pointer rounded-lg bg-gradient-to-r from-[#b48b42] via-[#efd69a] to-[#b48b42] py-4 text-sm font-extrabold uppercase tracking-wide text-[#073f2e] transition-all hover:brightness-95 active:scale-[0.99] sm:text-base"
           >
             Donasi Sekarang
           </button>
@@ -1667,7 +1666,7 @@ export default function CampaignDetailClient({
             }}
           />
 
-          <div className="relative z-10 max-h-[90vh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-2xl border border-gray-200 bg-white p-5 shadow-2xl sm:rounded-2xl">
+          <div className="relative z-10 max-h-[90vh] w-full max-w-[420px] space-y-4 overflow-y-auto rounded-t-2xl border border-gray-200 bg-white p-5 shadow-2xl sm:rounded-2xl">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
               <h3 className="text-sm font-extrabold uppercase tracking-wide text-slate-900 sm:text-base">
                 Pilih Nominal dan Metode Donasi
@@ -1719,7 +1718,7 @@ export default function CampaignDetailClient({
             }
           />
 
-          <div className="relative z-10 w-full max-w-md space-y-4 rounded-2xl border border-gray-200 bg-white p-5 text-left shadow-2xl">
+          <div className="relative z-10 w-full max-w-[420px] space-y-4 rounded-2xl border border-gray-200 bg-white p-5 text-left shadow-2xl">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
               <h3 className="text-sm font-extrabold uppercase tracking-wide text-slate-900 sm:text-base">
                 Bagikan Program Kebaikan
