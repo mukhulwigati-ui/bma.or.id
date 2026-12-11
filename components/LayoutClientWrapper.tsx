@@ -8,5 +8,5 @@ export default function LayoutClientWrapper({children}: {children: React.ReactNo
  const studio = pathname?.startsWith('/studio');
  const auth = pathname?.startsWith('/auth/');
  if (studio) return <main className="flex-grow">{children}</main>;
- return <div className="bma-public min-h-screen flex flex-col"><Header/><main className="flex-grow">{children}</main>{!auth && <BottomNav/>}</div>;
+ return <div className="bma-public min-h-screen flex flex-col"><Header/><main className="bma-public-content flex-grow">{children}</main>{!auth && <BottomNav/>}</div>;
 }
