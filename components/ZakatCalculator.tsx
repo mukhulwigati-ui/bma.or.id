@@ -536,7 +536,7 @@ export default function ZakatCalculator() {
             </p>
 
             <p className="mt-1 text-base font-semibold text-slate-300">
-              {ready ? `Rp ${nilaiDasar.toLocaleString('id-ID')}` : '—'}
+              {hasInput && (activeTab !== 'emas' || validPrice) ? `Rp ${nilaiDasar.toLocaleString('id-ID')}` : '—'}
             </p>
 
           </div>
@@ -544,11 +544,11 @@ export default function ZakatCalculator() {
           <div className="mt-4 border-t border-white/10 pt-4">
 
             <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-200">
-              Besaran Zakat
+              {!ready && hasInput && activeTab !== 'emas' ? 'Estimasi 2,5% sebelum verifikasi nisab' : 'Besaran Zakat'}
             </p>
 
             <p className="mt-2 text-[28px] leading-none font-bold tracking-tight text-white">
-              {ready ? `Rp ${totalWajibZakat.toLocaleString('id-ID')}` : '—'}
+              {ready ? `Rp ${totalWajibZakat.toLocaleString('id-ID')}` : hasInput && activeTab !== 'emas' ? `Rp ${Math.round(nilaiDasar * 0.025).toLocaleString('id-ID')}` : '—'}
             </p>
 
             <p className="mt-2 text-xs text-slate-200">
@@ -559,7 +559,7 @@ export default function ZakatCalculator() {
 
           <div className="mt-4">
 
-            {!ready ? (<p role="status" className="text-sm text-slate-200">{!validPrice ? "Isi harga emas acuan yang valid." : "Isi nilai harta atau berat emas yang valid."}</p>) : isWajib ? (
+            {!ready ? (<p role="status" className="text-sm text-slate-200">{!validPrice ? "Estimasi belum menentukan kewajiban zakat. Isi harga emas per gram untuk memeriksa nisab dan mengaktifkan pembayaran." : "Isi nilai harta atau berat emas yang valid."}</p>) : isWajib ? (
               <div className="flex items-start gap-2 rounded-xl border border-emerald-400/15 bg-emerald-400/10 p-3">
 
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-300" />
