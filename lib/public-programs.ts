@@ -249,7 +249,7 @@ function normalizeManualDonor(
 
     name:
       normalizeString(
-        donor?.name || donor?.donorName,
+        normalizeString(donor?.name) || normalizeString(donor?.donorName),
         'Hamba Allah'
       ),
 
@@ -772,7 +772,7 @@ export async function loadProgramsResponse() {
 
           donors: uniqueDonors.map((donor, index) => ({
             id: `donor-${index}`,
-            name: 'Donatur BMA',
+            name: normalizeString(donor.name, 'Hamba Allah'),
             amount: donor.amount,
             date: donor.date,
           })),
