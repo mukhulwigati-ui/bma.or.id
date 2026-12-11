@@ -42,7 +42,7 @@ export default function ZakatCalculator() {
   // KONFIGURASI NISHAB
   // ============================================================
   const [hargaEmas, setHargaEmas] = useState('');
-  const HARGA_EMAS = Number(hargaEmas) || 0;
+  const HARGA_EMAS = Number(hargaEmas.replace(/\./g, '')) || 0;
   const validPrice = Number.isSafeInteger(HARGA_EMAS) && HARGA_EMAS >= 1000 && HARGA_EMAS <= 100000000;
   const NISHAB_EMAS_GRAM = 85;
 
@@ -50,9 +50,7 @@ export default function ZakatCalculator() {
     NISHAB_EMAS_GRAM * HARGA_EMAS;
 
   const NISHAB_BULANAN =
-    Math.round(
-      NISHAB_TAHUNAN / 12
-    );
+    Math.ceil(NISHAB_TAHUNAN / 12);
 
   // ============================================================
   // FORMAT RUPIAH
@@ -142,7 +140,7 @@ export default function ZakatCalculator() {
 
     if (activeTab === 'emas') {
       const berat =
-        Number(beratEmas) || 0;
+        Number(beratEmas.replace(',', '.')) || 0;
 
       nilaiDasar =
         berat * HARGA_EMAS;
@@ -181,6 +179,9 @@ export default function ZakatCalculator() {
     validPrice,
   ]);
 
+  const validWeight = /^(?:\d{1,8})(?:[.,]\d{1,2})?$/.test(beratEmas);
+  const hasInput = activeTab === 'penghasilan' ? !!(penghasilan || bonus) : activeTab === 'maal' ? !!(tabungan || investasi) : validWeight;
+  const ready = validPrice && hasInput;
   const {
     totalWajibZakat,
     isWajib,
@@ -194,7 +195,7 @@ export default function ZakatCalculator() {
   const handleRedirectZakat =
     () => {
       if (
-        totalWajibZakat <= 0
+        !ready || totalWajibZakat <= 0
       ) {
         return;
       }
@@ -229,7 +230,7 @@ export default function ZakatCalculator() {
 
   return (
     <div className="w-full space-y-4">
-      <label className="block text-sm">Harga emas acuan per gram (Rp)<input type="number" min="1000" max="100000000" step="1" value={hargaEmas} onChange={e=>setHargaEmas(e.target.value)} className="block w-full border p-2" /></label><p className="text-xs text-slate-600">Masukkan harga acuan terbaru dari BMA atau otoritas zakat. Hasil adalah estimasi; ketentuan haul dan jenis harta perlu diperhatikan.</p>{!validPrice&&<p role="status" className="text-sm">Masukkan harga emas yang valid sebelum menghitung zakat.</p>}
+      <label className="block text-sm font-semibold text-slate-800">Harga emas acuan per gram (Rp)<input type="text" inputMode="numeric" placeholder="Contoh: 1.500.000" value={hargaEmas} onChange={e=>setHargaEmas(formatRupiah(e.target.value))} className="mt-2 block h-12 w-full rounded-xl border border-slate-300 bg-white px-4 text-base focus:border-emerald-700" /></label><p className="text-xs text-slate-600">Masukkan harga acuan terbaru dari BMA atau otoritas zakat. Hasil adalah estimasi; ketentuan haul dan jenis harta perlu diperhatikan.</p>{!validPrice&&<p role="status" className="text-sm">Masukkan harga emas yang valid sebelum menghitung zakat.</p>}
 
       {/* =====================================================
           TAB MENU
@@ -253,8 +254,8 @@ export default function ZakatCalculator() {
               }
               className={`rounded-xl px-2 py-3 transition ${
                 active
-                  ? 'bg-white text-[#102a43] shadow-sm'
-                  : 'text-slate-400 hover:text-slate-600'
+                  ? 'bg-white text-[#073f2e] shadow-sm'
+                  : 'text-slate-600 hover:text-slate-600'
               }`}
             >
               <div className="flex flex-col items-center gap-1.5">
@@ -263,11 +264,11 @@ export default function ZakatCalculator() {
                   className={`w-4 h-4 ${
                     active
                       ? 'text-[#a37c32]'
-                      : 'text-slate-400'
+                      : 'text-slate-600'
                   }`}
                 />
 
-                <span className="text-[8px] font-bold uppercase tracking-[0.12em]">
+                <span className="text-xs font-bold uppercase tracking-[0.12em]">
                   {tab.shortTitle}
                 </span>
 
@@ -289,11 +290,11 @@ export default function ZakatCalculator() {
 
           <div>
 
-            <p className="text-[8px] font-bold uppercase tracking-[0.15em] text-[#98752d]">
+            <p className="text-xs font-bold uppercase tracking-[0.15em] text-[#98752d]">
               Informasi Nishab
             </p>
 
-            <p className="mt-1 text-[9px] leading-relaxed text-slate-500">
+            <p className="mt-1 text-sm leading-relaxed text-slate-500">
               {validPrice ? deskripsiNishab : "Nishab menunggu harga emas acuan."}
             </p>
 
@@ -316,17 +317,17 @@ export default function ZakatCalculator() {
           <>
             <div>
 
-              <label className="block text-[9px] font-bold uppercase tracking-[0.13em] text-slate-400">
+              <label className="block text-sm font-bold uppercase tracking-[0.13em] text-slate-600">
                 Pendapatan Bulanan
               </label>
 
-              <p className="mt-1 text-[8px] text-slate-400">
+              <p className="mt-1 text-xs text-slate-600">
                 Gaji pokok atau pendapatan utama
               </p>
 
               <div className="relative mt-2">
 
-                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">
+                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-600">
                   Rp
                 </span>
 
@@ -345,7 +346,7 @@ export default function ZakatCalculator() {
                       )
                     )
                   }
-                  className="h-12 w-full rounded-2xl border border-slate-200 bg-[#f8f8f6] pl-11 pr-4 text-[11px] font-semibold text-slate-800 outline-none transition placeholder:text-slate-300 focus:border-[#a37c32] focus:bg-white focus:ring-4 focus:ring-[#a37c32]/8"
+                  className="h-12 w-full rounded-2xl border border-slate-200 bg-[#f8f8f6] pl-11 pr-4 text-base font-semibold text-slate-800 outline-none transition placeholder:text-slate-300 focus:border-[#a37c32] focus:bg-white focus:ring-4 focus:ring-[#a37c32]/8"
                 />
 
               </div>
@@ -354,17 +355,17 @@ export default function ZakatCalculator() {
 
             <div>
 
-              <label className="block text-[9px] font-bold uppercase tracking-[0.13em] text-slate-400">
+              <label className="block text-sm font-bold uppercase tracking-[0.13em] text-slate-600">
                 Bonus / Pendapatan Lain
               </label>
 
-              <p className="mt-1 text-[8px] text-slate-400">
+              <p className="mt-1 text-xs text-slate-600">
                 Opsional
               </p>
 
               <div className="relative mt-2">
 
-                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">
+                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-600">
                   Rp
                 </span>
 
@@ -381,7 +382,7 @@ export default function ZakatCalculator() {
                       )
                     )
                   }
-                  className="h-12 w-full rounded-2xl border border-slate-200 bg-[#f8f8f6] pl-11 pr-4 text-[11px] font-semibold text-slate-800 outline-none transition placeholder:text-slate-300 focus:border-[#a37c32] focus:bg-white focus:ring-4 focus:ring-[#a37c32]/8"
+                  className="h-12 w-full rounded-2xl border border-slate-200 bg-[#f8f8f6] pl-11 pr-4 text-base font-semibold text-slate-800 outline-none transition placeholder:text-slate-300 focus:border-[#a37c32] focus:bg-white focus:ring-4 focus:ring-[#a37c32]/8"
                 />
 
               </div>
@@ -398,17 +399,17 @@ export default function ZakatCalculator() {
           <>
             <div>
 
-              <label className="block text-[9px] font-bold uppercase tracking-[0.13em] text-slate-400">
+              <label className="block text-sm font-bold uppercase tracking-[0.13em] text-slate-600">
                 Uang Simpanan
               </label>
 
-              <p className="mt-1 text-[8px] text-slate-400">
+              <p className="mt-1 text-xs text-slate-600">
                 Tabungan, deposito, dan uang tunai
               </p>
 
               <div className="relative mt-2">
 
-                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">
+                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-600">
                   Rp
                 </span>
 
@@ -425,7 +426,7 @@ export default function ZakatCalculator() {
                       )
                     )
                   }
-                  className="h-12 w-full rounded-2xl border border-slate-200 bg-[#f8f8f6] pl-11 pr-4 text-[11px] font-semibold text-slate-800 outline-none transition placeholder:text-slate-300 focus:border-[#a37c32] focus:bg-white focus:ring-4 focus:ring-[#a37c32]/8"
+                  className="h-12 w-full rounded-2xl border border-slate-200 bg-[#f8f8f6] pl-11 pr-4 text-base font-semibold text-slate-800 outline-none transition placeholder:text-slate-300 focus:border-[#a37c32] focus:bg-white focus:ring-4 focus:ring-[#a37c32]/8"
                 />
 
               </div>
@@ -434,17 +435,17 @@ export default function ZakatCalculator() {
 
             <div>
 
-              <label className="block text-[9px] font-bold uppercase tracking-[0.13em] text-slate-400">
+              <label className="block text-sm font-bold uppercase tracking-[0.13em] text-slate-600">
                 Investasi & Aset Likuid
               </label>
 
-              <p className="mt-1 text-[8px] text-slate-400">
+              <p className="mt-1 text-xs text-slate-600">
                 Saham, reksa dana, emas batangan, dan aset sejenis
               </p>
 
               <div className="relative mt-2">
 
-                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">
+                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-600">
                   Rp
                 </span>
 
@@ -461,7 +462,7 @@ export default function ZakatCalculator() {
                       )
                     )
                   }
-                  className="h-12 w-full rounded-2xl border border-slate-200 bg-[#f8f8f6] pl-11 pr-4 text-[11px] font-semibold text-slate-800 outline-none transition placeholder:text-slate-300 focus:border-[#a37c32] focus:bg-white focus:ring-4 focus:ring-[#a37c32]/8"
+                  className="h-12 w-full rounded-2xl border border-slate-200 bg-[#f8f8f6] pl-11 pr-4 text-base font-semibold text-slate-800 outline-none transition placeholder:text-slate-300 focus:border-[#a37c32] focus:bg-white focus:ring-4 focus:ring-[#a37c32]/8"
                 />
 
               </div>
@@ -477,32 +478,28 @@ export default function ZakatCalculator() {
           'emas' && (
           <div>
 
-            <label className="block text-[9px] font-bold uppercase tracking-[0.13em] text-slate-400">
+            <label className="block text-sm font-bold uppercase tracking-[0.13em] text-slate-600">
               Berat Emas Simpanan
             </label>
 
-            <p className="mt-1 text-[8px] text-slate-400">
+            <p className="mt-1 text-xs text-slate-600">
               Total emas yang dimiliki dalam gram
             </p>
 
             <div className="relative mt-2">
 
               <input
-                type="number"
+                type="text"
                 inputMode="decimal"
-                min="0"
-                step="0.01"
                 placeholder="90"
                 value={beratEmas}
                 onChange={(e) =>
-                  setBeratEmas(
-                    e.target.value
-                  )
+                  setBeratEmas(e.target.value.slice(0, 12))
                 }
-                className="h-12 w-full rounded-2xl border border-slate-200 bg-[#f8f8f6] px-4 pr-16 text-[11px] font-semibold text-slate-800 outline-none transition placeholder:text-slate-300 focus:border-[#a37c32] focus:bg-white focus:ring-4 focus:ring-[#a37c32]/8"
+                className="h-12 w-full rounded-2xl border border-slate-200 bg-[#f8f8f6] px-4 pr-16 text-base font-semibold text-slate-800 outline-none transition placeholder:text-slate-300 focus:border-[#a37c32] focus:bg-white focus:ring-4 focus:ring-[#a37c32]/8"
               />
 
-              <span className="absolute right-4 top-1/2 -translate-y-1/2 text-[9px] font-bold uppercase tracking-wider text-slate-400">
+              <span className="absolute right-4 top-1/2 -translate-y-1/2 text-sm font-bold uppercase tracking-wider text-slate-600">
                 Gram
               </span>
 
@@ -516,7 +513,7 @@ export default function ZakatCalculator() {
       {/* =====================================================
           RESULT CARD
       ====================================================== */}
-      <div className="relative overflow-hidden rounded-[26px] bg-[#102a43] shadow-[0_14px_40px_rgba(16,42,67,0.14)]">
+      <div className="relative overflow-hidden rounded-[26px] bg-[#073f2e] shadow-[0_14px_40px_rgba(16,42,67,0.14)]">
 
         <div className="absolute -right-12 -top-12 w-36 h-36 rounded-full border border-white/8" />
 
@@ -532,11 +529,11 @@ export default function ZakatCalculator() {
 
               <div>
 
-                <p className="text-[8px] font-bold uppercase tracking-[0.17em] text-[#d7b66a]">
+                <p className="text-xs font-bold uppercase tracking-[0.17em] text-[#d7b66a]">
                   Hasil Perhitungan
                 </p>
 
-                <p className="mt-0.5 text-[11px] font-bold text-white">
+                <p className="mt-0.5 text-base font-bold text-white">
                   Estimasi Zakat Anda
                 </p>
 
@@ -550,33 +547,27 @@ export default function ZakatCalculator() {
 
           <div className="mt-5">
 
-            <p className="text-[8px] font-bold uppercase tracking-[0.18em] text-slate-400">
+            <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-200">
               Nilai Harta Dihitung
             </p>
 
-            <p className="mt-1 text-[11px] font-semibold text-slate-300">
-              Rp{' '}
-              {nilaiDasar.toLocaleString(
-                'id-ID'
-              )}
+            <p className="mt-1 text-base font-semibold text-slate-300">
+              {ready ? `Rp ${nilaiDasar.toLocaleString('id-ID')}` : '—'}
             </p>
 
           </div>
 
           <div className="mt-4 border-t border-white/10 pt-4">
 
-            <p className="text-[8px] font-bold uppercase tracking-[0.18em] text-slate-400">
+            <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-200">
               Besaran Zakat
             </p>
 
             <p className="mt-2 text-[28px] leading-none font-bold tracking-tight text-white">
-              Rp{' '}
-              {totalWajibZakat.toLocaleString(
-                'id-ID'
-              )}
+              {ready ? `Rp ${totalWajibZakat.toLocaleString('id-ID')}` : '—'}
             </p>
 
-            <p className="mt-2 text-[8px] text-slate-400">
+            <p className="mt-2 text-xs text-slate-200">
               Perhitungan 2,5%
             </p>
 
@@ -584,18 +575,18 @@ export default function ZakatCalculator() {
 
           <div className="mt-4">
 
-            {isWajib ? (
+            {!ready ? (<p role="status" className="text-sm text-slate-200">{!validPrice ? "Isi harga emas acuan yang valid." : "Isi nilai harta atau berat emas yang valid."}</p>) : isWajib ? (
               <div className="flex items-start gap-2 rounded-xl border border-emerald-400/15 bg-emerald-400/10 p-3">
 
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-300" />
 
                 <div>
 
-                  <p className="text-[9px] font-bold text-emerald-200">
+                  <p className="text-sm font-bold text-emerald-200">
                     Telah Mencapai Nishab
                   </p>
 
-                  <p className="mt-1 text-[8px] leading-relaxed text-emerald-100/70">
+                  <p className="mt-1 text-xs leading-relaxed text-emerald-100/70">
                     Berdasarkan data yang dimasukkan, harta Anda telah
                     mencapai batas nishab pada kalkulator ini.
                   </p>
@@ -608,7 +599,7 @@ export default function ZakatCalculator() {
 
                 <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#d7b66a]" />
 
-                <p className="text-[8px] leading-relaxed text-slate-300">
+                <p className="text-xs leading-relaxed text-slate-300">
                   Nilai yang dimasukkan belum mencapai batas nishab
                   yang digunakan pada kalkulator ini.
                 </p>
@@ -635,7 +626,7 @@ export default function ZakatCalculator() {
         disabled={
           totalWajibZakat <= 0
         }
-        className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#102a43] text-[9px] font-bold uppercase tracking-[0.16em] text-white shadow-lg shadow-[#102a43]/10 transition hover:bg-[#173d5d] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none"
+        className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#b08a3d] via-[#efd99d] to-[#b08a3d] text-sm font-bold uppercase tracking-[0.08em] text-[#073f2e] shadow-lg shadow-[#102a43]/10 transition hover:bg-[#173d5d] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-600 disabled:shadow-none"
       >
         <Sparkles className="h-4 w-4" />
 
@@ -649,7 +640,7 @@ export default function ZakatCalculator() {
       ====================================================== */}
       <div className="text-center">
 
-        <p className="text-[7px] leading-relaxed text-slate-400">
+        <p className="text-xs leading-relaxed text-slate-600">
           Kalkulator zakat digital {SITE_NAME} • {SITE_DOMAIN}
         </p>
 
