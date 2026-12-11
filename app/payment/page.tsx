@@ -1,3 +1,4 @@
+import AdminConfirmation from "./AdminConfirmation";
 import { readRealtime as sanity } from '@/lib/sanity-read';
 import { notFound } from "next/navigation";
 import * as QRCode from "qrcode";
@@ -442,6 +443,7 @@ export default async function PaymentPage({
             )}
           </div>
         )}
+        <AdminConfirmation orderId={orderId} waLink={waLink} />
       </Card>
 
       {/* Cara bayar: tersembunyi sampai dibutuhkan */}
