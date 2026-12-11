@@ -42,7 +42,7 @@ export default function Header() {
       {/* ========================================================
           HEADER CONTAINER
       ======================================================== */}
-      <div className="mx-auto flex h-16 w-full max-w-md items-center gap-3 px-4">
+      <div className="mx-auto flex h-16 w-full max-w-[420px] items-center gap-3 px-4">
 
         {/* ======================================================
             LOGO BMA

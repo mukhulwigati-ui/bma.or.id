@@ -34,8 +34,8 @@ export const metadata: Metadata = {
 
 export default function KalkulatorPage() {
   return (
-    <main className="bma-service-screen min-h-screen bg-[#f8f8f6] text-slate-900 pb-28 pt-2 flex justify-center">
-      <div className="w-full max-w-xl space-y-4 px-4">
+    <main className="bma-service-screen bma-zakat-screen min-h-screen bg-[#f8f8f6] text-slate-900 pb-28 pt-2 flex justify-center">
+      <div className="w-full max-w-[420px] space-y-4 px-3">
 
         {/* =====================================================
             PREMIUM HEADER
