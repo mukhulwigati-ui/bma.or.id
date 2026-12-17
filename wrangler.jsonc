@@ -2,6 +2,7 @@
   "name": "bma-or-id",
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-12-17",
+  "keep_vars": true,
   "compatibility_flags": ["nodejs_compat"],
   "assets": {
     "directory": ".open-next/assets",

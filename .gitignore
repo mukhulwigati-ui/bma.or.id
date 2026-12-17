@@ -43,3 +43,6 @@ next-env.d.ts
 # Cloudflare local build output and state
 /.open-next/
 /.wrangler/
+
+.dev.vars*
+*.cpuprofile
