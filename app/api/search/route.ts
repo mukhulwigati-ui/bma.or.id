@@ -1,3 +1,4 @@
+import 'server-only';
 // app/api/search/route.ts
 
 // 🚀 JURUS SAKTI 1: Paksa Next.js mengabaikan optimasi statis agar lolos "npm run build"
@@ -7,10 +8,12 @@ import { NextResponse } from 'next/server';
 import { createClient } from 'next-sanity';
 
 const sanityClient = createClient({
+  token: process.env.SANITY_API_READ_TOKEN,
   projectId: process.env.NEXT_PUBLIC_SANITY_PROJECT_ID || '', // 🚀 AMAN: Fallback string kosong jika env belum terbaca saat build
   dataset: process.env.NEXT_PUBLIC_SANITY_DATASET || 'production',
   apiVersion: '2026-06-20',
   useCdn: false,
+  perspective: 'published',
 });
 
 export async function GET(request: Request) {
@@ -24,7 +27,10 @@ export async function GET(request: Request) {
 
   try {
     const { searchParams } = new URL(request.url);
-    const q = searchParams.get('q') || '';
+    const q = (searchParams.get('q') || '').trim();
+    if (q.length > 120) {
+      return NextResponse.json({ success: false, error: 'Kata kunci terlalu panjang.' }, { status: 400 });
+    }
 
     if (!q.trim()) {
       return NextResponse.json({ success: true, data: [] });
@@ -35,7 +41,7 @@ export async function GET(request: Request) {
     // ===================================================================
     // Karena 'program' menggunakan type string biasa, sedangkan 'news' kemungkinan mereferensikan dokumen kategori,
     // kita gunakan fungsi select() atau pengondisian agar tipe datanya tidak bentrok/null.
-    const query = `*[(_type == "news" || _type == "program") && title match $keyword] {
+    const query = `*[(_type == "news" || _type == "program") && !(_id in path("drafts.**")) && defined(slug.current) && coalesce(active,true) != false && title match $keyword][0...50] {
       "id": _id,
       "type": _type,
       "slug": slug.current,
@@ -53,6 +59,6 @@ export async function GET(request: Request) {
     return NextResponse.json({ success: true, data: results });
   } catch (error: any) {
     console.error('Search API Route error:', error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: 'Pencarian gagal. Silakan coba lagi.' }, { status: 500 });
   }
 }

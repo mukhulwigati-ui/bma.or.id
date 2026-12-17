@@ -1,3 +1,4 @@
+import 'server-only';
 // app/peta-situs/page.tsx
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +23,7 @@ import {
 const SITE_NAME = 'Baitul Maal Al Muttaqin';
 const SITE_SHORT_NAME = 'BMA';
 const SITE_DOMAIN = 'bma.or.id';
-const SITE_URL = 'https://bma.or.id';
+const SITE_URL = 'https://www.bma.or.id';
 const SITE_LOCATION = 'Jepara';
 
 // ============================================================
@@ -42,6 +43,7 @@ if (!projectId) {
 }
 
 const sanityClient = createClient({
+  token: process.env.SANITY_API_READ_TOKEN,
   projectId,
   dataset,
   apiVersion: '2026-06-20',
@@ -104,6 +106,7 @@ interface CorePageItem {
 }
 
 export default async function PetaSitusPage() {
+  let failed = false;
   let programs: SitemapItem[] = [];
   let news: SitemapItem[] = [];
 
@@ -141,6 +144,7 @@ export default async function PetaSitusPage() {
         ? data.news
         : [];
   } catch (error) {
+    failed = true;
     console.error(
       'Gagal memuat data peta situs:',
       error
@@ -148,6 +152,8 @@ export default async function PetaSitusPage() {
   }
 
   const halamanInti: CorePageItem[] = [
+    { title: 'BMA Amanah', url: '/amanah', description: 'Laporan penyaluran yang diterbitkan BMA.', icon: FolderOpen },
+    { title: 'Relawan BMA', url: '/relawan', description: 'Informasi kontak relawan.', icon: MessageCircle },
     {
       title: 'Beranda',
       url: '/',
@@ -157,14 +163,14 @@ export default async function PetaSitusPage() {
     },
     {
       title: 'Kalkulator Zakat',
-      url: '/zakat',
+      url: '/kalkulator',
       description:
         'Hitung estimasi zakat secara digital.',
       icon: Calculator,
     },
     {
       title: 'Fundraiser & Statistik',
-      url: '/fundraiser/stats',
+      url: '/referral',
       description:
         'Pantau performa fundraiser dan referral.',
       icon: BarChart3,
@@ -317,7 +323,7 @@ export default async function PetaSitusPage() {
 
               <div className="rounded-2xl border border-slate-100 bg-[#fafaf8] p-3 text-center">
                 <p className="text-[15px] font-bold text-[#102a43]">
-                  {programs.length}
+                  {failed ? '—' : programs.length}
                 </p>
 
                 <p className="mt-1 text-[7px] font-bold uppercase tracking-wider text-slate-400">
@@ -327,7 +333,7 @@ export default async function PetaSitusPage() {
 
               <div className="rounded-2xl border border-slate-100 bg-[#fafaf8] p-3 text-center">
                 <p className="text-[15px] font-bold text-[#102a43]">
-                  {news.length}
+                  {failed ? '—' : news.length}
                 </p>
 
                 <p className="mt-1 text-[7px] font-bold uppercase tracking-wider text-slate-400">
@@ -594,7 +600,7 @@ export default async function PetaSitusPage() {
             <div>
 
               <p className="text-[9px] font-bold text-[#102a43]">
-                {totalUrls} URL Terpetakan
+                {failed ? '—' : totalUrls} URL Terpetakan
               </p>
 
               <p className="mt-1 text-[8px] leading-relaxed text-slate-500">

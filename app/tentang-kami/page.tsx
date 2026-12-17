@@ -44,19 +44,13 @@ export const metadata: Metadata = {
 
 export default function TentangKamiPage() {
   return (
-    <div className="min-h-screen bg-[#f8f8f6] px-4 py-5 pb-28 sm:py-10">
-      <div className="w-full max-w-md mx-auto space-y-4">
+    <div className="min-h-screen bg-white pb-28">
+      <div className="w-full max-w-[420px] mx-auto">
 
         {/* =====================================================
             PREMIUM HERO
         ====================================================== */}
-        <section className="relative overflow-hidden rounded-[32px] bg-[#102a43] shadow-[0_22px_60px_rgba(16,42,67,0.2)]">
-
-          <div className="absolute -right-20 -top-20 w-56 h-56 rounded-full border border-white/8" />
-
-          <div className="absolute right-5 bottom-[-90px] w-48 h-48 rounded-full border border-[#d7b66a]/15" />
-
-          <div className="absolute left-[-55px] bottom-[-60px] w-40 h-40 rounded-full bg-[#d7b66a]/5 blur-2xl" />
+        <section className="bg-[#073f2e]">
 
           <div className="relative z-10 p-6 sm:p-7">
 
@@ -64,12 +58,12 @@ export default function TentangKamiPage() {
 
               <div className="flex items-center gap-3">
 
-                <div className="w-12 h-12 shrink-0 rounded-2xl bg-white/10 border border-white/10 flex items-center justify-center shadow-lg">
+                <div className="w-12 h-12 shrink-0 bg-transparent flex items-center justify-center ">
                   <Building2 className="w-5 h-5 text-[#d7b66a]" />
                 </div>
 
                 <div>
-                  <p className="text-[8px] font-bold uppercase tracking-[0.2em] text-[#d7b66a]">
+                  <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#d7b66a]">
                     Profil {SITE_SHORT_NAME}
                   </p>
 
@@ -80,10 +74,10 @@ export default function TentangKamiPage() {
 
               </div>
 
-              <div className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-white/8 px-2.5 py-1.5">
+              <div className="inline-flex shrink-0 items-center gap-1.5  px-2.5 py-1.5">
                 <ShieldCheck className="w-3 h-3 text-[#d7b66a]" />
 
-                <span className="text-[7px] font-bold uppercase tracking-wider text-[#e7d5a4]">
+                <span className="text-xs font-bold uppercase tracking-wider text-[#e7d5a4]">
                   Jepara
                 </span>
               </div>
@@ -92,11 +86,11 @@ export default function TentangKamiPage() {
 
             <div className="mt-7">
 
-              <div className="inline-flex items-center gap-2 rounded-full bg-white/8 border border-white/10 px-3 py-1.5">
+              <div className="inline-flex items-center gap-2  px-3 py-1.5">
 
                 <span className="w-1.5 h-1.5 rounded-full bg-[#d7b66a]" />
 
-                <span className="text-[8px] font-bold uppercase tracking-[0.17em] text-[#e7d5a4]">
+                <span className="text-xs font-bold uppercase tracking-[0.17em] text-[#e7d5a4]">
                   Amanah • Peduli • Berkelanjutan
                 </span>
 
@@ -108,7 +102,7 @@ export default function TentangKamiPage() {
                 Menghadirkan Manfaat.
               </h2>
 
-              <p className="mt-4 text-[10px] sm:text-[11px] leading-[1.85] text-slate-300">
+              <p className="mt-4 text-sm sm:text-sm leading-[1.85] text-slate-300">
                 Baitul Maal Al Muttaqin hadir sebagai jembatan kebaikan
                 untuk membantu masyarakat menunaikan zakat, infak,
                 sedekah, wakaf, serta mendukung berbagai program sosial,
@@ -121,7 +115,7 @@ export default function TentangKamiPage() {
 
               <ShieldCheck className="w-3 h-3 text-[#d7b66a]" />
 
-              <span className="text-[8px] font-semibold uppercase tracking-[0.15em] text-[#e7d5a4]">
+              <span className="text-xs font-semibold uppercase tracking-[0.15em] text-[#e7d5a4]">
                 {SITE_DOMAIN} • {SITE_LOCATION}, {SITE_REGION}
               </span>
 
@@ -136,31 +130,29 @@ export default function TentangKamiPage() {
         {/* =====================================================
             WHO WE ARE
         ====================================================== */}
-        <section className="relative overflow-hidden rounded-[28px] bg-white border border-slate-200/70 p-5 shadow-[0_10px_35px_rgba(15,23,42,0.05)]">
-
-          <div className="absolute -right-10 -top-10 w-28 h-28 rounded-full bg-[#f7f2e7]" />
+        <section className="border-b border-slate-200 px-5 py-6 bg-white">
 
           <div className="relative z-10">
 
             <div className="flex items-center gap-3">
 
-              <div className="w-10 h-10 rounded-xl bg-[#f7f2e7] flex items-center justify-center">
+              <div className="w-10 h-10 bg-transparent flex items-center justify-center">
                 <HeartHandshake className="w-4 h-4 text-[#a37c32]" />
               </div>
 
               <div>
-                <p className="text-[8px] font-bold uppercase tracking-[0.18em] text-slate-400">
+                <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-600">
                   Mengenal BMA
                 </p>
 
-                <h2 className="mt-0.5 text-[14px] font-bold text-[#102a43]">
+                <h2 className="mt-0.5 text-lg font-bold text-[#073f2e]">
                   Siapa Kami?
                 </h2>
               </div>
 
             </div>
 
-            <p className="mt-4 text-[10px] leading-[1.85] text-slate-500">
+            <p className="mt-4 text-sm leading-[1.85] text-slate-700">
               <strong className="font-bold text-slate-700">
                 {SITE_NAME}
               </strong>{' '}
@@ -170,7 +162,7 @@ export default function TentangKamiPage() {
               dan masyarakat.
             </p>
 
-            <p className="mt-3 text-[10px] leading-[1.85] text-slate-500">
+            <p className="mt-3 text-sm leading-[1.85] text-slate-700">
               Melalui {SITE_DOMAIN}, kami berupaya menghadirkan
               layanan digital yang memudahkan masyarakat untuk
               berpartisipasi dalam program zakat, infak, sedekah,
@@ -178,7 +170,7 @@ export default function TentangKamiPage() {
               secara lebih praktis dan terstruktur.
             </p>
 
-            <p className="mt-3 text-[10px] leading-[1.85] text-slate-500">
+            <p className="mt-3 text-sm leading-[1.85] text-slate-700">
               Pemanfaatan teknologi menjadi bagian dari ikhtiar kami
               untuk meningkatkan kualitas pelayanan, pencatatan
               transaksi, penyampaian informasi, serta transparansi
@@ -192,27 +184,27 @@ export default function TentangKamiPage() {
         {/* =====================================================
             FOCUS AREAS
         ====================================================== */}
-        <section className="rounded-[28px] bg-white border border-slate-200/70 p-5 shadow-[0_10px_35px_rgba(15,23,42,0.05)]">
+        <section className="border-b border-slate-200 px-5 py-6 bg-white">
 
           <div className="flex items-center gap-3">
 
-            <div className="w-10 h-10 rounded-xl bg-[#f7f2e7] flex items-center justify-center">
+            <div className="w-10 h-10 bg-transparent flex items-center justify-center">
               <Sparkles className="w-4 h-4 text-[#a37c32]" />
             </div>
 
             <div>
-              <p className="text-[8px] font-bold uppercase tracking-[0.18em] text-slate-400">
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-600">
                 Bidang Khidmat
               </p>
 
-              <h2 className="mt-0.5 text-[14px] font-bold text-[#102a43]">
+              <h2 className="mt-0.5 text-lg font-bold text-[#073f2e]">
                 Program Kebaikan BMA
               </h2>
             </div>
 
           </div>
 
-          <div className="mt-5 grid grid-cols-2 gap-2.5">
+          <div className="mt-4 grid grid-cols-1 divide-y divide-slate-200">
 
             {[
               {
@@ -241,18 +233,18 @@ export default function TentangKamiPage() {
               return (
                 <div
                   key={item.title}
-                  className="rounded-2xl border border-slate-100 bg-[#fafaf8] p-3.5"
+                  className="py-3"
                 >
 
-                  <div className="w-8 h-8 rounded-xl bg-[#f7f2e7] flex items-center justify-center">
+                  <div className="w-8 h-8 bg-transparent flex items-center justify-center">
                     <Icon className="w-3.5 h-3.5 text-[#a37c32]" />
                   </div>
 
-                  <h3 className="mt-3 text-[10px] font-bold text-[#102a43]">
+                  <h3 className="mt-3 text-sm font-bold text-[#073f2e]">
                     {item.title}
                   </h3>
 
-                  <p className="mt-1 text-[8px] leading-relaxed text-slate-400">
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600">
                     {item.desc}
                   </p>
 
@@ -267,31 +259,29 @@ export default function TentangKamiPage() {
         {/* =====================================================
             VISION
         ====================================================== */}
-        <section className="relative overflow-hidden rounded-[28px] bg-[#102a43] p-5 shadow-[0_16px_45px_rgba(16,42,67,0.14)]">
-
-          <div className="absolute -right-10 -top-10 w-28 h-28 rounded-full border border-white/8" />
+        <section className="border-b border-slate-200 px-5 py-6 bg-white">
 
           <div className="relative z-10">
 
             <div className="flex items-center gap-3">
 
-              <div className="w-10 h-10 rounded-xl bg-white/10 border border-white/10 flex items-center justify-center">
+              <div className="w-10 h-10 bg-transparent flex items-center justify-center">
                 <Target className="w-4 h-4 text-[#d7b66a]" />
               </div>
 
               <div>
-                <p className="text-[8px] font-bold uppercase tracking-[0.18em] text-[#d7b66a]">
+                <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#87651f]">
                   Arah Gerak
                 </p>
 
-                <h2 className="mt-0.5 text-[14px] font-bold text-white">
+                <h2 className="mt-0.5 text-lg font-bold text-[#073f2e]">
                   Visi Kami
                 </h2>
               </div>
 
             </div>
 
-            <p className="mt-4 text-[10px] leading-[1.85] text-slate-300">
+            <p className="mt-4 text-sm leading-[1.85] text-slate-700">
               Menjadi lembaga yang amanah, profesional, dan
               berkelanjutan dalam mengelola potensi zakat, infak,
               sedekah, wakaf, serta gerakan sosial untuk menghadirkan
@@ -305,20 +295,20 @@ export default function TentangKamiPage() {
         {/* =====================================================
             MISSION
         ====================================================== */}
-        <section className="rounded-[28px] bg-white border border-slate-200/70 p-5 shadow-[0_10px_35px_rgba(15,23,42,0.05)]">
+        <section className="border-b border-slate-200 px-5 py-6 bg-white">
 
           <div className="flex items-center gap-3">
 
-            <div className="w-10 h-10 rounded-xl bg-[#f7f2e7] flex items-center justify-center">
+            <div className="w-10 h-10 bg-transparent flex items-center justify-center">
               <CheckCircle2 className="w-4 h-4 text-[#a37c32]" />
             </div>
 
             <div>
-              <p className="text-[8px] font-bold uppercase tracking-[0.18em] text-slate-400">
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-600">
                 Ikhtiar Kami
               </p>
 
-              <h2 className="mt-0.5 text-[14px] font-bold text-[#102a43]">
+              <h2 className="mt-0.5 text-lg font-bold text-[#073f2e]">
                 Misi Baitul Maal Al Muttaqin
               </h2>
             </div>
@@ -339,13 +329,13 @@ export default function TentangKamiPage() {
                 className="flex items-start gap-3 rounded-2xl border border-slate-100 bg-[#fafaf8] p-3.5"
               >
 
-                <div className="w-6 h-6 shrink-0 rounded-full bg-[#f7f2e7] flex items-center justify-center">
-                  <span className="text-[8px] font-black text-[#a37c32]">
+                <div className="w-6 h-6 shrink-0 bg-transparent flex items-center justify-center">
+                  <span className="text-xs font-black text-[#a37c32]">
                     {index + 1}
                   </span>
                 </div>
 
-                <p className="text-[9px] leading-[1.75] text-slate-500">
+                <p className="text-sm leading-[1.75] text-slate-700">
                   {item}
                 </p>
 
@@ -359,15 +349,15 @@ export default function TentangKamiPage() {
         {/* =====================================================
             VALUES
         ====================================================== */}
-        <section className="rounded-[28px] bg-white border border-slate-200/70 overflow-hidden shadow-[0_10px_35px_rgba(15,23,42,0.05)]">
+        <section className="border-b border-slate-200 px-5 py-6 bg-white">
 
-          <div className="px-5 py-4 border-b border-slate-100">
+          <div className="pb-4 border-b border-slate-100">
 
-            <p className="text-[8px] font-bold uppercase tracking-[0.18em] text-slate-400">
+            <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-600">
               Nilai Dasar
             </p>
 
-            <h2 className="mt-1 text-[14px] font-bold text-[#102a43]">
+            <h2 className="mt-1 text-lg font-bold text-[#073f2e]">
               Prinsip dalam Menjalankan Amanah
             </h2>
 
@@ -403,19 +393,19 @@ export default function TentangKamiPage() {
             ].map((item) => (
               <div
                 key={item.number}
-                className="px-5 py-4 flex items-start gap-3"
+                className="py-4 flex items-start gap-3"
               >
 
-                <span className="text-[8px] font-black tracking-wider text-[#a37c32]">
+                <span className="text-xs font-black tracking-wider text-[#a37c32]">
                   {item.number}.
                 </span>
 
                 <div>
-                  <h3 className="text-[10px] font-bold text-[#102a43]">
+                  <h3 className="text-sm font-bold text-[#073f2e]">
                     {item.title}
                   </h3>
 
-                  <p className="mt-1 text-[9px] leading-relaxed text-slate-500">
+                  <p className="mt-1 text-sm leading-relaxed text-slate-700">
                     {item.description}
                   </p>
                 </div>
@@ -430,7 +420,7 @@ export default function TentangKamiPage() {
         {/* =====================================================
             LEGAL / GOVERNANCE INFO
         ====================================================== */}
-        <section className="rounded-[24px] border border-[#eadfca] bg-[#f7f2e7]/60 p-4">
+        <section className="border-b border-slate-200 px-5 py-6 bg-white">
 
           <div className="flex items-start gap-3">
 
@@ -438,18 +428,18 @@ export default function TentangKamiPage() {
 
             <div>
 
-              <p className="text-[9px] font-bold text-[#102a43]">
+              <p className="text-sm font-bold text-[#073f2e]">
                 Tata Kelola & Kelembagaan
               </p>
 
-              <p className="mt-1 text-[8px] leading-relaxed text-slate-500">
+              <p className="mt-1 text-xs leading-relaxed text-slate-700">
                 Baitul Maal Al Muttaqin berupaya menjalankan kegiatan
                 penghimpunan, pengelolaan, dan penyaluran program
                 berdasarkan tata kelola internal, prinsip amanah,
                 transparansi, serta ketentuan yang berlaku.
               </p>
 
-              <p className="mt-2 text-[8px] leading-relaxed text-slate-500">
+              <p className="mt-2 text-xs leading-relaxed text-slate-700">
                 Informasi legalitas, struktur pengelola, atau dokumen
                 kelembagaan dapat ditampilkan lebih lengkap apabila
                 telah tersedia pada kanal resmi {SITE_DOMAIN}.
@@ -464,25 +454,23 @@ export default function TentangKamiPage() {
         {/* =====================================================
             CTA
         ====================================================== */}
-        <section className="relative overflow-hidden rounded-[30px] bg-[#102a43] p-6 text-center shadow-[0_18px_50px_rgba(16,42,67,0.16)]">
-
-          <div className="absolute -right-12 -top-12 w-36 h-36 rounded-full border border-white/8" />
+        <section className="bg-[#073f2e] px-5 py-7 text-center">
 
           <div className="relative z-10">
 
-            <div className="w-12 h-12 rounded-2xl bg-white/10 border border-white/10 flex items-center justify-center mx-auto">
+            <div className="w-12 h-12 bg-transparent flex items-center justify-center mx-auto">
               <HandHeart className="w-5 h-5 text-[#d7b66a]" />
             </div>
 
-            <p className="mt-4 text-[8px] font-bold uppercase tracking-[0.18em] text-[#d7b66a]">
+            <p className="mt-4 text-xs font-bold uppercase tracking-[0.18em] text-[#d7b66a]">
               Bersama dalam Kebaikan
             </p>
 
-            <h2 className="mt-1.5 text-[16px] font-bold text-white">
+            <h2 className="mt-1.5 text-xl font-bold text-white">
               Mari Hadirkan Manfaat Bersama
             </h2>
 
-            <p className="mt-3 text-[9px] leading-[1.8] text-slate-300">
+            <p className="mt-3 text-sm leading-[1.8] text-slate-300">
               Dukungan Anda menjadi bagian dari ikhtiar untuk
               memperluas manfaat bagi masyarakat melalui berbagai
               program Baitul Maal Al Muttaqin.
@@ -492,7 +480,7 @@ export default function TentangKamiPage() {
 
               <Link
                 href="/program"
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#d7b66a] hover:bg-[#c8a658] text-[#102a43] font-bold text-[9px] uppercase tracking-[0.15em] py-3.5 transition"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-md bg-[#d7b66a] hover:bg-[#c8a658] text-[#073f2e] font-bold text-sm uppercase tracking-[0.15em] py-3.5 transition"
               >
                 Lihat Program Kebaikan
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -500,7 +488,7 @@ export default function TentangKamiPage() {
 
               <Link
                 href="/kontak"
-                className="w-full inline-flex items-center justify-center rounded-xl border border-white/15 bg-white/8 hover:bg-white/15 text-white font-bold text-[9px] uppercase tracking-[0.15em] py-3.5 transition"
+                className="w-full inline-flex items-center justify-center rounded-md border border-white/15 bg-white/8 hover:bg-white/15 text-white font-bold text-sm uppercase tracking-[0.15em] py-3.5 transition"
               >
                 Hubungi BMA
               </Link>
@@ -514,13 +502,13 @@ export default function TentangKamiPage() {
         {/* =====================================================
             BRAND FOOTER
         ====================================================== */}
-        <div className="pt-2 pb-3 text-center">
+        <div className="px-5 py-5 text-center">
 
-          <p className="text-[8px] font-semibold uppercase tracking-[0.16em] text-slate-300">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-600">
             {SITE_NAME}
           </p>
 
-          <p className="mt-1 text-[7px] text-slate-300">
+          <p className="mt-1 text-xs text-slate-600">
             {SITE_DOMAIN} • {SITE_LOCATION}, {SITE_REGION}
           </p>
 

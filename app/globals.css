@@ -12,7 +12,7 @@
   --color-foreground: var(--foreground);
   --color-primary: var(--primary-color);
   --color-gold: var(--gold-accent);
-  --font-sans: Arial, Helvetica, sans-serif;
+  --font-sans: var(--font-geist-sans), Arial, Helvetica, sans-serif;
   --font-mono: monospace;
 }
 
@@ -20,4 +20,46 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
+}
+/* Readability across public BMA screens; Studio and print remain untouched. */
+@media screen {
+.bma-public { font-size: 16px; line-height: 1.55; }
+.bma-public :is(.text-xs,.text-sm,[class*="text-[10px]"],[class*="text-[11px]"],[class*="text-[12px]"],[class*="text-[13px]"]) { font-size: 0.9375rem; line-height: 1.45; }
+.bma-public :is(p,li,label).text-sm { font-size: 1rem; line-height: 1.6; }
+.bma-public :is(input,select,textarea) { font-size: 1rem; }
+.bma-public :is(button,a,input,select,textarea):focus-visible { outline: 2px solid #16876a; outline-offset: 3px; }
+.bma-public :is(p,h1,h2,h3) { overflow-wrap: anywhere; }
+}
+@media screen and (max-width: 640px) {
+.bma-public :is(input:not([type=checkbox]):not([type=radio]),select,textarea) { min-height: 44px; }
+.bma-public :is(button,a)[class*="py-3"] { min-height: 44px; }
+.bma-public :is(.text-xs,[class*="text-[9px]"],[class*="text-[10px]"],[class*="text-[11px]"]) { font-size: 0.875rem; line-height: 1.4; }
+}
+
+@media screen {
+.bma-service-screen {background:linear-gradient(150deg,#e4f0eb,#f7f8f4)!important;color:#163b32;max-width:none; padding-inline:clamp(12px,3vw,24px); }
+.bma-service-screen > div[class*="max-w-"] {max-width:100%;width:100%;min-width:0;}
+.bma-service-screen > h1 {background:linear-gradient(120deg,#082d29,#176653);color:white!important;padding:22px 18px;border-radius:12px;font-size:1.55rem;letter-spacing:-.025em;box-shadow:0 5px 16px #103e351a;}
+.bma-service-screen :is(section,article,header)[class*="border"],.bma-service-screen > article {border-radius:12px;border-color:#d1e2da;box-shadow:0 3px 12px #103e350b;}
+.bma-service-screen :is(section,header)[class*="bg-[#073f2e]"],.bma-service-screen header[class*="bg-emerald-950"] {background:linear-gradient(125deg,#082d29,#176653);border-radius:12px;}
+.bma-service-screen h1 {font-size:1.4rem!important;line-height:1.3;}
+.bma-service-screen h2 {line-height:1.4;}
+.bma-service-screen :is(input:not([type=checkbox]):not([type=radio]),select,textarea) {border:1px solid #b9d2c7;border-radius:8px;background:#fff;padding:12px;min-height:46px;max-width:100%;}
+.bma-service-screen :is(button,a)[class*="bg-emerald-"] {border-radius:8px;min-height:44px;align-items:center;}
+.bma-service-screen > label {background:#fff;border:1px solid #d1e2da;border-radius:10px;padding:14px;font-weight:600;}
+.bma-service-screen > label :is(input,select) {margin-top:8px;font-weight:400;}
+.bma-service-screen > p {line-height:1.65;}
+.bma-service-screen progress {accent-color:#087b65;height:12px;}
+}
+
+/* Keep the zakat screen aligned with the mobile navigation shell. */
+.bma-service-screen.bma-zakat-screen { width:100%; max-width:420px; margin-inline:auto; padding-inline:0; box-sizing:border-box; }
+.bma-service-screen.bma-zakat-screen > div[class*="max-w-"] { width:100%; max-width:420px; min-width:0; box-sizing:border-box; }
+.bma-zakat-screen input { min-width:0; }
+
+/* One shared public content width, matching Header and BottomNav. */
+@media screen {
+  .bma-public > .bma-public-content { width:100%; max-width:420px; min-width:0; margin-inline:auto; box-sizing:border-box; }
+  .bma-public-content > :is(main,section,article,div) { max-width:100%; min-width:0; box-sizing:border-box; }
+  .bma-public-content .bma-service-screen { width:100%; max-width:100%; box-sizing:border-box; margin-inline:auto; }
 }

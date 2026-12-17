@@ -1,9 +1,11 @@
+import 'server-only';
 // app/api/hero-banners/route.ts
 
 import { NextResponse } from 'next/server';
 import { createClient } from '@sanity/client';
 
 const sanityClient = createClient({
+  token: process.env.SANITY_API_READ_TOKEN,
   projectId: 'im4qx3kd',
   dataset: 'production',
   apiVersion: '2026-08-01',
@@ -72,7 +74,7 @@ export async function GET() {
         },
       }
     );
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error(
       'Gagal membaca banner Sanity BMA:',
       error
@@ -86,7 +88,6 @@ export async function GET() {
         count: 0,
         data: [],
         error:
-          error?.message ||
           'Gagal mengambil banner dari Sanity.',
       },
       {

@@ -1,3 +1,5 @@
+import { loadProgramsResponse } from '@/lib/public-programs';
+import 'server-only';
 // app/page.tsx
 import React from 'react';
 import type { Metadata } from 'next';
@@ -285,6 +287,7 @@ export const metadata: Metadata = {
 
 const serverClient =
   createClient({
+  token: process.env.SANITY_API_READ_TOKEN,
     projectId:
       SANITY_PROJECT_ID,
 
@@ -339,7 +342,7 @@ interface ProgramItem {
 
   daysLeft?: number;
 
-  donors?: unknown[];
+  legacyDonorsCount?: number;
 
   donorsCount?: number;
 }
@@ -466,9 +469,9 @@ function normalizePrograms(
       targetAmount:
         Number(
           item.targetAmount ??
-            50000000
+            0
         ) ||
-        50000000,
+        0,
 
       daysLeft:
         item.daysLeft !==
@@ -480,26 +483,10 @@ function normalizePrograms(
             )
           : undefined,
 
-      donors:
-        Array.isArray(
-          item.donors
-        )
-          ? item.donors
-          : [],
-
       donorsCount:
-        item.donorsCount !==
-          undefined &&
-        item.donorsCount !==
-          null
-          ? Number(
-              item.donorsCount
-            ) || 0
-          : Array.isArray(
-              item.donors
-            )
-          ? item.donors.length
-          : 0,
+        Number(item.donorsCount) > 0
+          ? Number(item.donorsCount)
+          : Number(item.legacyDonorsCount) || 0,
     });
   }
 
@@ -579,7 +566,7 @@ export default async function HomePage() {
         "mendesak":
           *[
             _type == "program" &&
-            sectionType == "mendesak" &&
+            sectionType == "mendesak" && coalesce(active,true) != false &&
             defined(slug.current)
           ]
           | order(
@@ -615,13 +602,15 @@ export default async function HomePage() {
               coalesce(
                 collectedAmount,
                 collectedRaw,
+                collected,
                 0
               ),
 
             "collectedRaw":
               coalesce(
-                collectedRaw,
                 collectedAmount,
+                collectedRaw,
+                collected,
                 0
               ),
 
@@ -629,12 +618,12 @@ export default async function HomePage() {
               coalesce(
                 targetAmount,
                 targetRaw,
-                50000000
+                0
               ),
 
             daysLeft,
 
-            donors,
+            "legacyDonorsCount": coalesce(count(donors), 0),
 
             "donorsCount":
               count(
@@ -654,7 +643,7 @@ export default async function HomePage() {
         "unggulan":
           *[
             _type == "program" &&
-            sectionType == "unggulan" &&
+            sectionType == "unggulan" && coalesce(active,true) != false &&
             defined(slug.current)
           ]
           | order(
@@ -690,13 +679,15 @@ export default async function HomePage() {
               coalesce(
                 collectedAmount,
                 collectedRaw,
+                collected,
                 0
               ),
 
             "collectedRaw":
               coalesce(
-                collectedRaw,
                 collectedAmount,
+                collectedRaw,
+                collected,
                 0
               ),
 
@@ -704,12 +695,12 @@ export default async function HomePage() {
               coalesce(
                 targetAmount,
                 targetRaw,
-                50000000
+                0
               ),
 
             daysLeft,
 
-            donors,
+            "legacyDonorsCount": coalesce(count(donors), 0),
 
             "donorsCount":
               count(
@@ -729,7 +720,7 @@ export default async function HomePage() {
         "pilihan":
           *[
             _type == "program" &&
-            sectionType == "pilihan" &&
+            sectionType == "pilihan" && coalesce(active,true) != false &&
             defined(slug.current)
           ]
           | order(
@@ -765,13 +756,15 @@ export default async function HomePage() {
               coalesce(
                 collectedAmount,
                 collectedRaw,
+                collected,
                 0
               ),
 
             "collectedRaw":
               coalesce(
-                collectedRaw,
                 collectedAmount,
+                collectedRaw,
+                collected,
                 0
               ),
 
@@ -779,12 +772,12 @@ export default async function HomePage() {
               coalesce(
                 targetAmount,
                 targetRaw,
-                50000000
+                0
               ),
 
             daysLeft,
 
-            donors,
+            "legacyDonorsCount": coalesce(count(donors), 0),
 
             "donorsCount":
               count(
@@ -926,20 +919,14 @@ export default async function HomePage() {
     // CAMPAIGN
     // ========================================================
 
-    mendesakPrograms =
-      normalizePrograms(
-        data?.mendesak
-      );
-
-    unggulanPrograms =
-      normalizePrograms(
-        data?.unggulan
-      );
-
-    pilihanPrograms =
-      normalizePrograms(
-        data?.pilihan
-      );
+    const programsResponse = await loadProgramsResponse();
+    if (!programsResponse.ok) throw new Error('Program statistics unavailable');
+    const programsPayload = await programsResponse.json();
+    if (!Array.isArray(programsPayload.data)) throw new Error('Invalid program data');
+    const programs: ProgramItem[] = programsPayload.data;
+    mendesakPrograms = normalizePrograms(programs.filter(p => p.sectionType === 'mendesak'));
+    unggulanPrograms = normalizePrograms(programs.filter(p => p.sectionType === 'unggulan'));
+    pilihanPrograms = normalizePrograms(programs.filter(p => p.sectionType === 'pilihan'));
 
   } catch (error) {
     console.error(

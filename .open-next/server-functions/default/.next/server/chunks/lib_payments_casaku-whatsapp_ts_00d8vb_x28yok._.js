@@ -1,0 +1,23 @@
+module.exports=[371150,a=>{"use strict";var b=a.i(257459);let c=process.env.FONNTE_TOKEN?.trim()||process.env.FONNTE_API_TOKEN?.trim()||"",d="http://bdb.or.id".replace(/\/+$/,"");function e(a,b=500){return String(a??"").trim().slice(0,b)}function f(a){return a instanceof Error?a.message:String(a)}async function g(a){return b._.fetch(`*[
+      _type == "donationTransaction" &&
+      _id == $id
+    ][0]{
+      _id,
+      _rev,
+
+      orderId,
+
+      donorName,
+      donorPhone,
+
+      amount,
+      paidAt,
+
+      "programTitle": programName->title,
+
+      thankYouWhatsappStatus,
+      thankYouWhatsappSentAt,
+      thankYouWhatsappSendingAt
+    }`,{id:a})}a.s(["notifyDonationSuccess",0,async function(a){try{let h=await g(a);if(!h)return{sent:!1,reason:"transaction_not_found"};let i=Number(h.amount||0),j=h.paidAt||new Date().toISOString();return await async function(a,h,i){var j;let k,l,m,n,o;if(!c)return{sent:!1,reason:"fonnte_token_missing"};let p=await g(a);if(!p)return{sent:!1,reason:"transaction_not_found"};let q=function(a){let b=e(a,30).replace(/\D/g,"");if(!b)return"";if(b.startsWith("0"))b=`62${b.slice(1)}`;else if(b.startsWith("8"))b=`62${b}`;else if(!b.startsWith("62"))return"";return b}(p.donorPhone);if(!q)return{sent:!1,reason:"donor_phone_empty"};if(p.thankYouWhatsappSentAt)return{sent:!1,reason:"already_sent",phone:q};let r=p.thankYouWhatsappSendingAt?new Date(p.thankYouWhatsappSendingAt).getTime():0;if("sending"===p.thankYouWhatsappStatus&&r>0&&Date.now()-r<3e5)return{sent:!1,reason:"sending_in_progress",phone:q};if(!p._rev)return{sent:!1,reason:"revision_missing",phone:q};let s=new Date().toISOString();try{await b._.patch(p._id).ifRevisionId(p._rev).set({thankYouWhatsappStatus:"sending",thankYouWhatsappSendingAt:s,thankYouWhatsappError:""}).commit()}catch(a){if(p=await g(p._id),p?.thankYouWhatsappSentAt)return{sent:!1,reason:"already_sent",phone:q};return{sent:!1,reason:"whatsapp_lock_conflict",phone:q}}let t=(j=p,l=(k=e(j.donorName,100))&&"hamba allah"!==k.toLowerCase()?k:"Donatur",m=e(j.programTitle,150),n=["Assalamu'alaikum warahmatullahi wabarakatuh.","",`Yth. Bapak/Ibu *${l}*,`,"","Alhamdulillah, donasi Anda telah kami terima dengan baik. Terima kasih atas kepercayaan dan kepedulian Anda kepada *Baitul Maal Al Muttaqin (BMA)*.","","*RINCIAN DONASI*",`• Nominal: *${new Intl.NumberFormat("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0}).format(h)}*`],m&&n.push(`• Program: ${m}`),n.push(`• Tanggal: ${(o=new Date(i),Number.isNaN(o.getTime())?i:new Intl.DateTimeFormat("id-ID",{day:"2-digit",month:"long",year:"numeric",timeZone:"Asia/Jakarta"}).format(o))}`),j.orderId&&n.push(`• No. Transaksi: ${j.orderId}`),n.push("• Status: Berhasil","","Semoga Allah SWT menerima amal kebaikan Anda, melipatgandakan pahalanya, serta melimpahkan keberkahan pada harta dan keluarga Anda. Aamiin.","","_Pesan ini dikirim otomatis sebagai konfirmasi donasi. Mohon simpan sebagai arsip Anda._","","Jazakumullahu khairan katsiran.","Wassalamu'alaikum warahmatullahi wabarakatuh.","","Hormat kami,","*Baitul Maal Al Muttaqin (BMA)*",d),n.join("\n"));try{let a,d=new URLSearchParams;d.set("target",q),d.set("message",t);let f=await fetch("https://api.fonnte.com/send",{method:"POST",headers:{Authorization:c,"Content-Type":"application/x-www-form-urlencoded"},body:d.toString(),cache:"no-store",signal:AbortSignal.timeout(15e3)}),g=await f.text();try{a=JSON.parse(g)}catch{throw Error(`Respons Fonnte bukan JSON valid: ${g.slice(0,300)}`)}if(!f.ok||!0!==a.status)throw Error(e(a.detail||a.reason||g||`HTTP ${f.status}`,500));return await b._.patch(p._id).set({thankYouWhatsappStatus:"sent",thankYouWhatsappSentAt:new Date().toISOString(),thankYouWhatsappSendingAt:"",thankYouWhatsappError:"",thankYouWhatsappMessageId:e(a.id,150),thankYouWhatsappTarget:q}).commit(),{sent:!0,reason:"sent",phone:q}}catch(c){let a=f(c);return console.error("[CASAKU WEBHOOK] WhatsApp gagal:",{orderId:p.orderId,error:a}),await async function(a,c){try{await b._.patch(a).set({thankYouWhatsappStatus:"failed",thankYouWhatsappSendingAt:"",thankYouWhatsappError:e(c,500)}).commit()}catch(a){console.error("[CASAKU WEBHOOK] Gagal menyimpan status WhatsApp:",f(a))}}(p._id,a),{sent:!1,reason:"fonnte_send_failed",phone:q}}}(a,i,j)}catch(a){return console.error("[CASAKU WHATSAPP] Gagal mengirim notifikasi:",f(a)),{sent:!1,reason:"whatsapp_internal_error"}}}])}];
+
+//# sourceMappingURL=lib_payments_casaku-whatsapp_ts_00d8vb_x28yok._.js.map

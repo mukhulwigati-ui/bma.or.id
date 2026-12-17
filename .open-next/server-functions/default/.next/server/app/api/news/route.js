@@ -1,0 +1,13 @@
+var R=require("../../../chunks/[turbopack]_runtime.js")("server/app/api/news/route.js")
+R.c("server/chunks/[root-of-the-server]__00yvjdbt4vw1v._.js")
+R.c("server/chunks/node_modules_@sanity_client_dist_1qp0g4c67xq8s._.js")
+R.c("server/chunks/node_modules_@sanity_client_dist_request-BhMuKj0D_1one1rud67ikr.js")
+R.c("server/chunks/_01yy2emo6eq1d._.js")
+R.c("server/chunks/node_modules_rxjs_dist_cjs_0uzzq86cxbbp-._.js")
+R.c("server/chunks/node_modules_@sanity_client_dist_index_04cuyn-nuojph.js")
+R.c("server/chunks/[root-of-the-server]__02_2sm-ocfxhk._.js")
+R.c("server/chunks/node_modules_rxjs_dist_cjs_09yb_y8rko865._.js")
+R.c("server/chunks/node_modules_next_1600xqed97g9x._.js")
+R.c("server/chunks/_next-internal_server_app_api_news_route_actions_mjs_1avayz-oenpfo._.js")
+R.m(198996)
+module.exports=R.m(198996).exports

@@ -1,6 +1,6 @@
 // app/thank-you/page.tsx
 import Link from 'next/link';
-import { createClient } from '@sanity/client';
+import { readRealtime as sanity } from '@/lib/sanity-read';
 import {
   CheckCircle2,
   Clock3,
@@ -21,12 +21,6 @@ const SITE_SHORT_NAME = 'BMA';
 const SITE_DOMAIN = 'bma.or.id';
 const SITE_LOCATION = 'Jepara';
 
-const sanity = createClient({
-  projectId: 'im4qx3kd',
-  dataset: 'production',
-  apiVersion: '2026-09-24',
-  useCdn: false,
-});
 
 // ============================================================
 // TYPES & HELPERS

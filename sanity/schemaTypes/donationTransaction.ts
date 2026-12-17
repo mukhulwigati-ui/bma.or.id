@@ -440,6 +440,8 @@ export default defineType({
     // INFORMASI SUMBER TRANSAKSI
     // =========================================================
 
+    defineField({ name: 'adminConfirmationAttemptAt', title: 'Percobaan konfirmasi admin', type: 'datetime', readOnly: true }),
+    defineField({ name: 'adminConfirmationSentAt', title: 'Konfirmasi admin diterima Fonnte', type: 'datetime', readOnly: true }),
     defineField({
       name: 'source',
       title: 'Sumber Transaksi',

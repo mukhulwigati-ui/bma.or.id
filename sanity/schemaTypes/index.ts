@@ -25,7 +25,10 @@ import fundraiserWithdrawal from './fundraiserWithdrawal';
 // DAFTAR SELURUH SCHEMA
 // =========================================================
 
+import fundraiserPhoneClaim from './fundraiserPhoneClaim';
+
 export const schemaTypes = [
+  fundraiserPhoneClaim,
   // =======================================================
   // PROGRAM DONASI
   // =======================================================

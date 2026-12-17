@@ -92,9 +92,6 @@ const nextConfig: NextConfig = {
                 'self'
                 'unsafe-inline'
                 'unsafe-eval'
-                https://app.midtrans.com
-                https://app.sandbox.midtrans.com
-                https://snap-assets.midtrans.com
                 https://www.googletagmanager.com
                 https://*.sanity.io;
 
@@ -113,26 +110,16 @@ const nextConfig: NextConfig = {
                 blob:
                 https://cdn.sanity.io
                 https://www.google-analytics.com
-                https://app.midtrans.com
-                https://app.sandbox.midtrans.com
                 https://*.googleusercontent.com
                 https://*.gstatic.com
                 https://*.sanity.io;
 
-              frame-src
-                'self'
-                https://app.midtrans.com
-                https://app.sandbox.midtrans.com
-                https://api.midtrans.com;
+              frame-src 'self';
 
               connect-src
                 'self'
                 https://hpzirilbnkrzcsryzdqn.supabase.co
                 https://vnneqinjvfxqkukvcyzm.supabase.co
-                https://api.midtrans.com
-                https://api.sandbox.midtrans.com
-                https://app.midtrans.com
-                https://app.sandbox.midtrans.com
                 https://www.google-analytics.com
                 https://stats.g.doubleclick.net
                 https://*.sanity.io

@@ -62,6 +62,7 @@ export default function PaymentStatusPoller({
     }
 
     let stopped = false;
+    let consecutiveErrors = 0;
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
     let controller: AbortController | null = null;
 
@@ -78,7 +79,7 @@ export default function PaymentStatusPoller({
 
       timeoutId = setTimeout(() => {
         void checkStatus();
-      }, 5000);
+      }, document.hidden ? 30000 : Math.min(30000, 5000 * 2 ** Math.min(consecutiveErrors, 3)));
     };
 
     // Muat ulang halaman agar server menampilkan status final
@@ -151,6 +152,7 @@ export default function PaymentStatusPoller({
 
         if (stopped) return;
 
+        consecutiveErrors = 0;
         setErrorDetail('');
 
         // Status final BMA (hasil sinkronisasi) didahulukan.
@@ -198,6 +200,7 @@ export default function PaymentStatusPoller({
         );
       } catch (error) {
         if (stopped) return;
+        consecutiveErrors += 1;
 
         console.error(
           '[BMA PAYMENT POLLER] Pemeriksaan status gagal:',

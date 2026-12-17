@@ -1,3 +1,4 @@
+import 'server-only';
 // app/campaign/[slug]/page.tsx
 
 import type { Metadata } from 'next';
@@ -63,6 +64,7 @@ const DATASET =
 // ============================================================
 
 const serverClient = createClient({
+  token: process.env.SANITY_API_READ_TOKEN,
   projectId: PROJECT_ID,
   dataset: DATASET,
   apiVersion: '2026-08-01',

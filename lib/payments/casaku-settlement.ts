@@ -1636,6 +1636,10 @@ export async function ensureDonationCredits(
   assertCasakuProvider(current);
 
   const fundraiserResult = await creditFundraiser(current);
+  if (fundraiserResult.credited && current.paymentVerified && current.fundraiserPhone) {
+    try { const { notifyFundraiser } = await import("../fundraiser/push"); await notifyFundraiser(current._id,current.fundraiserPhone,getDonationAmount(current)); } catch { console.warn("[FCM] Notification failed"); }
+  }
+
 
   return {
     program: programResult,

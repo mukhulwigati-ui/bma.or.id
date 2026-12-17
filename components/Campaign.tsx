@@ -51,29 +51,15 @@ interface CampaignProps {
 function getCollected(
   item: CampaignItem
 ): number {
-  return Math.max(
-    0,
-    Number(
-      item.collectedAmount ??
-        item.collectedRaw ??
-        0
-    ) || 0
-  );
+  const value = Number(item.collectedAmount ?? item.collectedRaw ?? 0);
+  return Number.isFinite(value) && value >= 0 ? value : 0;
 }
 
 function getTarget(
   item: CampaignItem
 ): number {
-  const target =
-    Number(
-      item.targetAmount ??
-        item.targetRaw ??
-        50000000
-    ) || 50000000;
-
-  return target > 0
-    ? target
-    : 50000000;
+  const target = Number(item.targetAmount ?? item.targetRaw ?? 0);
+  return Number.isFinite(target) && target > 0 ? target : 0;
 }
 
 function getPercentage(
@@ -112,7 +98,7 @@ function getDonorsCount(
       item.donorsCount ?? 0
     ) || 0;
 
-  if (explicit > 0) {
+  if (Number.isFinite(explicit) && explicit > 0) {
     return explicit;
   }
 
@@ -325,6 +311,8 @@ function GeneralCampaignCard({
             item.image
           )}
           alt={item.title}
+          loading="lazy"
+          decoding="async"
           className="
             h-full
             w-full
@@ -411,11 +399,7 @@ function GeneralCampaignCard({
         </div>
 
         <div className="mt-2">
-          <ProgressBar
-            percentage={
-              percentage
-            }
-          />
+          {getTarget(item)>0 ? <ProgressBar percentage={percentage}/> : <span className="text-xs text-gray-500">Target belum ditetapkan</span>}
         </div>
       </div>
     </Link>
@@ -468,6 +452,8 @@ function UrgentCampaignCard({
             item.image
           )}
           alt={item.title}
+          loading="lazy"
+          decoding="async"
           className="
             h-full
             w-full
@@ -579,11 +565,7 @@ function UrgentCampaignCard({
         </div>
 
         <div className="mt-2">
-          <ProgressBar
-            percentage={
-              percentage
-            }
-          />
+          {getTarget(item)>0 ? <ProgressBar percentage={percentage}/> : <span className="text-xs text-gray-500">Target belum ditetapkan</span>}
         </div>
 
       </div>
@@ -651,6 +633,7 @@ function FeaturedCampaignCard({
           )}
           alt={item.title}
           loading="lazy"
+          decoding="async"
           className="
             h-full
             w-full
@@ -782,11 +765,7 @@ function FeaturedCampaignCard({
 
       {/* PROGRESS */}
       <div className="mt-2.5">
-        <ProgressBar
-          percentage={
-            percentage
-          }
-        />
+        {getTarget(item)>0 ? <ProgressBar percentage={percentage}/> : <span className="text-xs text-gray-500">Target belum ditetapkan</span>}
       </div>
     </Link>
   );
@@ -837,6 +816,8 @@ function CompactCampaignCard({
             item.image
           )}
           alt={item.title}
+          loading="lazy"
+          decoding="async"
           className="
             h-full
             w-full

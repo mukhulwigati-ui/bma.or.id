@@ -89,7 +89,7 @@ export const metadata: Metadata = {
 
   applicationName: SITE_NAME,
 
-  manifest: '/manifest.json',
+
 
   // ==========================================================
   // AUTHOR
@@ -125,21 +125,6 @@ export const metadata: Metadata = {
     'sedekah Jepara',
     'zakat Jepara',
   ],
-
-  // ==========================================================
-  // CANONICAL HOMEPAGE
-  //
-  // Child page seperti:
-  //
-  // /campaign/[slug]
-  // /news/[slug]
-  //
-  // dapat menimpa canonical ini melalui generateMetadata().
-  // ==========================================================
-
-  alternates: {
-    canonical: SITE_URL,
-  },
 
   // ==========================================================
   // OPEN GRAPH
@@ -237,13 +222,7 @@ export const metadata: Metadata = {
   // APPLE / PWA
   // ==========================================================
 
-  appleWebApp: {
-    capable: true,
 
-    statusBarStyle: 'default',
-
-    title: 'BMA',
-  },
 };
 
 // ============================================================
@@ -295,19 +274,6 @@ export default function RootLayout({
               );
             `,
           }}
-        />
-
-        {/* ===================================================
-            MIDTRANS
-        ==================================================== */}
-
-        <Script
-          src="https://app.midtrans.com/snap/snap.js"
-          data-client-key={
-            process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY || ''
-          }
-          strategy="lazyOnload"
-          crossOrigin="anonymous"
         />
 
         {/* ===================================================

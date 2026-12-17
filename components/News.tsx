@@ -183,7 +183,7 @@ export default function News() {
           CONTENT
       ====================================================== */}
 
-      <div className="space-y-3">
+      <div className="space-y-3" aria-busy={loading}>
 
         {/* ====================================================
             LOADING
@@ -221,7 +221,7 @@ export default function News() {
               ERROR
           ================================================== */
 
-          <div className="border border-[#d5d5d5] bg-[#e7e7e7] px-5 py-7 text-center">
+          <div role="alert" className="border border-[#d5d5d5] bg-[#e7e7e7] px-5 py-7 text-center">
 
             <Newspaper className="mx-auto h-6 w-6 text-[#888888]" />
 
@@ -302,6 +302,7 @@ export default function News() {
                         'Berita BMA'
                       }
                       loading="lazy"
+                      decoding="async"
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                     />
 

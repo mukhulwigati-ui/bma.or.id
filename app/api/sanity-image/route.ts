@@ -23,7 +23,7 @@ export async function GET(
         'src'
       );
 
-    if (!src) {
+    if (!src || src.length > 4096) {
       return NextResponse.json(
         {
           success: false,
@@ -59,9 +59,12 @@ export async function GET(
     // ========================================================
 
     if (
-      !ALLOWED_HOSTS.has(
-        imageUrl.hostname
-      )
+      imageUrl.protocol !== 'https:' ||
+      imageUrl.port !== '' ||
+      imageUrl.username !== '' ||
+      imageUrl.password !== '' ||
+      !ALLOWED_HOSTS.has(imageUrl.hostname) ||
+      !imageUrl.pathname.startsWith('/images/')
     ) {
       return NextResponse.json(
         {
@@ -83,6 +86,8 @@ export async function GET(
       imageUrl.toString(),
       {
         cache: 'force-cache',
+        redirect: 'error',
+        signal: AbortSignal.timeout(10000),
 
         headers: {
           Accept: 'image/*',
@@ -94,7 +99,7 @@ export async function GET(
       console.error(
         'Sanity image error:',
         response.status,
-        imageUrl.toString()
+        imageUrl.hostname
       );
 
       return NextResponse.json(
@@ -112,10 +117,42 @@ export async function GET(
     const contentType =
       response.headers.get(
         'content-type'
-      ) || 'image/jpeg';
+      ) || '';
 
-    const imageBuffer =
-      await response.arrayBuffer();
+    if (!/^image\/(jpeg|png|gif|webp|avif|bmp|tiff|x-icon|vnd\.microsoft\.icon)(?:;|$)/i.test(contentType)) {
+      return NextResponse.json(
+        { success: false, message: 'Format gambar tidak didukung.' },
+        { status: 415 }
+      );
+    }
+
+    const maxBytes = 10 * 1024 * 1024;
+    const declaredSize = Number(response.headers.get('content-length') || 0);
+    if (declaredSize > maxBytes) {
+      await response.body?.cancel();
+      return NextResponse.json({ success: false, message: 'Gambar terlalu besar.' }, { status: 413 });
+    }
+    const reader = response.body?.getReader();
+    if (!reader) return NextResponse.json({ success: false, message: 'Gambar kosong.' }, { status: 502 });
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > maxBytes) {
+          await reader.cancel();
+          return NextResponse.json({ success: false, message: 'Gambar terlalu besar.' }, { status: 413 });
+        }
+        chunks.push(value);
+      }
+    } finally { reader.releaseLock(); }
+    if (!size) return NextResponse.json({ success: false, message: 'Gambar kosong.' }, { status: 502 });
+    const imageBuffer = new ArrayBuffer(size);
+    const bytes = new Uint8Array(imageBuffer);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
 
     // ========================================================
     // RETURN IMAGE
@@ -129,6 +166,7 @@ export async function GET(
         headers: {
           'Content-Type':
             contentType,
+          'X-Content-Type-Options': 'nosniff',
 
           'Cache-Control':
             'public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400',

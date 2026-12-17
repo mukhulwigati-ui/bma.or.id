@@ -374,6 +374,7 @@ export default function RelatedNews({
                     src={image}
                     alt={title}
                     loading="lazy"
+                    decoding="async"
                     className="
                       h-full
                       w-full

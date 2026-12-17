@@ -1,0 +1,495 @@
+{
+  "version": 3,
+  "pages404": true,
+  "appType": "app",
+  "caseSensitive": false,
+  "basePath": "",
+  "redirects": [
+    {
+      "source": "/:path+/",
+      "destination": "/:path+",
+      "internal": true,
+      "priority": true,
+      "statusCode": 308,
+      "regex": "^(?:/((?:[^/]+?)(?:/(?:[^/]+?))*))/$"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/:path*",
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com https://*.sanity.io; style-src 'self' 'unsafe-inline'; font-src 'self' data: https://design-system-static.sanity.io; img-src 'self' data: blob: https://cdn.sanity.io https://www.google-analytics.com https://*.googleusercontent.com https://*.gstatic.com https://*.sanity.io; frame-src 'self'; connect-src 'self' https://hpzirilbnkrzcsryzdqn.supabase.co https://vnneqinjvfxqkukvcyzm.supabase.co https://www.google-analytics.com https://stats.g.doubleclick.net https://*.sanity.io wss://*.sanity.io;"
+        }
+      ],
+      "regex": "^(?:/((?:[^/]+?)(?:/(?:[^/]+?))*))?(?:/)?$"
+    }
+  ],
+  "onMatchHeaders": [],
+  "rewrites": {
+    "beforeFiles": [],
+    "afterFiles": [],
+    "fallback": []
+  },
+  "dynamicRoutes": [
+    {
+      "page": "/api/campaign/[slug]",
+      "regex": "^/api/campaign/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/api/campaign/(?<nxtPslug>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/api/news/[slug]",
+      "regex": "^/api/news/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/api/news/(?<nxtPslug>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/campaign/[slug]",
+      "regex": "^/campaign/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/campaign/(?<nxtPslug>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/news/[slug]",
+      "regex": "^/news/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/news/(?<nxtPslug>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/pay-qris/[orderId]",
+      "regex": "^/pay\\-qris/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPorderId": "nxtPorderId"
+      },
+      "namedRegex": "^/pay\\-qris/(?<nxtPorderId>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/studio/[[...index]]",
+      "regex": "^/studio(?:/(.+?))?(?:/)?$",
+      "routeKeys": {
+        "nxtPindex": "nxtPindex"
+      },
+      "namedRegex": "^/studio(?:/(?<nxtPindex>.+?))?(?:/)?$"
+    }
+  ],
+  "staticRoutes": [
+    {
+      "page": "/",
+      "regex": "^/(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/(?:/)?$"
+    },
+    {
+      "page": "/_global-error",
+      "regex": "^/_global\\-error(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/_global\\-error(?:/)?$"
+    },
+    {
+      "page": "/_not-found",
+      "regex": "^/_not\\-found(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/_not\\-found(?:/)?$"
+    },
+    {
+      "page": "/akun",
+      "regex": "^/akun(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/akun(?:/)?$"
+    },
+    {
+      "page": "/amanah",
+      "regex": "^/amanah(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/amanah(?:/)?$"
+    },
+    {
+      "page": "/api/callback",
+      "regex": "^/api/callback(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/callback(?:/)?$"
+    },
+    {
+      "page": "/api/checkout",
+      "regex": "^/api/checkout(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/checkout(?:/)?$"
+    },
+    {
+      "page": "/api/cron/casaku-reconcile",
+      "regex": "^/api/cron/casaku\\-reconcile(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/cron/casaku\\-reconcile(?:/)?$"
+    },
+    {
+      "page": "/api/donate",
+      "regex": "^/api/donate(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/donate(?:/)?$"
+    },
+    {
+      "page": "/api/donation/status",
+      "regex": "^/api/donation/status(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/donation/status(?:/)?$"
+    },
+    {
+      "page": "/api/fundraiser/push",
+      "regex": "^/api/fundraiser/push(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/fundraiser/push(?:/)?$"
+    },
+    {
+      "page": "/api/fundraiser/push/status",
+      "regex": "^/api/fundraiser/push/status(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/fundraiser/push/status(?:/)?$"
+    },
+    {
+      "page": "/api/fundraiser/register",
+      "regex": "^/api/fundraiser/register(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/fundraiser/register(?:/)?$"
+    },
+    {
+      "page": "/api/fundraiser/stats",
+      "regex": "^/api/fundraiser/stats(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/fundraiser/stats(?:/)?$"
+    },
+    {
+      "page": "/api/fundraiser/sync",
+      "regex": "^/api/fundraiser/sync(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/fundraiser/sync(?:/)?$"
+    },
+    {
+      "page": "/api/fundraiser/withdraw",
+      "regex": "^/api/fundraiser/withdraw(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/fundraiser/withdraw(?:/)?$"
+    },
+    {
+      "page": "/api/hero-banners",
+      "regex": "^/api/hero\\-banners(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/hero\\-banners(?:/)?$"
+    },
+    {
+      "page": "/api/jadwal-sholat",
+      "regex": "^/api/jadwal\\-sholat(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/jadwal\\-sholat(?:/)?$"
+    },
+    {
+      "page": "/api/news",
+      "regex": "^/api/news(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/news(?:/)?$"
+    },
+    {
+      "page": "/api/payments/casaku/reconcile",
+      "regex": "^/api/payments/casaku/reconcile(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/payments/casaku/reconcile(?:/)?$"
+    },
+    {
+      "page": "/api/payments/casaku/status",
+      "regex": "^/api/payments/casaku/status(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/payments/casaku/status(?:/)?$"
+    },
+    {
+      "page": "/api/payments/casaku/webhook",
+      "regex": "^/api/payments/casaku/webhook(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/payments/casaku/webhook(?:/)?$"
+    },
+    {
+      "page": "/api/payments/notify-admin",
+      "regex": "^/api/payments/notify\\-admin(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/payments/notify\\-admin(?:/)?$"
+    },
+    {
+      "page": "/api/programs",
+      "regex": "^/api/programs(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/programs(?:/)?$"
+    },
+    {
+      "page": "/api/sanity-image",
+      "regex": "^/api/sanity\\-image(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/sanity\\-image(?:/)?$"
+    },
+    {
+      "page": "/api/search",
+      "regex": "^/api/search(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/search(?:/)?$"
+    },
+    {
+      "page": "/api/views",
+      "regex": "^/api/views(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/views(?:/)?$"
+    },
+    {
+      "page": "/api/webhook/fundraiser",
+      "regex": "^/api/webhook/fundraiser(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/webhook/fundraiser(?:/)?$"
+    },
+    {
+      "page": "/auth/callback",
+      "regex": "^/auth/callback(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/auth/callback(?:/)?$"
+    },
+    {
+      "page": "/bantuan",
+      "regex": "^/bantuan(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/bantuan(?:/)?$"
+    },
+    {
+      "page": "/campaign",
+      "regex": "^/campaign(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/campaign(?:/)?$"
+    },
+    {
+      "page": "/campaign/mendesak",
+      "regex": "^/campaign/mendesak(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/campaign/mendesak(?:/)?$"
+    },
+    {
+      "page": "/campaign/pilihan",
+      "regex": "^/campaign/pilihan(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/campaign/pilihan(?:/)?$"
+    },
+    {
+      "page": "/campaign/unggulan",
+      "regex": "^/campaign/unggulan(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/campaign/unggulan(?:/)?$"
+    },
+    {
+      "page": "/donasi-saya",
+      "regex": "^/donasi\\-saya(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/donasi\\-saya(?:/)?$"
+    },
+    {
+      "page": "/donation/error",
+      "regex": "^/donation/error(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/donation/error(?:/)?$"
+    },
+    {
+      "page": "/donation/success",
+      "regex": "^/donation/success(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/donation/success(?:/)?$"
+    },
+    {
+      "page": "/faq",
+      "regex": "^/faq(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/faq(?:/)?$"
+    },
+    {
+      "page": "/favicon.ico",
+      "regex": "^/favicon\\.ico(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/favicon\\.ico(?:/)?$"
+    },
+    {
+      "page": "/favorit",
+      "regex": "^/favorit(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/favorit(?:/)?$"
+    },
+    {
+      "page": "/fundraiser/connect",
+      "regex": "^/fundraiser/connect(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/fundraiser/connect(?:/)?$"
+    },
+    {
+      "page": "/fundraiser/stats",
+      "regex": "^/fundraiser/stats(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/fundraiser/stats(?:/)?$"
+    },
+    {
+      "page": "/istiqamah",
+      "regex": "^/istiqamah(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/istiqamah(?:/)?$"
+    },
+    {
+      "page": "/jadwal-sholat",
+      "regex": "^/jadwal\\-sholat(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/jadwal\\-sholat(?:/)?$"
+    },
+    {
+      "page": "/kalkulator",
+      "regex": "^/kalkulator(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/kalkulator(?:/)?$"
+    },
+    {
+      "page": "/kebijakan-privasi",
+      "regex": "^/kebijakan\\-privasi(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/kebijakan\\-privasi(?:/)?$"
+    },
+    {
+      "page": "/kontak",
+      "regex": "^/kontak(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/kontak(?:/)?$"
+    },
+    {
+      "page": "/kuitansi",
+      "regex": "^/kuitansi(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/kuitansi(?:/)?$"
+    },
+    {
+      "page": "/kurban/target",
+      "regex": "^/kurban/target(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/kurban/target(?:/)?$"
+    },
+    {
+      "page": "/login",
+      "regex": "^/login(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/login(?:/)?$"
+    },
+    {
+      "page": "/news",
+      "regex": "^/news(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/news(?:/)?$"
+    },
+    {
+      "page": "/notifikasi",
+      "regex": "^/notifikasi(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/notifikasi(?:/)?$"
+    },
+    {
+      "page": "/payment",
+      "regex": "^/payment(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/payment(?:/)?$"
+    },
+    {
+      "page": "/pengaturan",
+      "regex": "^/pengaturan(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/pengaturan(?:/)?$"
+    },
+    {
+      "page": "/peta-situs",
+      "regex": "^/peta\\-situs(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/peta\\-situs(?:/)?$"
+    },
+    {
+      "page": "/program",
+      "regex": "^/program(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/program(?:/)?$"
+    },
+    {
+      "page": "/referral",
+      "regex": "^/referral(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/referral(?:/)?$"
+    },
+    {
+      "page": "/refund-policy",
+      "regex": "^/refund\\-policy(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/refund\\-policy(?:/)?$"
+    },
+    {
+      "page": "/relawan",
+      "regex": "^/relawan(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/relawan(?:/)?$"
+    },
+    {
+      "page": "/robots.txt",
+      "regex": "^/robots\\.txt(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/robots\\.txt(?:/)?$"
+    },
+    {
+      "page": "/search",
+      "regex": "^/search(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/search(?:/)?$"
+    },
+    {
+      "page": "/sitemap.xml",
+      "regex": "^/sitemap\\.xml(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/sitemap\\.xml(?:/)?$"
+    },
+    {
+      "page": "/syarat-ketentuan",
+      "regex": "^/syarat\\-ketentuan(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/syarat\\-ketentuan(?:/)?$"
+    },
+    {
+      "page": "/tentang-kami",
+      "regex": "^/tentang\\-kami(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/tentang\\-kami(?:/)?$"
+    },
+    {
+      "page": "/thank-you",
+      "regex": "^/thank\\-you(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/thank\\-you(?:/)?$"
+    }
+  ],
+  "dataRoutes": [],
+  "rsc": {
+    "header": "rsc",
+    "varyHeader": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch",
+    "prefetchHeader": "next-router-prefetch",
+    "didPostponeHeader": "x-nextjs-postponed",
+    "contentTypeHeader": "text/x-component",
+    "suffix": ".rsc",
+    "prefetchSegmentHeader": "next-router-segment-prefetch",
+    "prefetchSegmentSuffix": ".segment.rsc",
+    "prefetchSegmentDirSuffix": ".segments",
+    "clientParamParsing": false,
+    "dynamicRSCPrerender": false
+  },
+  "rewriteHeaders": {
+    "pathHeader": "x-nextjs-rewritten-path",
+    "queryHeader": "x-nextjs-rewritten-query"
+  }
+}

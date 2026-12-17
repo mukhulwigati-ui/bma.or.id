@@ -1,4 +1,5 @@
-import { createClient } from "@sanity/client";
+import AdminConfirmation from "./AdminConfirmation";
+import { readRealtime as sanity } from '@/lib/sanity-read';
 import { notFound } from "next/navigation";
 import * as QRCode from "qrcode";
 import PaymentStatusPoller from "./PaymentStatusPoller";
@@ -7,12 +8,6 @@ import PaymentCountdown from "./PaymentCountdown";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-const sanity = createClient({
-  projectId: "im4qx3kd",
-  dataset: "production",
-  apiVersion: "2026-09-24",
-  useCdn: false,
-});
 
 const BANKS = {
   bri: {
@@ -34,7 +29,6 @@ type PaymentTransaction = {
   orderId?: string;
   casakuTransactionId?: string;
   donorName?: string;
-  donorPhone?: string;
   amount?: number;
   totalAmount?: number;
   paymentMethod?: string;
@@ -171,7 +165,6 @@ export default async function PaymentPage({
       orderId,
       casakuTransactionId,
       donorName,
-      donorPhone,
       amount,
       totalAmount,
       paymentMethod,
@@ -450,6 +443,7 @@ export default async function PaymentPage({
             )}
           </div>
         )}
+        <AdminConfirmation orderId={orderId} waLink={waLink} />
       </Card>
 
       {/* Cara bayar: tersembunyi sampai dibutuhkan */}

@@ -7,7 +7,7 @@
 const CACHE_PREFIX = 'bma-pwa-cache';
 
 // WAJIB dinaikkan setiap ada perubahan penting PWA
-const CACHE_VERSION = 'v4';
+const CACHE_VERSION = 'v7';
 
 const CACHE_NAME = `${CACHE_PREFIX}-${CACHE_VERSION}`;
 
@@ -18,7 +18,7 @@ const OFFLINE_URL = '/offline';
 // ============================================================
 
 const PRECACHE_ASSETS = [
-  '/',
+  '/offline',
   '/manifest.json',
   '/images/logo-bma.png',
   '/images/icon-192x192.png',
@@ -32,8 +32,6 @@ const PRECACHE_ASSETS = [
 const BYPASS_HOSTS = [
   'sanity.io',
   'cdn.sanity.io',
-  'midtrans.com',
-  'app.midtrans.com',
   'pakasir.com',
   'app.pakasir.com',
   'supabase.co',
@@ -47,8 +45,13 @@ function shouldBypassRequest(url) {
   // API dan halaman dinamis sensitif
   if (
     url.pathname.startsWith('/studio') ||
+    url.pathname === '/api' ||
     url.pathname.startsWith('/api/') ||
-    url.pathname.startsWith('/auth/')
+    url.pathname === '/auth' ||
+    url.pathname.startsWith('/auth/') ||
+    ['/payment', '/pay-qris', '/donation', '/donasi-saya', '/akun', '/kuitansi', '/fundraiser', '/login', '/register'].some(
+      (path) => url.pathname === path || url.pathname.startsWith(`${path}/`)
+    )
   ) {
     return true;
   }
@@ -68,7 +71,10 @@ function shouldBypassRequest(url) {
 function isCacheableResponse(response) {
   if (!response) return false;
 
-  if (!response.ok) return false;
+  if (!response.ok || response.redirected) return false;
+
+  const cacheControl = response.headers.get('Cache-Control') || '';
+  if (/\b(no-store|private|no-cache)\b/i.test(cacheControl)) return false;
 
   return (
     response.type === 'basic' ||
@@ -188,8 +194,7 @@ self.addEventListener('activate', (event) => {
 // ============================================================
 
 async function networkFirst(request) {
-  const cache =
-    await caches.open(CACHE_NAME);
+  const cache = await caches.open(CACHE_NAME).catch(() => null);
 
   try {
     const networkResponse =
@@ -198,16 +203,18 @@ async function networkFirst(request) {
     if (
       isCacheableResponse(networkResponse)
     ) {
-      await cache.put(
-        request,
-        networkResponse.clone()
-      );
+      try {
+        await cache?.put(request, networkResponse.clone());
+      } catch (cacheError) {
+        // Cache failures must not discard a successful network response.
+        console.warn('[BMA Service Worker] Cache write failed:', cacheError);
+      }
     }
 
     return networkResponse;
   } catch (error) {
     const cachedResponse =
-      await cache.match(request);
+      await cache?.match(request).catch(() => undefined);
 
     if (cachedResponse) {
       return cachedResponse;
@@ -219,14 +226,14 @@ async function networkFirst(request) {
 
     if (request.mode === 'navigate') {
       const offlinePage =
-        await cache.match(OFFLINE_URL);
+        await cache?.match(OFFLINE_URL).catch(() => undefined);
 
       if (offlinePage) {
         return offlinePage;
       }
 
       const homePage =
-        await cache.match('/');
+        await cache?.match('/').catch(() => undefined);
 
       if (homePage) {
         return homePage;
@@ -259,11 +266,9 @@ async function networkFirst(request) {
 // ============================================================
 
 async function cacheFirst(request) {
-  const cache =
-    await caches.open(CACHE_NAME);
+  const cache = await caches.open(CACHE_NAME).catch(() => null);
 
-  const cachedResponse =
-    await cache.match(request);
+  const cachedResponse = await cache?.match(request).catch(() => undefined);
 
   if (cachedResponse) {
     return cachedResponse;
@@ -276,10 +281,12 @@ async function cacheFirst(request) {
     if (
       isCacheableResponse(networkResponse)
     ) {
-      await cache.put(
-        request,
-        networkResponse.clone()
-      );
+      try {
+        await cache?.put(request, networkResponse.clone());
+      } catch (cacheError) {
+        // Cache failures must not discard a successful network response.
+        console.warn('[BMA Service Worker] Cache write failed:', cacheError);
+      }
     }
 
     return networkResponse;
@@ -348,7 +355,7 @@ self.addEventListener('fetch', (event) => {
       fetch(request, {
         cache: 'no-store',
       }).catch(() =>
-        caches.match('/manifest.json')
+        caches.match('/manifest.json').then((response) => response || Response.error()).catch(() => Response.error())
       )
     );
 
@@ -397,9 +404,8 @@ self.addEventListener('fetch', (event) => {
   // REQUEST INTERNAL LAIN = NETWORK FIRST
   // ========================================================
 
-  event.respondWith(
-    networkFirst(request)
-  );
+  // Do not persist internal data requests (including Next.js RSC payloads).
+  return;
 });
 
 // ============================================================

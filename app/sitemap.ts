@@ -1,10 +1,11 @@
+import 'server-only';
 // app/sitemap.ts
 import type { MetadataRoute } from 'next';
 import { createClient } from '@sanity/client';
 
 const SITE_NAME = 'Baitul Maal Al Muttaqin';
 const SITE_DOMAIN = 'bma.or.id';
-const BASE_URL = 'https://bma.or.id';
+const BASE_URL = 'https://www.bma.or.id';
 
 // ============================================================
 // SANITY CONFIG
@@ -24,10 +25,11 @@ if (!projectId) {
 }
 
 const sanityClient = createClient({
+  token: process.env.SANITY_API_READ_TOKEN,
   projectId,
   dataset,
   apiVersion: '2026-08-01',
-  useCdn: true,
+  useCdn: false,
   perspective: 'published',
 });
 
@@ -55,9 +57,9 @@ interface SitemapSanityData {
 // ============================================================
 function safeDate(
   value?: string
-): Date {
+): Date | undefined {
   if (!value) {
-    return new Date();
+    return undefined;
   }
 
   const parsed = new Date(value);
@@ -65,7 +67,7 @@ function safeDate(
   return Number.isNaN(
     parsed.getTime()
   )
-    ? new Date()
+    ? undefined
     : parsed;
 }
 
@@ -73,78 +75,78 @@ function safeDate(
 // SITEMAP
 // ============================================================
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const now = new Date();
 
   // ==========================================================
   // STATIC ROUTES
   // ==========================================================
   const staticRoutes: MetadataRoute.Sitemap = [
+    { url: BASE_URL + '/campaign/mendesak', changeFrequency: 'daily' },
+    { url: BASE_URL + '/campaign/unggulan', changeFrequency: 'daily' },
+    { url: BASE_URL + '/campaign/pilihan', changeFrequency: 'daily' },
+    { url: BASE_URL + '/relawan', changeFrequency: 'monthly' },
+    { url: BASE_URL + '/amanah', changeFrequency: 'weekly' },
+    { url: BASE_URL + '/kalkulator', changeFrequency: 'monthly' },
     {
       url: BASE_URL,
-      lastModified: now,
       changeFrequency: 'daily',
       priority: 1,
     },
 
     {
-      url: `${BASE_URL}/zakat`,
-      lastModified: now,
-      changeFrequency: 'weekly',
+      url: `${BASE_URL}/program`,
+      changeFrequency: 'daily',
       priority: 0.9,
+    },
+    {
+      url: `${BASE_URL}/news`,
+      changeFrequency: 'daily',
+      priority: 0.8,
     },
 
     {
       url: `${BASE_URL}/tentang-kami`,
-      lastModified: now,
       changeFrequency: 'monthly',
       priority: 0.8,
     },
 
     {
       url: `${BASE_URL}/kontak`,
-      lastModified: now,
       changeFrequency: 'monthly',
       priority: 0.8,
     },
 
     {
       url: `${BASE_URL}/faq`,
-      lastModified: now,
       changeFrequency: 'monthly',
       priority: 0.7,
     },
 
     {
       url: `${BASE_URL}/bantuan`,
-      lastModified: now,
       changeFrequency: 'monthly',
       priority: 0.7,
     },
 
     {
       url: `${BASE_URL}/peta-situs`,
-      lastModified: now,
       changeFrequency: 'weekly',
       priority: 0.6,
     },
 
     {
       url: `${BASE_URL}/kebijakan-privasi`,
-      lastModified: now,
       changeFrequency: 'yearly',
       priority: 0.4,
     },
 
     {
       url: `${BASE_URL}/syarat-ketentuan`,
-      lastModified: now,
       changeFrequency: 'yearly',
       priority: 0.4,
     },
 
     {
       url: `${BASE_URL}/refund-policy`,
-      lastModified: now,
       changeFrequency: 'yearly',
       priority: 0.4,
     },
@@ -163,7 +165,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     const query = `{
       "programs":
         *[
-          _type == "program" &&
+          _type == "program" && coalesce(active,true) != false &&
           defined(slug.current)
         ]
         | order(_updatedAt desc) {
@@ -214,7 +216,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
               program
             ): MetadataRoute.Sitemap[number] => ({
               url:
-                `${BASE_URL}/campaign/${program.slug}`,
+                `${BASE_URL}/campaign/${encodeURIComponent(program.slug)}`,
 
               lastModified:
                 safeDate(
@@ -250,7 +252,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
               article
             ): MetadataRoute.Sitemap[number] => ({
               url:
-                `${BASE_URL}/news/${article.slug}`,
+                `${BASE_URL}/news/${encodeURIComponent(article.slug)}`,
 
               lastModified:
                 safeDate(
@@ -275,9 +277,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // ==========================================================
   // FINAL SITEMAP
   // ==========================================================
-  return [
+  return Array.from(new Map([
     ...staticRoutes,
     ...campaignRoutes,
     ...newsRoutes,
-  ];
+  ].map((entry) => [entry.url, entry])).values());
 }

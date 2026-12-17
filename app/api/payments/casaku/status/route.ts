@@ -96,7 +96,9 @@ export async function POST(request: Request) {
     };
 
     try {
-      body = await request.json();
+      const parsed = await request.json();
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid body');
+      body = parsed;
     } catch {
       return jsonResponse(
         {
@@ -108,11 +110,8 @@ export async function POST(request: Request) {
       );
     }
 
-    const transactionId = cleanText(
-      body?.casakuTransactionId ||
-        body?.transactionId,
-      250
-    );
+    const rawId = body.casakuTransactionId || body.transactionId;
+    const transactionId = typeof rawId === 'string' && rawId.trim().length <= 250 ? rawId.trim() : '';
 
     if (!transactionId) {
       return jsonResponse(
@@ -298,7 +297,7 @@ export async function POST(request: Request) {
         {
           success: false,
           code: "AMOUNT_VERIFICATION_FAILED",
-          message: errorMessage,
+          message: "Nominal pembayaran tidak dapat diverifikasi.",
         },
         409
       );
@@ -312,7 +311,7 @@ export async function POST(request: Request) {
         {
           success: false,
           code: "TRANSACTION_VERIFICATION_FAILED",
-          message: errorMessage,
+          message: "ID transaksi tidak dapat diverifikasi.",
         },
         409
       );
@@ -322,7 +321,7 @@ export async function POST(request: Request) {
       {
         success: false,
         code: "STATUS_CHECK_FAILED",
-        message: errorMessage,
+        message: "Status pembayaran gagal diperiksa. Silakan coba lagi.",
       },
       500
     );

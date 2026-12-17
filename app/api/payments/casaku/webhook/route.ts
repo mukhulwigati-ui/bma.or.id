@@ -202,7 +202,9 @@ export async function POST(request: Request) {
     let payload: CasakuWebhookPayload;
 
     try {
-      payload = JSON.parse(rawBody);
+      const parsed = JSON.parse(rawBody);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid payload');
+      payload = parsed;
     } catch {
       return jsonResponse(
         {
@@ -225,7 +227,7 @@ export async function POST(request: Request) {
       payload.status
     ).toLowerCase();
 
-    if (!casakuTransactionId) {
+    if (typeof payload.transactionId !== 'string' || !casakuTransactionId || casakuTransactionId.length > 250) {
       return jsonResponse(
         {
           success: false,
@@ -252,7 +254,7 @@ export async function POST(request: Request) {
       });
     }
 
-    if (!webhookAmount || webhookAmount < 1) {
+    if ((typeof payload.amount !== 'number' && typeof payload.amount !== 'string') || !webhookAmount || webhookAmount < 1) {
       return jsonResponse(
         {
           success: false,

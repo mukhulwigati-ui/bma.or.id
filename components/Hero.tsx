@@ -418,7 +418,8 @@ export default function Hero({
 
   useEffect(() => {
     if (
-      banners.length <= 1
+      banners.length <= 1 ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
     ) {
       return;
     }
@@ -426,6 +427,7 @@ export default function Hero({
     const timer =
       window.setInterval(
         () => {
+          if (document.hidden) return;
           setCurrentIndex(
             (previous) =>
               (previous + 1) %

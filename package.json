@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@ducanh2912/next-pwa": "^10.2.9",
+    "@opennextjs/cloudflare": "^1.21.1",
     "@portabletext/react": "^6.2.0",
     "@sanity/client": "^8.2.0",
     "@sanity/image-url": "^2.1.1",
@@ -19,8 +20,7 @@
     "cheerio": "^1.2.0",
     "googleapis": "^173.0.0",
     "lucide-react": "^1.21.0",
-    "midtrans-client": "^1.4.3",
-    "next": "16.2.11",
+    "next": "^16.5.2",
     "next-sanity": "^13.3.3",
     "qrcode": "^1.5.4",
     "react": "19.2.4",
@@ -34,8 +34,9 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.2.11",
+    "eslint-config-next": "^16.5.2",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "wrangler": "^4.175.0"
   }
 }

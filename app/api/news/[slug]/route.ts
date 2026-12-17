@@ -1,3 +1,4 @@
+import 'server-only';
 // app/api/news/[slug]/route.ts
 
 import { NextResponse } from 'next/server';
@@ -13,10 +14,11 @@ const PROJECT_ID = 'im4qx3kd';
 const DATASET = 'production';
 
 const client = createClient({
+  token: process.env.SANITY_API_READ_TOKEN,
   projectId: PROJECT_ID,
   dataset: DATASET,
   apiVersion: '2026-08-01',
-  useCdn: true,
+  useCdn: false,
   perspective: 'published',
 
   // ==========================================================
@@ -102,7 +104,7 @@ export async function GET(
     if (
       !slug ||
       typeof slug !== 'string' ||
-      !slug.trim()
+      !slug.trim() || slug.trim().length > 300
     ) {
       return NextResponse.json(
         {
@@ -307,7 +309,7 @@ export async function GET(
           "targetAmount":
             coalesce(
               targetAmount,
-              50000000
+              0
             )
         }
     }`;
@@ -480,9 +482,9 @@ export async function GET(
                 targetAmount:
                   Number(
                     item.targetAmount ??
-                      50000000
+                      0
                   ) ||
-                  50000000,
+                  0,
               })
             )
         : [];
@@ -584,7 +586,6 @@ export async function GET(
           DATASET,
 
         error:
-          error?.message ||
           'Gagal mengambil detail berita dari Sanity BMA.',
       },
       {

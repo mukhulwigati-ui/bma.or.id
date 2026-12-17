@@ -1,3 +1,4 @@
+import 'server-only';
 // app/api/news/route.ts
 
 import { NextResponse } from 'next/server';
@@ -11,6 +12,7 @@ const PROJECT_ID = 'im4qx3kd';
 const DATASET = 'production';
 
 const client = createClient({
+  token: process.env.SANITY_API_READ_TOKEN,
   projectId: PROJECT_ID,
   dataset: DATASET,
   apiVersion: '2026-08-01',
@@ -352,7 +354,7 @@ export async function GET() {
         },
       }
     );
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error(
       '🔥 BMA NEWS API ERROR:',
       error
@@ -376,7 +378,6 @@ export async function GET() {
         data: [],
 
         error:
-          error?.message ||
           'Gagal mengambil berita dari Sanity BMA.',
       },
       {
