@@ -1,7 +1,6 @@
 
 import { NextResponse } from 'next/server';
 import { createClient } from '@sanity/client';
-import { google } from 'googleapis';
 import {
   createHmac,
   timingSafeEqual,
@@ -249,7 +248,12 @@ async function appendToGoogleSheets(data: {
   }
 
   try {
-    const auth = new google.auth.GoogleAuth({
+    // Load only Sheets v4, and only when this optional sync runs.
+    // The googleapis root entry bundles every generated Google API.
+    const { auth: googleAuth, sheets: createSheets } = await import(
+      'googleapis/build/src/apis/sheets'
+    );
+    const auth = new googleAuth.GoogleAuth({
       credentials: {
         client_email:
           process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL,
@@ -264,7 +268,7 @@ async function appendToGoogleSheets(data: {
       ],
     });
 
-    const sheets = google.sheets({
+    const sheets = createSheets({
       version: 'v4',
       auth,
     });

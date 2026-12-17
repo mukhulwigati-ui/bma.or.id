@@ -5,7 +5,7 @@ import 'server-only';
 export const dynamic = 'force-dynamic';
 
 import { NextResponse } from 'next/server';
-import { createClient } from 'next-sanity';
+import { createClient } from '@sanity/client';
 
 const sanityClient = createClient({
   token: process.env.SANITY_API_READ_TOKEN,

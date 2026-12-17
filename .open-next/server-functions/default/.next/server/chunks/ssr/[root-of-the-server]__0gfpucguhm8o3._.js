@@ -1,3 +1,0 @@
-module.exports=[438872,a=>{"use strict";let b={src:a.i(326758).default,width:256,height:256};a.s(["default",0,b])},397268,a=>{"use strict";a.i(570396);var b=a.i(673727);a.s(["default",0,async function({params:a}){let{orderId:c}=await a;(0,b.redirect)("/payment?order_id="+encodeURIComponent(c))}])},193695,(a,b,c)=>{b.exports=a.x("next/dist/shared/lib/no-fallback-error.external.js",()=>require("next/dist/shared/lib/no-fallback-error.external.js"))},326758,a=>{a.v("/_next/static/media/favicon.0jvlbujksag0c.ico"+(globalThis.NEXT_CLIENT_ASSET_SUFFIX||""))},239514,function(a){a.n(a.i(397268))}];
-
-//# sourceMappingURL=%5Broot-of-the-server%5D__0gfpucguhm8o3._.js.map
