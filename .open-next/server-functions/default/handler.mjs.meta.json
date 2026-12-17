@@ -3723,7 +3723,7 @@
       "imports": [],
       "format": "cjs"
     },
-    ".open-next/server-functions/default/.next/server/app/api/fundraiser/sync/route_client-reference-manifest.js": {
+    ".open-next/server-functions/default/.next/server/app/api/donation/status/route_client-reference-manifest.js": {
       "bytes": 417,
       "imports": [],
       "format": "cjs"
@@ -3733,12 +3733,12 @@
       "imports": [],
       "format": "cjs"
     },
-    ".open-next/server-functions/default/.next/server/app/api/donation/status/route_client-reference-manifest.js": {
+    ".open-next/server-functions/default/.next/server/app/api/campaign/[slug]/route_client-reference-manifest.js": {
       "bytes": 417,
       "imports": [],
       "format": "cjs"
     },
-    ".open-next/server-functions/default/.next/server/app/api/campaign/[slug]/route_client-reference-manifest.js": {
+    ".open-next/server-functions/default/.next/server/app/api/fundraiser/sync/route_client-reference-manifest.js": {
       "bytes": 417,
       "imports": [],
       "format": "cjs"
@@ -3887,9 +3887,9 @@
           "original": "D:\\website\\bma.or.id\\.open-next\\server-functions\\default\\.next\\server\\app\\api\\fundraiser\\stats\\route_client-reference-manifest.js"
         },
         {
-          "path": ".open-next/server-functions/default/.next/server/app/api/fundraiser/sync/route_client-reference-manifest.js",
+          "path": ".open-next/server-functions/default/.next/server/app/api/donation/status/route_client-reference-manifest.js",
           "kind": "require-call",
-          "original": "D:\\website\\bma.or.id\\.open-next\\server-functions\\default\\.next\\server\\app\\api\\fundraiser\\sync\\route_client-reference-manifest.js"
+          "original": "D:\\website\\bma.or.id\\.open-next\\server-functions\\default\\.next\\server\\app\\api\\donation\\status\\route_client-reference-manifest.js"
         },
         {
           "path": ".open-next/server-functions/default/.next/server/app/api/fundraiser/push/route_client-reference-manifest.js",
@@ -3897,14 +3897,14 @@
           "original": "D:\\website\\bma.or.id\\.open-next\\server-functions\\default\\.next\\server\\app\\api\\fundraiser\\push\\route_client-reference-manifest.js"
         },
         {
-          "path": ".open-next/server-functions/default/.next/server/app/api/donation/status/route_client-reference-manifest.js",
-          "kind": "require-call",
-          "original": "D:\\website\\bma.or.id\\.open-next\\server-functions\\default\\.next\\server\\app\\api\\donation\\status\\route_client-reference-manifest.js"
-        },
-        {
           "path": ".open-next/server-functions/default/.next/server/app/api/campaign/[slug]/route_client-reference-manifest.js",
           "kind": "require-call",
           "original": "D:\\website\\bma.or.id\\.open-next\\server-functions\\default\\.next\\server\\app\\api\\campaign\\[slug]\\route_client-reference-manifest.js"
+        },
+        {
+          "path": ".open-next/server-functions/default/.next/server/app/api/fundraiser/sync/route_client-reference-manifest.js",
+          "kind": "require-call",
+          "original": "D:\\website\\bma.or.id\\.open-next\\server-functions\\default\\.next\\server\\app\\api\\fundraiser\\sync\\route_client-reference-manifest.js"
         },
         {
           "path": ".open-next/server-functions/default/.next/server/app/api/jadwal-sholat/route_client-reference-manifest.js",
@@ -19114,16 +19114,16 @@
         ".open-next/server-functions/default/.next/server/app/api/fundraiser/stats/route_client-reference-manifest.js": {
           "bytesInOutput": 536
         },
-        ".open-next/server-functions/default/.next/server/app/api/fundraiser/sync/route_client-reference-manifest.js": {
+        ".open-next/server-functions/default/.next/server/app/api/donation/status/route_client-reference-manifest.js": {
           "bytesInOutput": 534
         },
         ".open-next/server-functions/default/.next/server/app/api/fundraiser/push/route_client-reference-manifest.js": {
           "bytesInOutput": 534
         },
-        ".open-next/server-functions/default/.next/server/app/api/donation/status/route_client-reference-manifest.js": {
+        ".open-next/server-functions/default/.next/server/app/api/campaign/[slug]/route_client-reference-manifest.js": {
           "bytesInOutput": 534
         },
-        ".open-next/server-functions/default/.next/server/app/api/campaign/[slug]/route_client-reference-manifest.js": {
+        ".open-next/server-functions/default/.next/server/app/api/fundraiser/sync/route_client-reference-manifest.js": {
           "bytesInOutput": 534
         },
         ".open-next/server-functions/default/.next/server/app/api/jadwal-sholat/route_client-reference-manifest.js": {
