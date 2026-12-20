@@ -1,0 +1,129 @@
+name: BMA Contact and Privacy QA
+on:
+  push:
+    branches: [qa/bma-contact-privacy]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SANITY_API_WRITE_TOKEN: placeholder
+      SANITY_API_TOKEN: placeholder
+      CASAKU_API_KEY: placeholder
+      NEXT_TELEMETRY_DISABLED: '1'
+      NEXT_PUBLIC_SANITY_PROJECT_ID: test1234
+      NEXT_PUBLIC_SANITY_DATASET: production
+      NEXT_PUBLIC_SUPABASE_URL: http://localhost:3000
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder
+      SUPABASE_SERVICE_ROLE_KEY: placeholder
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --legacy-peer-deps --no-audit --no-fund
+      - run: npm run build
+      - name: Start server and verify HTTP responses and mobile content
+        run: |
+          npm start > /tmp/bma-next.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for i in {1..30}; do
+            if grep -qi 'Ready in' /tmp/bma-next.log; then break; fi
+            sleep 1
+          done
+          grep -i 'Ready in' /tmp/bma-next.log
+          for page in / /program; do
+            status=$(curl -sS --max-time 30 -o /tmp/page.html -w '%{http_code}' "http://localhost:3000$page")
+            test "$status" = 200
+            grep -q 'bma-public-content' /tmp/page.html
+            if [ "$page" = / ]; then
+              grep -q 'Layanan BMA' /tmp/page.html
+              test "$(grep -o 'bma-service-link' /tmp/page.html | wc -l)" -ge 8
+            else
+              grep -q 'Jelajahi program' /tmp/page.html
+            fi
+            echo "PASS $page HTTP $status and mobile content"
+          done
+          npm install --prefix /tmp/check --no-audit --no-fund playwright-core@1.51.1
+          cat > /tmp/check/test.cjs <<'JS'
+          const {chromium}=require('playwright-core');
+          const assert=require('node:assert/strict');
+          (async()=>{
+            const browser=await chromium.launch({channel:'chrome',headless:true});
+            try {
+              const page=await browser.newPage({viewport:{width:360,height:780}});
+              page.setDefaultTimeout(10000);
+              const errors=[];
+              page.on('framenavigated',f=>{if(f===page.mainFrame())console.log('navigation',f.url())});
+              page.on('pageerror',e=>console.log('page error',e.message));
+              page.on('pageerror', e=>errors.push(e.message));
+              const host='http://localhost:3000';
+              const click=name=>page.getByRole('button',{name,exact:true}).click();
+              const check=async()=>{for(const width of [320,360,480,1024]){
+                await page.setViewportSize({width,height:780});
+                assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&document.querySelector('main').clientWidth<=480));
+              }};
+              const goto=async path=>{assert.equal((await page.goto(host+path)).status(),200)};
+              const link=async(name,href)=>assert.equal(await page.getByRole('link',{name,exact:true}).getAttribute('href'),href);
+              const visible=text=>page.getByText(text,{exact:true}).waitFor({state:'visible'});
+              await goto('/kontak');
+              await visible('Hubungi tim BMA');await check();
+              await visible('Senin – Sabtu · 08.00 – 16.00 WIB');
+              assert.equal(await page.locator('main iframe').count(),0);
+              await link('Pusat Bantuan','/bantuan');
+              const select=page.getByLabel('Topik pesan');
+              assert.equal(await select.locator('option').count(),6);
+              const drafts=new Set();
+              for(let i=0;i<6;i++){
+                await select.selectOption(String(i));
+                const wa=new URL(await page.locator('a[href^="https://api.whatsapp.com"]').getAttribute('href'));
+                const email=new URL(await page.locator('a[href^="mailto:"]').getAttribute('href'));
+                assert.equal(wa.searchParams.get('phone'),'6281325182875');
+                assert.equal(email.pathname,'support@bma.or.id');
+                assert.equal(wa.searchParams.get('text'),email.searchParams.get('body'));
+                assert(email.searchParams.get('subject').includes(await select.locator('option:checked').innerText()));
+                drafts.add(wa.searchParams.get('text'));
+              }
+              assert.equal(drafts.size,6);
+              console.log('PASS contact layout, 6 email and WhatsApp drafts, correct phone and hours');
+              await page.getByRole('link',{name:'Kebijakan Privasi',exact:true}).click();
+              await visible('Agustus 2026');await check();
+              const toc=page.getByRole('navigation',{name:'Daftar isi'});
+              assert.equal(await toc.locator('a').count(),5);
+              for(let i=0;i<5;i++){
+                const a=toc.locator('a').nth(i);
+                const hash=await a.getAttribute('href');
+                await a.click(); await page.waitForURL(host+'/kebijakan-privasi'+hash);
+                const section=page.locator(hash);
+                await section.getByRole('heading').waitFor();
+                await page.waitForFunction(h=>{const y=document.querySelector(h).getBoundingClientRect().top;return y>=58&&y<innerHeight-68},hash);
+                await section.getByText('Kembali ke daftar isi').click();
+                await page.waitForURL(host+'/kebijakan-privasi#daftar-isi');
+              }
+              await link('Hubungi tim BMA','/kontak');
+              await link('Syarat dan Ketentuan','/syarat-ketentuan');
+              assert.equal(await page.locator('#penggunaan li').count(),6);
+              console.log('PASS mobile policy layout and all section links');
+              await page.evaluate(()=>{window.print=()=>window.didPrint=true});
+              await page.getByRole('button',{name:'Cetak atau simpan PDF'}).click();
+              assert(await page.evaluate(()=>window.didPrint));
+              await page.emulateMedia({media:'print'});
+              for(const el of ['.bma-header','.bma-bottom-nav','#daftar-isi'])assert(!(await page.locator(el).isVisible()));
+              assert.equal(await page.locator('main section:visible').count(),6);
+              const pdf=await page.pdf({format:'A4'});
+              assert(pdf.length>3000);
+              await page.emulateMedia({media:'screen'});
+              await page.getByRole('link',{name:'Hubungi tim BMA'}).click();
+              await visible('Topik pesan');
+              await goto('/bantuan');await visible('Pusat Bantuan');
+              assert.equal(errors.length,0,errors.join('; '));
+              console.log('PASS print, PDF rendering, contact return and existing help header');
+            }finally{await browser.close()}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node /tmp/check/test.cjs
