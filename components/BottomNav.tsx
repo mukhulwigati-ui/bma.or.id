@@ -2,14 +2,9 @@
 
 'use client';
 
-import React, {
-  useEffect,
-  useMemo,
-  useState,
-} from 'react';
-
+import type React from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 
 import {
   HeartHandshake,
@@ -17,11 +12,11 @@ import {
   Bell,
   LayoutGrid,
   User,
-  X,
+
 } from 'lucide-react';
 
 import { isCampaignDetail, isProgramDirectory } from '@/lib/public-navigation';
-import { createBrowserClient } from '@supabase/ssr';
+
 
 // ============================================================
 // TYPES
@@ -44,59 +39,7 @@ interface NavItem {
 
 export default function BottomNav() {
   const pathname = usePathname();
-  const router = useRouter();
-
-  const [
-    showLoginModal,
-    setShowLoginModal,
-  ] = useState(false);
-
-  // ==========================================================
-  // PAGE STATUS
-  // ==========================================================
-
-  const isLoginPage =
-    pathname === '/login' ||
-    pathname?.startsWith('/login/');
-
-  // ==========================================================
-  // SUPABASE CLIENT
-  // ==========================================================
-
-  const supabase = useMemo(
-    () =>
-      createBrowserClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-      ),
-    []
-  );
-
-  // ==========================================================
-  // WAJIB:
-  // Tutup modal setiap pathname berubah.
-  //
-  // Ini mencegah modal tetap terbawa dari:
-  // / → /login
-  // /akun → /login
-  // dst.
-  // ==========================================================
-
-  useEffect(() => {
-    setShowLoginModal(false);
-  }, [pathname]);
-
-  // ==========================================================
-  // HIDE NAV
-  //
-  // BottomNav TETAP tampil di /login.
-  //
-  // Tidak tampil hanya di:
-  // - detail campaign
-  // - Sanity Studio
-  // - callback OAuth
-  // ==========================================================
-
+  const isLoginPage = pathname === '/login';
   if (
     !pathname ||
     isCampaignDetail(pathname) ||
@@ -139,83 +82,6 @@ export default function BottomNav() {
   ];
 
   // ==========================================================
-  // AUTH CHECK UNTUK MENU AKUN
-  // ==========================================================
-
-  const handleNavClick = async (
-    e: React.MouseEvent<HTMLAnchorElement>,
-    href: string
-  ) => {
-    // ========================================================
-    // MENU SELAIN AKUN
-    // ========================================================
-
-    if (href !== '/akun') {
-      return;
-    }
-
-    // ========================================================
-    // PENTING:
-    //
-    // Kalau user SUDAH BERADA di /login,
-    // JANGAN munculkan modal login lagi.
-    //
-    // User memang sedang berada di halaman login.
-    // ========================================================
-
-    if (isLoginPage) {
-      e.preventDefault();
-
-      setShowLoginModal(false);
-
-      return;
-    }
-
-    // ========================================================
-    // CEK USER SUPABASE
-    // ========================================================
-
-    // Stop Link navigation before awaiting authentication.
-    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-    e.preventDefault();
-
-    try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-
-      // ======================================================
-      // SUDAH LOGIN
-      // ======================================================
-
-      if (user) {
-        router.push('/akun');
-        return;
-      }
-
-      // ======================================================
-      // BELUM LOGIN
-      // ======================================================
-
-      e.preventDefault();
-
-      setShowLoginModal(true);
-    } catch (error) {
-      console.error(
-        'BottomNav auth check error:',
-        error
-      );
-
-      e.preventDefault();
-
-      setShowLoginModal(true);
-    }
-  };
-
-  // ==========================================================
-  // ACTIVE STATE
-  // ==========================================================
-
   const checkIsActive = (
     href: string
   ) => {
@@ -295,19 +161,8 @@ export default function BottomNav() {
               return (
                 <Link
                   key={`${item.href}-${index}`}
-                  href={
-                    isLoginPage &&
-                    item.href === '/akun'
-                      ? '/login'
-                      : item.href
-                  }
+                  href={item.href}
                   aria-current={isActive ? 'page' : undefined}
-                  onClick={(e) =>
-                    handleNavClick(
-                      e,
-                      item.href
-                    )
-                  }
                   className={`
                     flex
                     min-w-0
@@ -382,196 +237,6 @@ export default function BottomNav() {
           )}
         </nav>
       </div>
-
-      {/* ======================================================
-          LOGIN MODAL
-          
-          PENTING:
-          Modal sama sekali TIDAK BOLEH dirender di /login.
-      ====================================================== */}
-
-      {showLoginModal &&
-        !isLoginPage && (
-          <div
-            className="
-              fixed
-              inset-0
-              z-[100]
-              flex
-              items-center
-              justify-center
-              bg-black/50
-              p-4
-              backdrop-blur-[2px]
-            "
-          >
-            {/* =================================================
-                BACKDROP
-            ================================================== */}
-
-            <button
-              type="button"
-              aria-label="Tutup modal"
-              onClick={() =>
-                setShowLoginModal(
-                  false
-                )
-              }
-              className="
-                absolute
-                inset-0
-                cursor-default
-              "
-            />
-
-            {/* =================================================
-                MODAL
-            ================================================== */}
-
-            <section
-              className="
-                relative
-                z-10
-                w-full
-                max-w-sm
-                border
-                border-[#d3d8d5]
-                bg-white
-                p-5
-                text-center
-                shadow-[0_24px_60px_rgba(0,0,0,0.24)]
-              "
-            >
-              {/* ===============================================
-                  CLOSE
-              ================================================ */}
-
-              <button
-                type="button"
-                onClick={() =>
-                  setShowLoginModal(
-                    false
-                  )
-                }
-                aria-label="Tutup"
-                className="
-                  absolute
-                  right-3
-                  top-3
-                  flex
-                  h-9
-                  w-9
-                  items-center
-                  justify-center
-                  border
-                  border-[#dddddd]
-                  bg-[#f5f5f5]
-                  text-slate-400
-                  transition
-                  hover:bg-[#ececec]
-                  hover:text-slate-700
-                "
-              >
-                <X
-                  className="
-                    h-4
-                    w-4
-                  "
-                />
-              </button>
-
-              {/* ===============================================
-                  CONTENT
-              ================================================ */}
-
-              <div
-                className="
-                  flex
-                  flex-col
-                  items-center
-                "
-              >
-                {/* IMAGE */}
-
-                <img
-                  src="/images/empty.svg"
-                  alt="Silakan masuk"
-                  className="
-                    mb-4
-                    h-36
-                    w-36
-                    object-contain
-                    sm:h-40
-                    sm:w-40
-                  "
-                />
-
-                {/* TITLE */}
-
-                <h2
-                  className="
-                    text-[18px]
-                    font-bold
-                    tracking-tight
-                    text-[#333333]
-                  "
-                >
-                  Silakan Masuk
-                </h2>
-
-                {/* DESCRIPTION */}
-
-                <p
-                  className="
-                    mt-2
-                    max-w-[340px]
-                    text-[13px]
-                    leading-[1.7]
-                    text-slate-600
-                  "
-                >
-                  Anda belum masuk ke akun
-                  BMA. Silakan login terlebih
-                  dahulu untuk melihat profil,
-                  riwayat donasi, dan layanan
-                  akun Anda.
-                </p>
-
-                {/* LOGIN BUTTON */}
-
-                <Link
-                  href="/login"
-                  onClick={() =>
-                    setShowLoginModal(
-                      false
-                    )
-                  }
-                  className="
-                    mt-5
-                    flex
-                    w-full
-                    items-center
-                    justify-center
-                    border
-                    border-[#c7a700]
-                    bg-[#ffd600]
-                    py-3.5
-                    text-[12px]
-                    font-extrabold
-                    uppercase
-                    tracking-[0.14em]
-                    text-[#292929]
-                    shadow-[0_5px_14px_rgba(140,115,0,0.14)]
-                    transition
-                    hover:bg-[#f0c900]
-                  "
-                >
-                  Masuk ke Akun
-                </Link>
-              </div>
-            </section>
-          </div>
-        )}
     </>
   );
 }
