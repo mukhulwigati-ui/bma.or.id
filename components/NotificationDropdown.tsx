@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { createBrowserClient } from '@supabase/ssr';
 import Link from 'next/link';
+import {readId,useReadIds} from '@/lib/notification-read';
 import { getCurrentUser, isSuccessful, isPending, formatDate } from '@/lib/member';
 
 const SITE_NAME = 'Baitul Maal Al Muttaqin';
@@ -29,7 +30,7 @@ interface NotificationItem {
   title: string;
   message: string;
   date: string;
-  read: boolean;
+
   type: 'info' | 'success' | 'warning';
 }
 
@@ -143,6 +144,7 @@ export default function NotificationDropdown() {
   const [loadError, setLoadError] = useState(false);
   const [loading, setLoading] = useState(false);
   const [owner, setOwner] = useState('');
+  const {ids,mark}=useReadIds(user?.id || '');
   useEffect(() => {
     setNotifications([]);
     setLoadError(false);
@@ -160,16 +162,14 @@ export default function NotificationDropdown() {
           .order('created_at', { ascending: false }).limit(10);
         if (error) throw error;
         if (!active) return;
-        let seen: string[] = [];
-        try { const stored: unknown = JSON.parse(localStorage.getItem('bma-notification-read:'+current.id)||'[]'); if(Array.isArray(stored)) seen=stored.filter((x): x is string=>typeof x==='string').slice(0,200); } catch {}
         setOwner(current.id);
         setNotifications((data || []).map((row: {id: unknown; status: unknown; created_at: unknown}) => ({
           id: String(row.id),
-          readKey: JSON.stringify([row.id,row.status]),
+          readKey: readId(row.id,row.status),
           title: isSuccessful(row.status) ? 'Donasi berhasil' : isPending(row.status) ? 'Menunggu pembayaran' : 'Status donasi diperbarui',
           message: 'Lihat riwayat donasi untuk informasi transaksi.',
           date: formatDate(row.created_at, 'short'),
-          read: seen.includes(JSON.stringify([row.id,row.status])),
+
           type: isSuccessful(row.status) ? 'success' : 'info',
         })));
       } catch { if (active) setLoadError(true); } finally { if(active) setLoading(false); }
@@ -178,7 +178,7 @@ export default function NotificationDropdown() {
     return () => { active = false; };
   }, [isOpen, user?.id, supabase]);
 
-  const visibleNotifications = owner === user?.id ? notifications : [];
+  const visibleNotifications = owner === user?.id ? notifications.map(item=>({...item,read:ids.has(item.readKey)})) : [];
   const unreadCount =
     visibleNotifications.filter(
       (notification) =>
@@ -187,23 +187,9 @@ export default function NotificationDropdown() {
 
   const markAllAsRead = () => {
     if (!user?.id || owner !== user.id) return;
-    try {
-      const key='bma-notification-read:'+user.id;
-      const previous: unknown=JSON.parse(localStorage.getItem(key)||'[]');
-      const old=Array.isArray(previous)?previous.filter((x): x is string=>typeof x==='string'):[];
-      localStorage.setItem(key,JSON.stringify([...new Set([...visibleNotifications.map(n=>n.readKey),...old])].slice(0,200)));
-    } catch { /* session-only fallback */ }
-    setNotifications((prev) =>
-      prev.map(
-        (notification) => ({
-          ...notification,
-          read: true,
-        })
-      )
-    );
+    mark(visibleNotifications.map(item=>item.readKey));
   };
 
-  // ============================================================
   // HYDRATION SAFE FALLBACK
   // ICON DIBUAT HITAM AGAR TERLIHAT DI HEADER PUTIH
   // ============================================================
@@ -376,7 +362,7 @@ export default function NotificationDropdown() {
                   <button
                     type="button"
                     onClick={markAllAsRead}
-                    title="Tandai semua dibaca"
+                    title="Tandai pratinjau sebagai dibaca" aria-label="Tandai pratinjau sebagai dibaca"
                     className="
                       inline-flex
                       h-8
@@ -452,7 +438,7 @@ export default function NotificationDropdown() {
                 </p>
 
                 <Link
-                  href="/login"
+                  href="/login?redirect=%2Fnotifikasi"
                   onClick={() =>
                     setIsOpen(false)
                   }
@@ -505,7 +491,10 @@ export default function NotificationDropdown() {
 
                 {visibleNotifications.map(
                   (item) => (
-                    <div
+                    <Link
+                      href="/notifikasi"
+                      prefetch={false}
+                      onClick={()=>{mark([item.readKey]);setIsOpen(false);}}
                       key={item.id}
                       className={`flex gap-3 p-4 transition ${
                         !item.read
@@ -546,7 +535,7 @@ export default function NotificationDropdown() {
 
                       </div>
 
-                    </div>
+                    </Link>
                   )
                 )}
 

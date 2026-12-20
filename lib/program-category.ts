@@ -13,7 +13,7 @@ export function matchesCategory(item: CategoryItem, category: string): boolean {
     kifarat: ['kifarat', 'kafarat', 'kaffarat'],
     'bunga-bank': ['bunga-bank', 'dana-non-halal'],
   };
-  return categoryKey === key || (aliases[key] || [key]).some(term =>
+  return categoryKey === key || (Object.hasOwn(aliases,key) ? aliases[key] : [key]).some(term =>
     ('-' + categoryKey + '-' + content + '-').includes('-' + term + '-')
   );
 }

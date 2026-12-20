@@ -1,33 +1,37 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
-import ProgramCatalog from '@/components/ProgramCatalog';
+import ProgramCatalog, {type CatalogItem} from '@/components/ProgramCatalog';
 import { loadProgramsResponse } from '@/lib/public-programs';
 
 type Section = 'mendesak' | 'unggulan' | 'pilihan';
-type Item = {id:string;title:string;slug:string;image:string;category?:string;collectedRaw?:number;targetRaw?:number;daysLeft?:number;donorsCount?:number;sectionType?:string};
-export default async function ProgramDirectory({section}:{section?:Section}){
-  const title = section === 'mendesak' ? 'Program mendesak' : section === 'unggulan' ? 'Program unggulan' : section === 'pilihan' ? 'Program pilihan' : 'Jelajahi program';
+const labels = {mendesak:'Program mendesak',unggulan:'Program unggulan',pilihan:'Program pilihan'};
+
+export default async function ProgramDirectory({section}:{section?:Section}) {
+  const title = section ? labels[section] : 'Jelajahi program';
   const path = section ? '/campaign/' + section : '/program';
-  let items: Item[] = []; let failed = false;
+  let items: CatalogItem[] | null = null;
   try {
     const response = await loadProgramsResponse();
     if (!response.ok) throw new Error('Program data unavailable');
     const payload = await response.json();
     if (!Array.isArray(payload.data)) throw new Error('Invalid program response');
-    items = payload.data.filter((item: Item) => !section || item.sectionType === section);
-  } catch { failed = true; }
+    // Only send the fields needed by the list to the browser.
+    items = payload.data.filter((item:{sectionType?:string}) => !section || item.sectionType === section)
+      .map(({id,title,slug,image,category,collectedRaw,targetAmount,daysLeft,donorsCount}:CatalogItem) =>
+        ({id,title,slug,image,category,collectedRaw,targetAmount,daysLeft,donorsCount}));
+  } catch { items=null; }
+
   return (
-    <main className="min-h-screen bg-white">
-      <div className="w-full space-y-4 px-4 pt-5 pb-8">
-        <h1 className="text-2xl font-bold tracking-tight text-[#183e32]">{title}</h1>
-        <nav aria-label="Kelompok program" className="bma-program-filter flex gap-2 overflow-x-auto pb-1 border-b border-[#e5ebe7]">
-          {([['/program','Semua'],['/campaign/mendesak','Mendesak'],['/campaign/unggulan','Unggulan'],['/campaign/pilihan','Pilihan']]).map(([href,label]) =>
-            <Link key={href} href={href} aria-current={path===href?'page':undefined} className="rounded-md border border-transparent px-3 py-2 text-sm font-medium">{label}</Link>
-          )}
-        </nav>
-        {failed ? <p role="status">Program belum dapat dimuat. Silakan coba kembali.</p> :
-          <Suspense fallback={<p role="status">Memuat program...</p>}><ProgramCatalog items={items} path={path}/></Suspense>}
-      </div>
+    <main className="min-h-screen bg-white pb-6 text-[#183e32]">
+      <h1 className="px-4 pb-3 pt-5 text-xl font-bold">{title}</h1>
+      <nav aria-label="Kelompok program" className="flex justify-between gap-3 overflow-x-auto border-b border-stone-100 px-4">
+        {([['/program','Semua'],['/campaign/mendesak','Mendesak'],['/campaign/unggulan','Unggulan'],['/campaign/pilihan','Pilihan']]).map(([href,label]) =>
+          <Link prefetch={false} key={href} href={href} aria-current={path===href?'page':undefined}
+            className="shrink-0 border-b-[3px] border-transparent py-3 text-[14px] font-semibold text-slate-500 aria-[current=page]:border-[#087b65] aria-[current=page]:text-[#087b65]">{label}</Link>
+        )}
+      </nav>
+      {items===null ? <div role="status" className="p-5">Program belum dapat dimuat. <a href={path} className="font-semibold underline">Coba lagi</a></div> :
+        <Suspense fallback={<p role="status" className="p-4">Memuat program…</p>}><ProgramCatalog items={items}/></Suspense>}
     </main>
   );
 }
