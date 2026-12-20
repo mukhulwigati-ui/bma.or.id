@@ -22,24 +22,39 @@ export function AboutBma() {
 
 export default function MemberWelcome({account=false}:{account?:boolean}) {
   const url = loginUrl(account ? '/akun' : '/donasi-saya');
-  const Icon = account ? UserRound : HeartHandshake;
+  if(!account) return <main className="mx-auto max-w-[480px] space-y-2 bg-slate-50 pb-6 text-slate-900">
+    <section className="bg-white px-4 pb-5 pt-4">
+      <h1 className="text-xl font-bold">Donasi Saya</h1>
+      <div className="mt-4 rounded-2xl bg-gradient-to-br from-[#074533] to-[#087763] p-5 text-white">
+        <HeartHandshake size={32} aria-hidden/>
+        <h2 className="mt-3 text-lg font-semibold">Riwayat kebaikan Anda</h2>
+        <p className="mt-1 text-[15px] leading-relaxed text-emerald-50">Masuk untuk melihat status donasi, melanjutkan pembayaran, dan mengunduh kuitansi.</p>
+        <Link href={url} className="mt-4 block rounded-xl bg-white py-3 text-center font-bold text-emerald-800">Masuk sekarang</Link>
+      </div>
+      <p className="mt-4 text-center text-sm text-slate-600">Belum punya akun? <Link className="font-semibold text-emerald-800" href={url+'&mode=register'}>Daftar sekarang</Link></p>
+    </section>
+    <section className="bg-white p-4">
+      <h2 className="font-bold">Donasi tanpa akun</h2>
+      <p className="my-2 text-[15px] leading-relaxed text-slate-600">Buka kembali tautan pembayaran dari BMA untuk memeriksa status. Jika saldo sudah terpotong, jangan bayar lagi.</p>
+      <details className="group border-y border-slate-100">
+        <summary className="flex min-h-13 cursor-pointer list-none items-center justify-between gap-2 text-[15px] font-semibold">Status belum berubah?<ChevronRight size={18} className="group-open:rotate-90"/></summary>
+        <p className="text-sm leading-relaxed text-slate-600">Siapkan nomor transaksi dan bukti pembayaran untuk diperiksa admin BMA.</p>
+        <Link className="block py-3 font-semibold text-emerald-800" href="/kontak">Hubungi BMA</Link>
+      </details>
+      <Link className="flex min-h-13 items-center justify-between font-semibold text-emerald-800" href="/program">Jelajahi program<ChevronRight size={18}/></Link>
+    </section>
+  </main>;
+  const Icon = UserRound;
   return <main className="space-y-2 bg-[#f3f6f4] text-[#163e32]">
     <section className="bg-white px-4 pb-6 pt-4">
-      <h1 className="text-xl font-bold">{account?'Akun':'Donasi Saya'}</h1>
+      <h1 className="text-xl font-bold">Akun</h1>
       <div className="my-5 flex items-center gap-4">
         <span className="grid size-16 shrink-0 place-items-center rounded-full bg-[#e6f6ee] text-[#087b65]"><Icon size={32}/></span>
-        <p className="text-[15px] leading-relaxed text-slate-600">{account
-          ? 'Masuk untuk mengelola profil, program favorit, dan rencana sedekah rutin.'
-          : 'Masuk untuk melihat riwayat donasi, melanjutkan pembayaran, dan mengunduh kuitansi.'}</p>
+        <p className="text-[15px] leading-relaxed text-slate-600">Masuk untuk mengelola profil, program favorit, dan rencana sedekah rutin.</p>
       </div>
       <Link className="block rounded-xl bg-[#087b65] py-3 text-center font-semibold text-white" href={url}>Masuk sekarang</Link>
       <p className="mt-4 text-center text-[14px] text-slate-600">Belum punya akun? <Link className="font-bold text-[#087b65]" href={url+'&mode=register'}>Daftar sekarang</Link></p>
     </section>
-    {account ? <AboutBma/> : <section className="space-y-3 bg-white p-4">
-      <h2 className="font-bold">Sudah berdonasi tanpa akun?</h2>
-      <p className="text-[15px] text-slate-600">Periksa pesan WhatsApp dari BMA. Jika perlu bantuan, siapkan nomor transaksi atau bukti transfer.</p>
-      <Link className="flex items-center justify-between py-2 font-semibold text-[#087b65]" href="/kontak">Hubungi BMA <ChevronRight size={18}/></Link>
-      <Link className="flex items-center justify-between border-t border-stone-100 pt-4 font-semibold text-[#087b65]" href="/program">Jelajahi program <ChevronRight size={18}/></Link>
-    </section>}
+    <AboutBma/>
   </main>;
 }

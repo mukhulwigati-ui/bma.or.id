@@ -1,6 +1,6 @@
 // lib/member.ts — logika bersama halaman akun (aman dipakai di client).
 
-export const SUCCESSFUL_STATUSES = ["success", "paid", "completed", "settlement", "capture"];
+export const SUCCESSFUL_STATUSES = ["success", "paid", "completed", "settlement", "settled", "capture"];
 export const PENDING_STATUSES = ["pending", "unpaid", "waiting", "processing"];
 
 export const normalizeStatus = (s: unknown) => String(s || "pending").trim().toLowerCase();
@@ -93,3 +93,4 @@ export async function fetchMyDonations(supabase: any, user: any): Promise<any[]>
   if (error) throw error;
   return data;
 }
+
