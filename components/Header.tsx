@@ -36,10 +36,18 @@ export default function Header() {
   const pathname = usePathname();
   const router = useRouter();
   if (isCampaignDetail(pathname || '')) return null;
+  const title = pathname === '/bantuan' ? 'Pusat Bantuan' : pathname === '/tentang-kami' ? 'Tentang Kami' : '';
   return (
     <header className="bma-header sticky top-0 z-50 border-b border-stone-100 bg-white">
       <div className="bma-header-inner flex h-[59px] items-center gap-3 px-4">
-        {pathname === '/search' ? <>
+        {title ? <>
+          <button aria-label="Kembali" className="grid size-11 place-items-center text-[#144b3d]"
+            onClick={() => window.history.length > 1 ? router.back() : router.replace('/')}>
+            <ArrowLeft size={22} />
+          </button>
+          <span className="flex-1 font-bold text-[#183e32]">{title}</span>
+          <Link href="/" aria-label="Beranda BMA"><img src="/images/logo-bma.png" alt="BMA" className="h-7 w-auto max-w-20 object-contain" /></Link>
+        </> : pathname === '/search' ? <>
           <button aria-label="Kembali" className="grid size-11 place-items-center text-[#144b3d]"
             onClick={() => window.history.length > 1 ? router.back() : router.replace('/')}>
             <ArrowLeft size={22} />
