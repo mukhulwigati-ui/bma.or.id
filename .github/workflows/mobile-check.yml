@@ -24,3 +24,4 @@ jobs:
           node-version: 22
       - run: npm ci --legacy-peer-deps --no-audit --no-fund
       - run: npm run build
+      - run: git diff --check HEAD
