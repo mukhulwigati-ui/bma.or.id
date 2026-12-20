@@ -26,10 +26,12 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --legacy-peer-deps --no-audit --no-fund
+      - name: Build unmodified production source
+        run: npm run build
       - name: Use isolated GROQ documents and simulate authenticated reactions on the runner only
         run: |
-          mkdir -p app/qa-donor
-          cat > app/qa-donor/page.tsx <<'TS'
+          mkdir -p app/campaign/qa-donor
+          cat > app/campaign/qa-donor/page.tsx <<'TS'
           import CampaignDetailClient from '@/components/CampaignDetailClient';
           export default function Test(){return <CampaignDetailClient slug="qa" referral={null}/>}
           TS
@@ -126,10 +128,10 @@ jobs:
               await page.route('**/api/views**',r=>r.fulfill({json:{views:1}}));
               let submission;
               await page.route('**/api/checkout',r=>{submission=r.request().postDataJSON();return r.fulfill({json:{success:true,orderId:'bank',paymentUrl:host+'/payment?order_id=bank'}})});
-              await goto('/qa-donor#doa');await visible('Semoga sehat selalu.');
+              await goto('/campaign/qa-donor#doa');await visible('Semoga sehat selalu.');
               await page.getByRole('button',{name:/Aamiin/}).click();await visible('Masuk untuk mengamini');
               for(const allow of [false,true]){
-                await goto('/qa-donor');await click('Donasi Sekarang');await click('Lanjutkan');await click('QRIS');
+                await goto('/campaign/qa-donor');await click('Donasi Sekarang');await click('Lanjutkan');await click('QRIS');
                 await page.getByLabel('Nomor WhatsApp',{exact:true}).fill('081234567890');
                 const input=page.locator('#donor-prayer');
                 await input.fill('https://example.invalid');await page.getByRole('checkbox',{name:/Saya setuju/}).check();
