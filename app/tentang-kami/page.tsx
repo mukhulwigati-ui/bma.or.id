@@ -1,25 +1,6 @@
-// app/tentang-kami/page.tsx
-import React from 'react';
-import type { Metadata } from 'next';
 import Link from 'next/link';
-import {
-  ArrowRight,
-  BookOpenCheck,
-  Building2,
-  CheckCircle2,
-  HandHeart,
-  HeartHandshake,
-  ShieldCheck,
-  Sparkles,
-  Target,
-  UsersRound,
-} from 'lucide-react';
-
-const SITE_NAME = 'Baitul Maal Al Muttaqin';
-const SITE_SHORT_NAME = 'BMA';
-const SITE_DOMAIN = 'bma.or.id';
-const SITE_LOCATION = 'Jepara';
-const SITE_REGION = 'Jawa Tengah';
+import type { Metadata } from 'next';
+import { ArrowRight, BookOpen, ChevronDown, ChevronRight, HandHeart, HeartHandshake, MapPin, ShieldCheck } from 'lucide-react';
 
 export const metadata: Metadata = {
   title: 'Tentang Kami | Baitul Maal Al Muttaqin Jepara',
@@ -42,479 +23,76 @@ export const metadata: Metadata = {
   },
 };
 
+const focus = [
+  {icon:HandHeart, title:'Zakat, infak, sedekah, dan wakaf', text:'Memudahkan Anda menunaikan zakat dan memilih program yang ingin didukung.'},
+  {icon:BookOpen, title:'Pendidikan dan dakwah', text:'Mendukung kegiatan belajar santri dan pendidikan masyarakat.'},
+  {icon:HeartHandshake, title:'Sosial dan kemanusiaan', text:'Menggalang bantuan bagi keluarga dan masyarakat yang membutuhkan.'},
+];
+
+function Landscape() {
+  return <svg viewBox="0 0 480 125" aria-hidden="true" className="block w-full">
+    <circle cx="344" cy="68" r="55" fill="#ffdb89"/>
+    <path d="M0 75Q90 15 205 71T480 52V125H0" fill="#a9daca"/>
+    <path d="M0 102Q120 45 269 96Q372 56 480 68V125H0" fill="#61b09c"/>
+    <g fill="#207f6d">
+      <path d="M257 110V70H337V110ZM259 70C244 48 283 42 298 21C310 42 351 48 335 70Z"/>
+      <path d="M224 102V40H239V102ZM221 40Q220 32 232 18Q244 32 242 40ZM356 100V52H370V100ZM353 52Q352 44 363 30Q375 44 373 52Z"/>
+      <path d="M124 106V84L157 62L190 84V106ZM386 99V77L418 56L450 77V99Z"/>
+    </g>
+    <path d="M284 106V91Q284 81 297 77Q310 81 310 91V106ZM266 96V81H274V96ZM320 96V81H328V96Z" fill="#ffe7ad"/>
+    <path d="M0 74Q104 78 169 97T363 93Q432 73 480 89V125H0" fill="#105644"/>
+    <path d="M88 38q8-3 14 5q2-9 13-10M165 24q6-2 10 4q3-7 10-8" fill="none" stroke="#207f6d" strokeWidth="2.5" strokeLinecap="round"/>
+  </svg>;
+}
+
 export default function TentangKamiPage() {
-  return (
-    <div className="min-h-screen bg-white pb-28">
-      <div className="w-full bma-shell-width mx-auto">
-
-        {/* =====================================================
-            PREMIUM HERO
-        ====================================================== */}
-        <section className="bg-[#073f2e]">
-
-          <div className="relative z-10 p-6 sm:p-7">
-
-            <div className="flex items-start justify-between gap-4">
-
-              <div className="flex items-center gap-3">
-
-                <div className="w-12 h-12 shrink-0 bg-transparent flex items-center justify-center ">
-                  <Building2 className="w-5 h-5 text-[#d7b66a]" />
-                </div>
-
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#d7b66a]">
-                    Profil {SITE_SHORT_NAME}
-                  </p>
-
-                  <h1 className="mt-1 text-[18px] font-bold tracking-tight text-white">
-                    Tentang Kami
-                  </h1>
-                </div>
-
-              </div>
-
-              <div className="inline-flex shrink-0 items-center gap-1.5  px-2.5 py-1.5">
-                <ShieldCheck className="w-3 h-3 text-[#d7b66a]" />
-
-                <span className="text-xs font-bold uppercase tracking-wider text-[#e7d5a4]">
-                  Jepara
-                </span>
-              </div>
-
-            </div>
-
-            <div className="mt-7">
-
-              <div className="inline-flex items-center gap-2  px-3 py-1.5">
-
-                <span className="w-1.5 h-1.5 rounded-full bg-[#d7b66a]" />
-
-                <span className="text-xs font-bold uppercase tracking-[0.17em] text-[#e7d5a4]">
-                  Amanah • Peduli • Berkelanjutan
-                </span>
-
-              </div>
-
-              <h2 className="mt-4 text-[24px] sm:text-[27px] leading-[1.22] font-bold tracking-tight text-white">
-                Menghubungkan Amanah,
-                <br />
-                Menghadirkan Manfaat.
-              </h2>
-
-              <p className="mt-4 text-sm sm:text-sm leading-[1.85] text-slate-300">
-                Baitul Maal Al Muttaqin hadir sebagai jembatan kebaikan
-                untuk membantu masyarakat menunaikan zakat, infak,
-                sedekah, wakaf, serta mendukung berbagai program sosial,
-                pendidikan, dakwah, dan kemanusiaan.
-              </p>
-
-            </div>
-
-            <div className="mt-5 flex items-center gap-1.5">
-
-              <ShieldCheck className="w-3 h-3 text-[#d7b66a]" />
-
-              <span className="text-xs font-semibold uppercase tracking-[0.15em] text-[#e7d5a4]">
-                {SITE_DOMAIN} • {SITE_LOCATION}, {SITE_REGION}
-              </span>
-
-            </div>
-
-          </div>
-
-          <div className="h-[3px] bg-gradient-to-r from-[#a37c32] via-[#e0c37e] to-[#a37c32]" />
-
-        </section>
-
-        {/* =====================================================
-            WHO WE ARE
-        ====================================================== */}
-        <section className="border-b border-slate-200 px-5 py-6 bg-white">
-
-          <div className="relative z-10">
-
-            <div className="flex items-center gap-3">
-
-              <div className="w-10 h-10 bg-transparent flex items-center justify-center">
-                <HeartHandshake className="w-4 h-4 text-[#a37c32]" />
-              </div>
-
-              <div>
-                <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-600">
-                  Mengenal BMA
-                </p>
-
-                <h2 className="mt-0.5 text-lg font-bold text-[#073f2e]">
-                  Siapa Kami?
-                </h2>
-              </div>
-
-            </div>
-
-            <p className="mt-4 text-sm leading-[1.85] text-slate-700">
-              <strong className="font-bold text-slate-700">
-                {SITE_NAME}
-              </strong>{' '}
-              adalah lembaga yang berpusat di Jepara dan berkhidmat
-              dalam menghimpun serta menyalurkan berbagai bentuk
-              dana kebajikan untuk menghadirkan manfaat bagi umat
-              dan masyarakat.
-            </p>
-
-            <p className="mt-3 text-sm leading-[1.85] text-slate-700">
-              Melalui {SITE_DOMAIN}, kami berupaya menghadirkan
-              layanan digital yang memudahkan masyarakat untuk
-              berpartisipasi dalam program zakat, infak, sedekah,
-              wakaf, pendidikan, dakwah, sosial, dan kemanusiaan
-              secara lebih praktis dan terstruktur.
-            </p>
-
-            <p className="mt-3 text-sm leading-[1.85] text-slate-700">
-              Pemanfaatan teknologi menjadi bagian dari ikhtiar kami
-              untuk meningkatkan kualitas pelayanan, pencatatan
-              transaksi, penyampaian informasi, serta transparansi
-              pelaksanaan program kepada para donatur.
-            </p>
-
-          </div>
-
-        </section>
-
-        {/* =====================================================
-            FOCUS AREAS
-        ====================================================== */}
-        <section className="border-b border-slate-200 px-5 py-6 bg-white">
-
-          <div className="flex items-center gap-3">
-
-            <div className="w-10 h-10 bg-transparent flex items-center justify-center">
-              <Sparkles className="w-4 h-4 text-[#a37c32]" />
-            </div>
-
-            <div>
-              <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-600">
-                Bidang Khidmat
-              </p>
-
-              <h2 className="mt-0.5 text-lg font-bold text-[#073f2e]">
-                Program Kebaikan BMA
-              </h2>
-            </div>
-
-          </div>
-
-          <div className="mt-4 grid grid-cols-1 divide-y divide-slate-200">
-
-            {[
-              {
-                title: 'Zakat',
-                desc: 'Mendukung kemudahan penunaian zakat.',
-                icon: HandHeart,
-              },
-              {
-                title: 'Infak & Sedekah',
-                desc: 'Menguatkan berbagai gerakan sosial.',
-                icon: HeartHandshake,
-              },
-              {
-                title: 'Pendidikan',
-                desc: 'Mendukung santri dan pendidikan umat.',
-                icon: BookOpenCheck,
-              },
-              {
-                title: 'Kemanusiaan',
-                desc: 'Membantu masyarakat yang membutuhkan.',
-                icon: UsersRound,
-              },
-            ].map((item) => {
-              const Icon = item.icon;
-
-              return (
-                <div
-                  key={item.title}
-                  className="py-3"
-                >
-
-                  <div className="w-8 h-8 bg-transparent flex items-center justify-center">
-                    <Icon className="w-3.5 h-3.5 text-[#a37c32]" />
-                  </div>
-
-                  <h3 className="mt-3 text-sm font-bold text-[#073f2e]">
-                    {item.title}
-                  </h3>
-
-                  <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                    {item.desc}
-                  </p>
-
-                </div>
-              );
-            })}
-
-          </div>
-
-        </section>
-
-        {/* =====================================================
-            VISION
-        ====================================================== */}
-        <section className="border-b border-slate-200 px-5 py-6 bg-white">
-
-          <div className="relative z-10">
-
-            <div className="flex items-center gap-3">
-
-              <div className="w-10 h-10 bg-transparent flex items-center justify-center">
-                <Target className="w-4 h-4 text-[#d7b66a]" />
-              </div>
-
-              <div>
-                <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#87651f]">
-                  Arah Gerak
-                </p>
-
-                <h2 className="mt-0.5 text-lg font-bold text-[#073f2e]">
-                  Visi Kami
-                </h2>
-              </div>
-
-            </div>
-
-            <p className="mt-4 text-sm leading-[1.85] text-slate-700">
-              Menjadi lembaga yang amanah, profesional, dan
-              berkelanjutan dalam mengelola potensi zakat, infak,
-              sedekah, wakaf, serta gerakan sosial untuk menghadirkan
-              manfaat yang lebih luas bagi umat dan masyarakat.
-            </p>
-
-          </div>
-
-        </section>
-
-        {/* =====================================================
-            MISSION
-        ====================================================== */}
-        <section className="border-b border-slate-200 px-5 py-6 bg-white">
-
-          <div className="flex items-center gap-3">
-
-            <div className="w-10 h-10 bg-transparent flex items-center justify-center">
-              <CheckCircle2 className="w-4 h-4 text-[#a37c32]" />
-            </div>
-
-            <div>
-              <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-600">
-                Ikhtiar Kami
-              </p>
-
-              <h2 className="mt-0.5 text-lg font-bold text-[#073f2e]">
-                Misi Baitul Maal Al Muttaqin
-              </h2>
-            </div>
-
-          </div>
-
-          <div className="mt-5 space-y-3">
-
-            {[
-              'Memberikan kemudahan kepada masyarakat dalam menunaikan zakat, infak, sedekah, wakaf, dan donasi melalui layanan yang mudah diakses.',
-              'Mengembangkan program sosial, pendidikan, dakwah, dan kemanusiaan yang relevan dengan kebutuhan masyarakat.',
-              'Meningkatkan kualitas pencatatan, pengelolaan, dan informasi penyaluran dana secara tertib dan transparan.',
-              'Mendorong budaya kepedulian, gotong royong, serta keberlanjutan gerakan kebaikan di tengah masyarakat.',
-              'Memanfaatkan teknologi digital untuk meningkatkan kualitas pelayanan kepada donatur dan penerima manfaat.',
-            ].map((item, index) => (
-              <div
-                key={item}
-                className="flex items-start gap-3 rounded-2xl border border-slate-100 bg-[#fafaf8] p-3.5"
-              >
-
-                <div className="w-6 h-6 shrink-0 bg-transparent flex items-center justify-center">
-                  <span className="text-xs font-black text-[#a37c32]">
-                    {index + 1}
-                  </span>
-                </div>
-
-                <p className="text-sm leading-[1.75] text-slate-700">
-                  {item}
-                </p>
-
-              </div>
-            ))}
-
-          </div>
-
-        </section>
-
-        {/* =====================================================
-            VALUES
-        ====================================================== */}
-        <section className="border-b border-slate-200 px-5 py-6 bg-white">
-
-          <div className="pb-4 border-b border-slate-100">
-
-            <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-600">
-              Nilai Dasar
-            </p>
-
-            <h2 className="mt-1 text-lg font-bold text-[#073f2e]">
-              Prinsip dalam Menjalankan Amanah
-            </h2>
-
-          </div>
-
-          <div className="divide-y divide-slate-100">
-
-            {[
-              {
-                number: '01',
-                title: 'Amanah',
-                description:
-                  'Menjaga setiap titipan masyarakat dengan tanggung jawab dan kehati-hatian.',
-              },
-              {
-                number: '02',
-                title: 'Transparan',
-                description:
-                  'Mendorong pencatatan dan penyampaian informasi program secara terbuka dan terstruktur.',
-              },
-              {
-                number: '03',
-                title: 'Profesional',
-                description:
-                  'Mengembangkan pelayanan dan tata kelola yang rapi, responsif, dan terus ditingkatkan.',
-              },
-              {
-                number: '04',
-                title: 'Berkelanjutan',
-                description:
-                  'Mendorong program yang tidak hanya membantu sesaat, tetapi berupaya menghadirkan dampak jangka panjang.',
-              },
-            ].map((item) => (
-              <div
-                key={item.number}
-                className="py-4 flex items-start gap-3"
-              >
-
-                <span className="text-xs font-black tracking-wider text-[#a37c32]">
-                  {item.number}.
-                </span>
-
-                <div>
-                  <h3 className="text-sm font-bold text-[#073f2e]">
-                    {item.title}
-                  </h3>
-
-                  <p className="mt-1 text-sm leading-relaxed text-slate-700">
-                    {item.description}
-                  </p>
-                </div>
-
-              </div>
-            ))}
-
-          </div>
-
-        </section>
-
-        {/* =====================================================
-            LEGAL / GOVERNANCE INFO
-        ====================================================== */}
-        <section className="border-b border-slate-200 px-5 py-6 bg-white">
-
-          <div className="flex items-start gap-3">
-
-            <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-[#a37c32]" />
-
-            <div>
-
-              <p className="text-sm font-bold text-[#073f2e]">
-                Tata Kelola & Kelembagaan
-              </p>
-
-              <p className="mt-1 text-xs leading-relaxed text-slate-700">
-                Baitul Maal Al Muttaqin berupaya menjalankan kegiatan
-                penghimpunan, pengelolaan, dan penyaluran program
-                berdasarkan tata kelola internal, prinsip amanah,
-                transparansi, serta ketentuan yang berlaku.
-              </p>
-
-              <p className="mt-2 text-xs leading-relaxed text-slate-700">
-                Informasi legalitas, struktur pengelola, atau dokumen
-                kelembagaan dapat ditampilkan lebih lengkap apabila
-                telah tersedia pada kanal resmi {SITE_DOMAIN}.
-              </p>
-
-            </div>
-
-          </div>
-
-        </section>
-
-        {/* =====================================================
-            CTA
-        ====================================================== */}
-        <section className="bg-[#073f2e] px-5 py-7 text-center">
-
-          <div className="relative z-10">
-
-            <div className="w-12 h-12 bg-transparent flex items-center justify-center mx-auto">
-              <HandHeart className="w-5 h-5 text-[#d7b66a]" />
-            </div>
-
-            <p className="mt-4 text-xs font-bold uppercase tracking-[0.18em] text-[#d7b66a]">
-              Bersama dalam Kebaikan
-            </p>
-
-            <h2 className="mt-1.5 text-xl font-bold text-white">
-              Mari Hadirkan Manfaat Bersama
-            </h2>
-
-            <p className="mt-3 text-sm leading-[1.8] text-slate-300">
-              Dukungan Anda menjadi bagian dari ikhtiar untuk
-              memperluas manfaat bagi masyarakat melalui berbagai
-              program Baitul Maal Al Muttaqin.
-            </p>
-
-            <div className="mt-5 grid grid-cols-1 gap-2.5">
-
-              <Link
-                href="/program"
-                className="w-full inline-flex items-center justify-center gap-2 rounded-md bg-[#d7b66a] hover:bg-[#c8a658] text-[#073f2e] font-bold text-sm uppercase tracking-[0.15em] py-3.5 transition"
-              >
-                Lihat Program Kebaikan
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
-
-              <Link
-                href="/kontak"
-                className="w-full inline-flex items-center justify-center rounded-md border border-white/15 bg-white/8 hover:bg-white/15 text-white font-bold text-sm uppercase tracking-[0.15em] py-3.5 transition"
-              >
-                Hubungi BMA
-              </Link>
-
-            </div>
-
-          </div>
-
-        </section>
-
-        {/* =====================================================
-            BRAND FOOTER
-        ====================================================== */}
-        <div className="px-5 py-5 text-center">
-
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-600">
-            {SITE_NAME}
-          </p>
-
-          <p className="mt-1 text-xs text-slate-600">
-            {SITE_DOMAIN} • {SITE_LOCATION}, {SITE_REGION}
-          </p>
-
-        </div>
-
+  return <main className="bg-white pb-6 text-[#183e32]">
+    <section className="bg-[#e6f7ef]">
+      <div className="px-5 pt-6">
+        <p className="flex items-center gap-1 text-[14px] font-semibold text-[#076852]"><MapPin size={16}/> Jepara, Jawa Tengah</p>
+        <h1 className="mt-3 text-[26px] font-bold leading-tight tracking-tight">Baitul Maal Al Muttaqin</h1>
+        <p className="mt-3 text-[16px] leading-relaxed">Dari ruang belajar santri hingga rumah keluarga yang membutuhkan, BMA menyalurkan zakat, infak, sedekah, dan wakaf yang Anda titipkan.</p>
       </div>
-    </div>
-  );
+      <Landscape/>
+      <Link href="/program" className="flex min-h-12 items-center justify-between bg-[#105644] px-5 pb-3 font-semibold text-white">
+        Jelajahi program BMA <ArrowRight size={20}/>
+      </Link>
+    </section>
+    <section className="px-5 py-6">
+      <h2 className="text-xl font-bold">Bidang yang kami dukung</h2>
+      <ul className="mt-5 space-y-5">
+        {focus.map(({icon:Icon,title,text})=><li key={title} className="flex items-start gap-3">
+          <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-[#edf8f3] text-[#087b65]"><Icon size={23}/></span>
+          <div><h3 className="font-bold">{title}</h3><p className="mt-1 text-[15px] leading-relaxed text-slate-600">{text}</p></div>
+        </li>)}
+      </ul>
+    </section>
+    <section className="mx-4 rounded-2xl bg-[#fff7e4] p-5">
+      <h2 className="flex items-center gap-2 text-lg font-bold"><ShieldCheck size={23} className="shrink-0 text-[#946315]"/>Transparansi dana</h2>
+      <p className="mt-2 text-[15px] leading-relaxed text-slate-700">Ke mana donasi Anda disalurkan? Baca laporan yang sudah diterbitkan di BMA Amanah untuk mengikuti pelaksanaan program.</p>
+      <Link href="/amanah" prefetch={false} className="mt-4 flex items-center justify-center gap-2 rounded-xl bg-[#087b65] py-3 text-[15px] font-bold text-white">Lihat laporan penyaluran <ArrowRight size={17}/></Link>
+    </section>
+    <section className="px-5 pt-6">
+      <h2 className="mb-2 text-xl font-bold">Mengenal BMA</h2>
+      <details className="group border-b border-stone-100">
+        <summary className="flex cursor-pointer list-none items-center justify-between py-4 font-semibold [&::-webkit-details-marker]:hidden">Visi dan misi <ChevronDown size={19} className="group-open:rotate-180"/></summary>
+        <p className="text-[15px] leading-relaxed text-slate-600">Visi kami adalah menjadi lembaga yang amanah dan profesional dalam mengelola dana umat agar manfaatnya terus dirasakan masyarakat.</p>
+        <ul className="my-4 list-disc space-y-2 pl-5 text-[15px] text-slate-600">
+          <li>Memudahkan masyarakat berdonasi melalui layanan digital.</li>
+          <li>Mengembangkan program sesuai kebutuhan penerima manfaat.</li>
+          <li>Mencatat transaksi dan menyampaikan informasi penyaluran secara terbuka.</li>
+          <li>Menumbuhkan budaya gotong royong dan kepedulian.</li>
+        </ul>
+      </details>
+      <details className="group border-b border-stone-100">
+        <summary className="flex cursor-pointer list-none items-center justify-between py-4 font-semibold [&::-webkit-details-marker]:hidden">Tata kelola dan legalitas <ChevronDown size={19} className="group-open:rotate-180"/></summary>
+        <p className="text-[15px] leading-relaxed text-slate-600">BMA berupaya menjaga setiap titipan melalui pencatatan donasi dan pelaporan kegiatan. Untuk informasi tentang pengelola atau dokumen legalitas lembaga, silakan hubungi tim BMA.</p>
+        <Link href="/kontak" className="inline-flex items-center gap-1 py-3 font-semibold text-[#087b65]">Hubungi BMA <ArrowRight size={16}/></Link>
+      </details>
+      <nav aria-label="Tautan BMA" className="divide-y divide-stone-100">
+        {[['/news','Berita BMA'],['/bantuan','Pusat Bantuan'],['/kontak','Kontak BMA'],['/kebijakan-privasi','Kebijakan Privasi'],['/syarat-ketentuan','Syarat dan Ketentuan']].map(([href,label])=>
+          <Link key={href} href={href} prefetch={false} className="flex items-center justify-between py-4 font-semibold">{label}<ChevronRight size={18}/></Link>)}
+      </nav>
+    </section>
+  </main>;
 }
