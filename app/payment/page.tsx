@@ -1,3 +1,4 @@
+import CopyPayment from './CopyPayment';
 import AdminConfirmation from "./AdminConfirmation";
 import { readRealtime as sanity } from '@/lib/sanity-read';
 import { notFound } from "next/navigation";
@@ -138,7 +139,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 
 function Card({ children }: { children: React.ReactNode }) {
   return (
-    <div className="rounded-3xl bg-white p-6 shadow-sm ring-1 ring-black/5">
+    <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
       {children}
     </div>
   );
@@ -341,9 +342,10 @@ export default async function PaymentPage({
         {/* Nominal: yang paling penting, di paling atas */}
         <div className="text-center">
           <p className="text-sm text-[#667085]">Total pembayaran</p>
-          <p className="mt-1 break-words text-4xl font-bold tabular-nums tracking-tight text-[#0E3B2B]">
+          <p className="mt-1 break-words text-[clamp(22px,6vw,32px)] font-bold tabular-nums tracking-tight text-[#0E3B2B]">
             {formatRupiah(total)}
           </p>
+          {total > 0 && <CopyPayment label="Salin nominal" value={String(total)} />}
           {isQris && !useStaticQris && (
             <p className="mt-2 text-xs text-[#667085]">
               Bayar tepat sesuai nominal ini.
@@ -414,6 +416,7 @@ export default async function PaymentPage({
                   <dt className="text-xs text-[#667085]">Nomor rekening</dt>
                   <dd className="mt-0.5 break-all text-xl font-bold tabular-nums tracking-wide text-[#101828]">
                     {bank.accountNumber}
+                    <div><CopyPayment label="Salin nomor rekening" value={String(bank.accountNumber)} /></div>
                   </dd>
                 </div>
                 <div>

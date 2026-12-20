@@ -10,7 +10,7 @@ import {
   Copy,
   Check,
   MessageCircle,
-  Eye,
+  Eye, ChevronRight, Landmark, QrCode, X, Users, CalendarDays,
 } from 'lucide-react';
 
 import { supabase } from '@/lib/supabase/client';
@@ -104,6 +104,11 @@ function normalizeSlug(value: unknown): string {
 
 function cleanPhoneNumber(value: unknown): string {
   return String(value || '').replace(/[^0-9]/g, '');
+}
+
+function validPhone(value: unknown) {
+  const length = cleanPhoneNumber(value).length;
+  return length >= 9 && length <= 15;
 }
 
 function getErrorMessage(error: unknown, fallback: string) {
@@ -220,30 +225,30 @@ function DetailHeader({
   };
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-emerald-900 bg-emerald-950 text-white shadow-sm">
+    <header className="sticky top-0 z-50 w-full border-b border-stone-100 bg-white text-[#164638]">
       <div className="mx-auto flex h-14 w-full bma-shell-width items-center justify-between px-4">
         <button
           type="button"
           onClick={handleBack}
-          className="relative z-[60] flex cursor-pointer items-center justify-center rounded-lg border border-white/30 p-2 transition-colors hover:bg-white/10"
+          className="relative z-[60] flex cursor-pointer items-center justify-center rounded-full p-3 hover:bg-emerald-50"
           aria-label="Kembali"
           title="Kembali"
         >
-          <ArrowLeft className="pointer-events-none h-5 w-5 text-white" />
+          <ArrowLeft className="pointer-events-none h-5 w-5" />
         </button>
 
-        <h1 className="min-w-0 flex-1 text-center truncate text-sm font-bold tracking-tight sm:max-w-[280px] sm:text-base">
+        <span className="min-w-0 flex-1 text-center truncate text-sm font-bold tracking-tight sm:max-w-[280px] sm:text-base">
           {title}
-        </h1>
+        </span>
 
         <button
           type="button"
           onClick={onOpenShare}
-          className="relative z-[60] flex cursor-pointer items-center justify-center rounded-lg border border-white/30 p-2 transition-colors hover:bg-white/10"
+          className="relative z-[60] flex cursor-pointer items-center justify-center rounded-full p-3 hover:bg-emerald-50"
           aria-label="Bagikan"
           title="Bagikan"
         >
-          <Share2 className="pointer-events-none h-5 w-5 text-white" />
+          <Share2 className="pointer-events-none h-5 w-5" />
         </button>
       </div>
     </header>
@@ -418,6 +423,8 @@ function EmbeddedZakatCalculator({
 // ===================================================================
 
 interface DonationFormFieldsProps {
+  title: string;
+  onClose: () => void;
   profile: any;
   setProfile: React.Dispatch<React.SetStateAction<any>>;
   amount: string;
@@ -442,6 +449,7 @@ interface DonationFormFieldsProps {
 }
 
 function DonationFormFields({
+  title, onClose,
   profile,
   setProfile,
   amount,
@@ -461,177 +469,112 @@ function DonationFormFields({
   const cleanAmountNum =
     Number(String(amount || '').replace(/[^0-9]/g, '')) || 0;
 
-  const hasPhone = Boolean(
-    profile?.phone &&
-    cleanPhoneNumber(profile.phone).length >= 9
-  );
+  const [step,setStep] = useState<1|2|3>(1);
+  const dialog = React.useRef<HTMLDialogElement>(null);
+  const body = React.useRef<HTMLDivElement>(null);
+  const heading = React.useRef<HTMLHeadingElement>(null);
+  const busy = submitting || savingPhone;
+  const valid = Number.isSafeInteger(cleanAmountNum) && cleanAmountNum >= 1000 && cleanAmountNum <= 1_000_000_000;
+  const hasPhone = validPhone(profile?.phone);
+  const phoneReady = hasPhone || (isLoggedIn && validPhone(inlinePhone));
+  const methods = [
+    {id:'qris', label:'QRIS', note:'Pindai dengan aplikasi bank atau dompet digital'},
+    {id:'bri', label:'Bank BRI', note:'Transfer bank'},
+    {id:'bsi', label:'Bank BSI', note:'Transfer bank'},
+  ] as const;
+  const selected = paymentMethod === 'qris' ? 'qris' : bankProvider;
+  const back = () => {
+    if (busy) return;
+    if (step === 1) onClose();
+    else setStep(step === 3 ? 2 : 1);
+  };
 
-  const isQris = paymentMethod === 'qris';
-  const isBriSelected = !isQris && bankProvider === 'bri';
-  const isBsiSelected = !isQris && bankProvider === 'bsi';
+  useEffect(() => {
+    const node = dialog.current!;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    node.showModal();
+    return () => {
+      node.close();
+      document.body.style.overflow = previous;
+    };
+  }, []);
+  useEffect(() => {
+    body.current?.scrollTo(0,0);
+    heading.current?.focus({preventScroll:true});
+  }, [step]);
 
   return (
-    <div className="space-y-4 text-left">
-      {/* NOMINAL DONASI */}
-      <div>
-        <label className="mb-2 block text-xs font-extrabold text-slate-900 sm:text-sm">
-          Pilih Nominal Donasi
-        </label>
-
-        <div className="grid grid-cols-3 gap-2">
-          {PRESET_AMOUNTS.map((value) => (
-            <button
-              key={value}
-              type="button"
-              disabled={submitting}
-              onClick={() => setAmount(formatRupiah(value))}
-              className={`cursor-pointer rounded-xl border px-2 py-3 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                cleanAmountNum === value
-                  ? 'border-emerald-900 bg-emerald-50 text-emerald-900 shadow-sm ring-1 ring-emerald-900'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              Rp {value >= 1000000
-                ? `${value / 1000000}jt`
-                : `${value / 1000}rb`}
-            </button>
-          ))}
+    <dialog ref={dialog} aria-labelledby="donation-heading"
+      onCancel={e => { e.preventDefault(); back(); }}
+      className="fixed inset-0 m-auto h-dvh max-h-dvh w-full max-w-[480px] bg-white text-[#183e32] backdrop:bg-black/40">
+      <div className="flex h-full flex-col">
+        <div className="flex shrink-0 items-center justify-between px-2 py-1.5">
+          <button type="button" aria-label="Kembali" disabled={busy} onClick={back} className="grid size-11 place-items-center"><ArrowLeft size={21}/></button>
+          <span className="text-[14px] font-semibold">Langkah {step} dari 3</span>
+          <button type="button" aria-label="Tutup formulir" disabled={busy} onClick={onClose} className="grid size-11 place-items-center"><X size={20}/></button>
         </div>
-      </div>
-
-      {/* NOMINAL MANUAL */}
-      <div>
-        <label className="mb-1 block text-xs font-semibold text-slate-600">
-          Masukkan Donasi Lainnya
-        </label>
-
-        <div className="relative flex items-center">
-          <span className="absolute left-3.5 text-sm font-bold text-slate-400">
-            Rp
-          </span>
-
-          <input
-            type="text"
-            inputMode="numeric"
-            disabled={submitting}
-            placeholder="Min. 1.000"
-            className="w-full rounded-xl border border-gray-300 bg-white py-2.5 pl-10 pr-3.5 text-sm font-bold text-slate-900 focus:outline-emerald-900 sm:text-base"
-            value={amount}
-            onChange={(e) => {
-              const raw = e.target.value.replace(/[^0-9]/g, '');
-
-              setAmount(
-                raw ? Number(raw).toLocaleString('id-ID') : ''
-              );
-            }}
-          />
-        </div>
-      </div>
-
-      {/* METODE PEMBAYARAN */}
-      <div>
-        <label className="mb-2 block text-xs font-extrabold text-slate-900 sm:text-sm">
-          Pilih Metode Pembayaran
-        </label>
-
-        <div className="grid grid-cols-3 gap-2">
-          <button
-            type="button"
-            disabled={submitting}
-            aria-pressed={isQris}
-            onClick={() => setPaymentMethod('qris')}
-            className={`cursor-pointer rounded-xl border p-3 text-center transition disabled:opacity-50 ${
-              isQris
-                ? 'border-emerald-800 bg-emerald-50 text-emerald-900 ring-1 ring-emerald-800'
-                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-            }`}
-          >
-            <span className="block text-sm font-extrabold">
-              QRIS
-            </span>
-
-            <span className="mt-1 block text-[10px]">
-              Scan QR
-            </span>
-          </button>
-
-          <button
-            type="button"
-            disabled={submitting}
-            aria-pressed={isBriSelected}
-            onClick={() => {
-              setBankProvider('bri');
-              setPaymentMethod('ewallet');
-            }}
-            className={`cursor-pointer rounded-xl border p-3 text-center transition disabled:opacity-50 ${
-              isBriSelected
-                ? 'border-emerald-800 bg-emerald-50 text-emerald-900 ring-1 ring-emerald-800'
-                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-            }`}
-          >
-            <span className="block text-sm font-extrabold">
-              BRI
-            </span>
-
-            <span className="mt-1 block text-[10px]">
-              Transfer bank
-            </span>
-          </button>
-
-          <button
-            type="button"
-            disabled={submitting}
-            aria-pressed={isBsiSelected}
-            onClick={() => {
-              setBankProvider('bsi');
-              setPaymentMethod('ewallet');
-            }}
-            className={`cursor-pointer rounded-xl border p-3 text-center transition disabled:opacity-50 ${
-              isBsiSelected
-                ? 'border-emerald-800 bg-emerald-50 text-emerald-900 ring-1 ring-emerald-800'
-                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-            }`}
-          >
-            <span className="block text-sm font-extrabold">
-              BSI
-            </span>
-
-            <span className="mt-1 block text-[10px]">
-              Transfer bank
-            </span>
-          </button>
-        </div>
-
-        {isQris && (
-          <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5">
-            <p className="text-sm font-extrabold text-emerald-950">
-              Pembayaran QRIS
-            </p>
-
-            <p className="mt-1 text-xs leading-relaxed text-slate-700">
-              Scan kode QR menggunakan aplikasi DANA, GoPay, OVO,
-              ShopeePay, LinkAja, atau mobile banking yang mendukung QRIS.
-            </p>
+        <div className="h-1 shrink-0 bg-[#edf4ef]"><div className="h-full bg-[#078063]" style={{width:step*100/3+'%'}}/></div>
+        <div ref={body} className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-5">
+          <div>
+            <p className="mb-1 break-words text-[14px] text-slate-600">{title}</p>
+            <h2 ref={heading} tabIndex={-1} id="donation-heading" className="text-xl font-bold outline-none">
+              {step === 1 ? 'Pilih nominal donasi' : step === 2 ? 'Pilih metode pembayaran' : 'Periksa donasi'}
+            </h2>
           </div>
-        )}
-
-        {!isQris && (
-          <div className="mt-3 rounded-xl border border-blue-200 bg-blue-50 p-3.5">
-            <p className="text-sm font-extrabold text-blue-950">
-              Transfer Bank {bankProvider.toUpperCase()}
-            </p>
-
-            <p className="mt-1 text-xs leading-relaxed text-slate-700">
-              Setelah melanjutkan, halaman pembayaran akan menampilkan
-              informasi rekening tujuan. Silakan transfer sesuai nominal
-              yang tertera pada halaman tersebut.
-            </p>
-          </div>
-        )}
-      </div>
-
-      <hr className="my-2 border-slate-100" />
-
+          {step === 1 ? <>
+            <div className="grid grid-cols-2 gap-3">
+              {PRESET_AMOUNTS.map(value => (
+                <button key={value} type="button" aria-pressed={cleanAmountNum === value}
+                  className="flex min-h-14 items-center justify-between rounded-xl border border-[#d5e4dc] px-3 text-[15px] font-semibold hover:bg-emerald-50 aria-pressed:border-emerald-700 aria-pressed:bg-emerald-50"
+                  onClick={() => {setAmount(formatRupiah(value));setStep(2);}}>
+                  Rp {formatRupiah(value)}<ChevronRight size={16} aria-hidden="true"/>
+                </button>
+              ))}
+            </div>
+            <div>
+              <label htmlFor="amount" className="mb-2 block font-semibold">Atau masukkan nominal lain</label>
+              <div className="flex items-center gap-3 rounded-xl border border-[#b8cfc4] px-4 focus-within:border-emerald-700">
+                <span className="font-bold text-[#087b65]">Rp</span>
+                <input id="amount" inputMode="numeric" enterKeyHint="next" placeholder="0" value={amount}
+                  aria-invalid={!valid} aria-describedby="amount-note"
+                  className="min-w-0 flex-1 py-4 font-bold text-slate-900 outline-none"
+                  onKeyDown={e=>{if (e.key==='Enter' && valid) {e.preventDefault();setStep(2);}}}
+                  onChange={e => {
+                    const raw = e.target.value.replace(/[^0-9]/g,'');
+                    setAmount(raw ? raw.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g,'.') : '');
+                  }}/>
+              </div>
+              <p id="amount-note" className={'mt-2 text-[13px] '+(valid?'text-slate-600':'text-red-700')}>Minimal Rp 1.000 dan maksimal Rp 1.000.000.000.</p>
+            </div>
+          </> : <>
+            <div className="divide-y divide-[#dbe9e1] rounded-xl bg-[#eff7f2] px-4">
+              <div className="flex items-center justify-between gap-2 py-3">
+                <div><p className="text-[13px] text-slate-600">Nominal donasi</p><strong className="break-words text-lg">Rp {formatRupiah(cleanAmountNum)}</strong></div>
+                <button aria-label="Ubah nominal" disabled={busy} onClick={()=>setStep(1)} className="py-2 text-[14px] font-semibold text-[#087b65]">Ubah</button>
+              </div>
+              {step === 3 && <div className="flex items-center justify-between gap-2 py-3">
+                <div><p className="text-[13px] text-slate-600">Metode pembayaran</p><strong>{selected==='qris'?'QRIS':'Transfer '+selected.toUpperCase()}</strong></div>
+                <button aria-label="Ubah metode" disabled={busy} onClick={()=>setStep(2)} className="py-2 text-[14px] font-semibold text-[#087b65]">Ubah</button>
+              </div>}
+            </div>
+            {step === 2 ? <div>
+              {methods.map(({id,label,note})=>{
+                const Icon = id==='qris' ? QrCode : Landmark;
+                return <button key={id} type="button" aria-label={label}
+                  className="flex w-full items-center gap-3 border-b border-stone-100 py-4 text-left hover:bg-emerald-50"
+                  onClick={()=>{
+                    if (id==='qris') setPaymentMethod('qris');
+                    else {setBankProvider(id);setPaymentMethod('ewallet');}
+                    setStep(3);
+                  }}>
+                  <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#eff7f2] text-[#087b65]"><Icon size={22}/></span>
+                  <span className="min-w-0 flex-1"><strong className="block">{label}</strong><span className="block text-[13px] text-slate-600">{note}</span></span>
+                  <ChevronRight size={18}/>
+                </button>;
+              })}
+            </div> : <>
+              <h3 className="font-semibold">Data donatur</h3>
       {/* PROFIL DONATUR */}
       {isLoggedIn ? (
         hasPhone ? (
@@ -665,7 +608,7 @@ function DonationFormFields({
 
             <div className="flex gap-2">
               <input
-                type="tel"
+                type="tel" aria-label="Nomor WhatsApp" autoComplete="tel"
                 inputMode="tel"
                 disabled={savingPhone || submitting}
                 placeholder="Contoh: 081234567890"
@@ -695,7 +638,7 @@ function DonationFormFields({
             <input
               type="text"
               disabled={submitting}
-              placeholder="Hamba Allah (Boleh Kosong)"
+              aria-label="Nama donatur" autoComplete="name" placeholder="Kosongkan untuk Hamba Allah"
               className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-slate-800"
               value={profile?.name || ''}
               onChange={(e) =>
@@ -713,7 +656,7 @@ function DonationFormFields({
             </label>
 
             <input
-              type="tel"
+              type="tel" aria-label="Nomor WhatsApp" autoComplete="tel"
               inputMode="tel"
               disabled={submitting}
               placeholder="Contoh: 081234567890"
@@ -730,23 +673,20 @@ function DonationFormFields({
         </div>
       )}
 
-      {/* TOMBOL BAYAR */}
-      <button
-        type="button"
-        onClick={handleDonate}
-        disabled={submitting || savingPhone}
-        className="mt-3 flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#e91e63] py-4 text-sm font-extrabold uppercase tracking-wider text-white shadow-md transition hover:bg-pink-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-gray-300 sm:text-base"
-      >
-        {submitting
-          ? 'Memproses Pembayaran...'
-          : 'DONASI SEKARANG'}
-      </button>
-
-      <p className="text-center text-[10px] leading-relaxed text-slate-400">
-        Pembayaran diproses melalui Casaku. Pastikan nominal dan
-        informasi donasi sudah benar sebelum melanjutkan.
-      </p>
-    </div>
+              {!phoneReady && <p role="status" className="text-[13px] text-slate-600">Masukkan nomor WhatsApp yang terdiri dari 9–15 angka untuk melanjutkan.</p>}
+              <p className="text-[14px] leading-relaxed text-slate-600">Tagihan dibuat melalui Casaku. {selected === 'qris' ? 'Pindai kode QR di halaman pembayaran.' : 'Transfer sesuai total dan rekening yang tertera di halaman pembayaran.'}</p>
+            </>}
+          </>}
+        </div>
+        {step !== 2 && <div className="shrink-0 border-t border-stone-100 bg-white px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
+          <button key={step} type="button" disabled={busy || !valid || (step===3 && !phoneReady)}
+            onClick={step===1 ? ()=>setStep(2) : handleDonate}
+            className="min-h-12 w-full rounded-xl bg-[#087b65] px-3 py-3 font-bold text-white disabled:bg-slate-200 disabled:text-slate-600">
+            {step===1 ? 'Lanjutkan' : submitting ? 'Memproses…' : 'Buat tagihan'}
+          </button>
+        </div>}
+      </div>
+    </dialog>
   );
 }
 
@@ -968,7 +908,7 @@ export default function CampaignDetailClient({
       return;
     }
 
-    const activePhone = profile?.phone || inlinePhone;
+    const activePhone = validPhone(profile?.phone) ? profile.phone : isLoggedIn ? inlinePhone : '';
     const cleanPhone = cleanPhoneNumber(activePhone);
 
     if (
@@ -1385,7 +1325,7 @@ export default function CampaignDetailClient({
         <div className="space-y-4 bg-white px-4 pb-5">
 
           {/* GAMBAR */}
-          <div className="aspect-[16/10] -mx-4 overflow-hidden bg-gray-100">
+          <div className="aspect-[16/9] -mx-4 overflow-hidden bg-gray-100">
             {program.image ? (
               <img
                 src={program.image}
@@ -1411,58 +1351,58 @@ export default function CampaignDetailClient({
 
             <span>
               {loadingViews
-                ? 'Memuat views...'
+                ? 'Memuat tayangan…'
                 : `${formatViews(views)} kali dilihat`}
             </span>
           </div>
 
           </div>
-          {/* PROGRES DONASI */}
-          <div className="space-y-2 border-y border-emerald-100 py-4">
-            <p className="text-2xl font-bold text-emerald-900">
-              Rp {formatRupiah(currentCollected)}
-            </p>
-
-            <div className="grid grid-cols-2 gap-3 text-xs font-medium text-slate-600">
-              <span>
-                {rawTarget > 0 ? <>Terkumpul dari{' '}<strong className="text-slate-800">Rp {formatRupiah(rawTarget)}</strong></> : 'Target belum ditetapkan'}
-              </span>
-
-              <span>
-                {program.daysLeft
-                  ? `${program.daysLeft} hari lagi`
-                  : 'Batas waktu tidak tersedia'}
-              </span>
+          <section aria-label="Progres donasi" className="space-y-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-1">
+              <div>
+                <p className="text-[13px] text-slate-600">Dana terkumpul</p>
+                <strong className="text-2xl tabular-nums text-[#087b65]">Rp {formatRupiah(currentCollected)}</strong>
+              </div>
+              {rawTarget > 0 && <span className="text-[13px] text-slate-600">dari Rp {formatRupiah(rawTarget)}</span>}
             </div>
-
-            {rawTarget > 0 && <><div className="h-2 w-full overflow-hidden rounded-full bg-emerald-50">
-              <div
-                className="h-full bg-emerald-700 transition-all duration-500"
-                style={{
-                  width: `${percentage}%`,
-                }}
-              />
+            {rawTarget > 0 && <div role="progressbar" aria-label="Pencapaian target" aria-valuenow={Math.round(percentage)}
+                className="h-2 overflow-hidden rounded-full bg-[#e3eee7]">
+              <div className="h-full rounded-full bg-[#079b78]" style={{width:percentage+'%'}}/>
+            </div>}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-slate-600">
+              <span className="flex items-center gap-1"><Users size={16}/>{formatRupiah(donorCount)} donatur</span>
+              {rawTarget > 0 && <span>{percentage.toLocaleString('id-ID',{maximumFractionDigits:2})}% tercapai</span>}
+              {Number(program.daysLeft)>0 && <span className="flex items-center gap-1"><CalendarDays size={15}/>{program.daysLeft} hari lagi</span>}
             </div>
-
-            <p className="text-right text-[11px] font-semibold text-emerald-900">
-              {percentage.toLocaleString("id-ID", { maximumFractionDigits: 2 })}% tercapai
-            </p></>}
-          </div>
+          </section>
+          <section className="-mx-4 border-y-[7px] border-[#f2f5f3] px-4 py-4">
+            <h2 className="mb-3 font-bold text-[#163e32]">Pengelola program</h2>
+            <a href="/tentang-kami" className="flex items-center gap-3">
+              <span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#e5f5ec] text-[#087b65]"><Landmark size={22}/></span>
+              <span className="min-w-0 flex-1"><strong className="block text-[15px] text-slate-900">Baitul Maal Al Muttaqin</strong>
+                <span className="text-[13px] text-slate-600">Jepara · Tentang BMA</span></span><ChevronRight size={18}/>
+            </a>
+          </section>
 
           {/* TAB NAVIGATION */}
-          <div className="grid grid-cols-4 gap-0 border-b border-gray-200 text-slate-600">
+          <div className="sticky top-[57px] scroll-mt-[57px] z-20 flex justify-between gap-1 overflow-x-auto border-b border-gray-200 bg-white text-slate-600">
             {tabItems.map(([key, label]) => (
               <button
                 key={key}
                 type="button"
-                onClick={() => setActiveTab(key)}
-                className={`min-w-0 cursor-pointer border-b-2 px-0.5 py-3 font-semibold leading-tight transition ${
+                aria-pressed={activeTab===key}
+                onClick={event => {
+                  setActiveTab(key);
+                  const bar=event.currentTarget.parentElement;
+                  if (bar && bar.getBoundingClientRect().top < 60) bar.scrollIntoView({block:'start'});
+                }}
+                className={`shrink-0 cursor-pointer border-b-2 px-1 py-3 font-semibold leading-tight transition ${
                   activeTab === key
                     ? 'border-emerald-900 text-emerald-900'
                     : 'border-transparent'
                 }`}
               >
-                <span className="block text-[12px]">{label.split(" (")[0]}</span>{key !== "cerita" && <span className="mt-1 block text-[12px] tabular-nums">{label.match(/\((\d+)\)/)?.[1]}</span>}
+                <span className="block text-[13.5px]">{label.split(" (")[0]}</span>{key !== "cerita" && <span className="mt-1 block text-[13.5px] tabular-nums">{label.match(/\((\d+)\)/)?.[1]}</span>}
               </button>
             ))}
           </div>
@@ -1475,10 +1415,11 @@ export default function CampaignDetailClient({
               <div className="space-y-4">
                 {String(program.category || '').toUpperCase() === 'ZAKAT' && (
                   <EmbeddedZakatCalculator
-                    onApplyAmount={setAmount}
+                    onApplyAmount={value => {setAmount(value);setIsMobileFormOpen(true);}}
                   />
                 )}
 
+                <h2 className="text-lg font-bold text-[#163e32]">Tentang program</h2>
                 <div className="space-y-4 break-words text-base font-normal leading-relaxed text-slate-800 [&_img]:max-w-full [&_img]:h-auto">
                   {program.description ? (
                     typeof program.description === 'string' ? (
@@ -1641,12 +1582,11 @@ export default function CampaignDetailClient({
 
       {/* FLOATING BUTTON */}
       <div className="pointer-events-none fixed bottom-0 left-0 right-0 z-50 flex justify-center">
-        <div className="pointer-events-auto w-full bma-shell-width border-t border-gray-200 bg-white px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
-          <button
-            type="button"
-            onClick={() => setIsMobileFormOpen(true)}
-            className="w-full cursor-pointer rounded-lg bg-gradient-to-r from-[#b48b42] via-[#efd69a] to-[#b48b42] py-4 text-sm font-extrabold uppercase tracking-wide text-[#073f2e] transition-all hover:brightness-95 active:scale-[0.99] sm:text-base"
-          >
+        <div className="pointer-events-auto flex items-center gap-3 w-full bma-shell-width border-t border-gray-200 bg-white px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
+          <button type="button" aria-label="Bagikan program" onClick={()=>setIsShareModalOpen(true)}
+            className="grid size-12 shrink-0 place-items-center rounded-xl border border-[#b4d8cc] text-[#087b65]"><Share2 size={20}/></button>
+          <button type="button" onClick={() => setIsMobileFormOpen(true)}
+            className="h-12 flex-1 cursor-pointer rounded-xl bg-[#087b65] font-bold text-white hover:bg-[#075d4e]">
             Donasi Sekarang
           </button>
         </div>
@@ -1654,38 +1594,9 @@ export default function CampaignDetailClient({
 
       {/* MODAL DONASI */}
       {isMobileFormOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-3">
-          <button
-            type="button"
-            aria-label="Tutup formulir"
-            className="absolute inset-0 cursor-default"
-            onClick={() => {
-              if (!submitting) {
-                setIsMobileFormOpen(false);
-              }
-            }}
-          />
-
-          <div className="relative z-10 max-h-[90vh] w-full bma-shell-width space-y-4 overflow-y-auto rounded-t-2xl border border-gray-200 bg-white p-5 shadow-2xl sm:rounded-2xl">
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-              <h3 className="text-sm font-extrabold uppercase tracking-wide text-slate-900 sm:text-base">
-                Pilih Nominal dan Metode Donasi
-              </h3>
-
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() =>
-                  setIsMobileFormOpen(false)
-                }
-                className="cursor-pointer p-1 text-lg font-bold text-slate-400 hover:text-slate-600 disabled:opacity-40"
-                aria-label="Tutup"
-              >
-                ✕
-              </button>
-            </div>
-
-            <DonationFormFields
+        <DonationFormFields
+              title={program.title || 'Program Donasi'}
+              onClose={() => setIsMobileFormOpen(false)}
               profile={profile}
               setProfile={setProfile}
               amount={amount}
@@ -1702,8 +1613,6 @@ export default function CampaignDetailClient({
               setInlinePhone={setInlinePhone}
               savingPhone={savingPhone}
             />
-          </div>
-        </div>
       )}
 
       {/* MODAL SHARE */}
