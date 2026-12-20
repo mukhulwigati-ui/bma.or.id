@@ -1,0 +1,23 @@
+name: Campaign mobile check
+on:
+  push:
+    branches: [ui/campaign-flow-480]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --legacy-peer-deps --no-audit --no-fund
+      - name: Read bundled client component guide
+        run: |
+          doc=$(find node_modules/next/dist/docs -iname '*server-and-client-components*' | head -1)
+          test -n "$doc"
+          grep -A 7 'When to use\|use client.*directive' "$doc" | head -42
