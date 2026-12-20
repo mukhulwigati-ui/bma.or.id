@@ -1,0 +1,8 @@
+@media print {
+  .bma-public:has(.bma-privacy-document) .bma-header,
+  .bma-public:has(.bma-privacy-document) .bma-bottom-nav {
+    display: none;
+  }
+  .bma-privacy-document h2 { break-after: avoid; }
+  .bma-privacy-document p, .bma-privacy-document li { orphans: 3; widows: 3; }
+}

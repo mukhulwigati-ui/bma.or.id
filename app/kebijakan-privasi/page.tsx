@@ -1,21 +1,8 @@
-// app/kebijakan-privasi/page.tsx
-import React from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import {
-  ShieldCheck,
-  LockKeyhole,
-  Database,
-  UserRoundCheck,
-  ExternalLink,
-  Mail,
-  ArrowLeft,
-} from 'lucide-react';
-
-const SITE_NAME = 'Baitul Maal Al Muttaqin';
-const SITE_SHORT_NAME = 'BMA';
-const SITE_DOMAIN = 'bma.or.id';
-const SITE_LOCATION = 'Jepara';
+import { ArrowUp, ChevronRight, Mail, ShieldCheck } from 'lucide-react';
+import PrintPolicy from './PrintPolicy';
+import './policy.css';
 
 export const metadata: Metadata = {
   title: 'Kebijakan Privasi | Baitul Maal Al Muttaqin',
@@ -36,405 +23,84 @@ export const metadata: Metadata = {
   },
 };
 
+const sections = [
+  { id: 'informasi', title: 'Informasi yang Kami Kumpulkan', content: <>
+    <p>Saat Anda menggunakan atau melakukan transaksi melalui platform BMA, kami dapat mengumpulkan informasi yang Anda berikan secara sukarela, antara lain:</p>
+    <dl className="space-y-3">
+      <div><dt className="font-semibold text-[#183e32]">Identitas Pengguna</dt><dd>Nama lengkap, nama tampilan, atau pilihan identitas anonim seperti Hamba Allah.</dd></div>
+      <div><dt className="font-semibold text-[#183e32]">Informasi Kontak</dt><dd>Nomor WhatsApp, alamat email, atau data kontak lain yang digunakan untuk komunikasi dan kebutuhan layanan.</dd></div>
+      <div><dt className="font-semibold text-[#183e32]">Data Aktivitas & Transaksi</dt><dd>Detail transaksi, waktu transaksi, status pembayaran, program yang didukung, serta aktivitas terkait layanan digital.</dd></div>
+    </dl>
+  </> },
+  { id: 'penggunaan', title: 'Penggunaan Informasi', content: <>
+    <p>Informasi yang dikumpulkan dapat digunakan untuk:</p>
+    <ul className="list-disc space-y-2 pl-5 marker:text-[#087b65]">
+      <li>Memproses dan mencatat transaksi donasi secara tertib.</li>
+      <li>Menyediakan riwayat aktivitas dan layanan akun pengguna.</li>
+      <li>Mengirimkan konfirmasi, pemberitahuan, atau informasi penting terkait transaksi.</li>
+      <li>Membantu pelayanan dan penanganan kendala pengguna.</li>
+      <li>Meningkatkan keamanan, kualitas, dan kinerja layanan bma.or.id.</li>
+      <li>Menghasilkan statistik internal untuk evaluasi layanan dan program.</li>
+    </ul>
+  </> },
+  { id: 'keamanan', title: 'Keamanan & Penyimpanan Data', content: <>
+    <p>Kami menerapkan langkah-langkah keamanan yang wajar untuk membantu melindungi data pengguna dari akses tidak sah, perubahan, penyalahgunaan, pengungkapan, atau kehilangan.</p>
+    <p>Akses terhadap data dibatasi sesuai kebutuhan operasional dan hanya diberikan kepada pihak yang memiliki kewenangan dalam pengelolaan layanan.</p>
+    <p>Meskipun kami berupaya menerapkan perlindungan yang memadai, tidak ada sistem digital yang dapat menjamin keamanan absolut terhadap seluruh risiko teknologi.</p>
+  </> },
+  { id: 'pihak-ketiga', title: 'Pihak Ketiga', content: <>
+    <p>Kami tidak menjual atau memperdagangkan data pribadi pengguna untuk kepentingan komersial pihak lain.</p>
+    <p>Dalam menjalankan layanan, data tertentu dapat diproses oleh penyedia layanan teknologi yang diperlukan, seperti sistem pembayaran, penyimpanan data, autentikasi, atau layanan infrastruktur digital, sepanjang diperlukan untuk penyelenggaraan layanan.</p>
+  </> },
+  { id: 'hak-pengguna', title: 'Hak Pengguna', content: <>
+    <p>Pengguna dapat menghubungi kami untuk meminta informasi, memperbarui data, memperbaiki informasi yang tidak tepat, atau mengajukan permintaan penghapusan data sesuai ketentuan dan kebutuhan administratif yang berlaku.</p>
+  </> },
+];
+
 export default function KebijakanPrivasiPage() {
-  return (
-    <main className="min-h-screen bg-[#f8f8f6] text-slate-900 pb-28 pt-2 flex justify-center">
-      <div className="w-full bma-shell-width space-y-3 px-0">
-
-        {/* =====================================================
-            PREMIUM HEADER
-        ===================================================== */}
-        <section className="relative overflow-hidden bg-[#073f2e] shadow-[0_4px_20px_rgba(7,63,46,0.12)] border-y border-[#073f2e]/20">
-          <div className="absolute -right-16 -top-16 w-48 h-48 rounded-full border border-white/8" />
-
-          <div className="absolute right-4 bottom-[-80px] w-44 h-44 rounded-full border border-[#d7b66a]/15" />
-
-          <div className="relative z-10 p-4">
-            <div className="flex items-start justify-between gap-4">
-
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-9 h-9 shrink-0 bg-white/8 border border-white/15 flex items-center justify-center">
-                  <ShieldCheck className="w-4 h-4 text-[#d7b66a]" />
-                </div>
-
-                <div>
-                  <p className="text-[8px] font-bold uppercase tracking-[0.2em] text-[#d7b66a]">
-                    {SITE_SHORT_NAME} Legal Center
-                  </p>
-
-                  <h1 className="mt-0.5 text-[15px] font-bold tracking-tight text-white">
-                    Kebijakan Privasi
-                  </h1>
-                </div>
-              </div>
-
-              <span className="shrink-0 inline-flex items-center border border-white/15 bg-white/8 px-2.5 py-1 text-[7px] font-bold uppercase tracking-wider text-[#e6d19d]">
-                Privacy
-              </span>
-            </div>
-
-            <p className="mt-3 text-[10px] leading-relaxed text-slate-200">
-              Komitmen Baitul Maal Al Muttaqin dalam menjaga keamanan,
-              kerahasiaan, dan penggunaan data pribadi pengguna layanan
-              digital bma.or.id.
-            </p>
-
-            <div className="mt-3 pt-3 border-t border-white/10 flex items-center gap-1.5">
-              <ShieldCheck className="w-3 h-3 text-[#d7b66a]" />
-
-              <span className="text-[8px] font-semibold uppercase tracking-[0.15em] text-[#e6d19d]">
-                {SITE_DOMAIN} • {SITE_LOCATION}
-              </span>
-            </div>
-          </div>
-
-          <div className="h-[3px] bg-gradient-to-r from-[#b08a3d] via-[#dfc27e] to-[#b08a3d]" />
-        </section>
-
-        {/* =====================================================
-            LAST UPDATE
-        ===================================================== */}
-        <section className="bg-white border-y border-slate-200/70 px-4 py-2.5 shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-[8px] font-bold uppercase tracking-[0.17em] text-slate-400">
-              Dokumen Kebijakan
-            </span>
-
-            <span className="text-[8px] font-semibold text-[#a37c32]">
-              Diperbarui Agustus 2026
-            </span>
-          </div>
-        </section>
-
-        {/* =====================================================
-            INTRO
-        ===================================================== */}
-        <section className="relative overflow-hidden bg-white border-y border-slate-200/70 p-4 shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
-
-          <div className="absolute -right-10 -top-10 w-28 h-28 rounded-full bg-[#f7f2e7]" />
-
-          <div className="relative z-10">
-            <p className="text-[8px] font-bold uppercase tracking-[0.18em] text-slate-400">
-              Perlindungan Data
-            </p>
-
-            <h2 className="mt-0.5 text-[12px] font-bold text-slate-800">
-              Privasi Anda Menjadi Perhatian Kami
-            </h2>
-
-            <p className="mt-2.5 text-[9px] leading-relaxed text-slate-500">
-              <strong className="font-bold text-slate-700">
-                {SITE_NAME}
-              </strong>{' '}
-              melalui {SITE_DOMAIN} berkomitmen menjaga setiap informasi
-              pribadi yang dipercayakan kepada kami. Kebijakan ini
-              menjelaskan cara kami mengumpulkan, menggunakan, menyimpan,
-              dan melindungi data saat Anda menggunakan layanan digital kami.
-            </p>
-
-            <p className="mt-2 text-[9px] leading-relaxed text-slate-500">
-              Pengelolaan data dilakukan untuk menunjang pelayanan,
-              pencatatan transaksi, komunikasi, keamanan sistem, dan
-              peningkatan kualitas layanan kepada para donatur serta pengguna.
-            </p>
-          </div>
-
-        </section>
-
-        {/* =====================================================
-            POLICY CONTENT
-        ===================================================== */}
-        <section className="bg-white border-y border-slate-200/70 overflow-hidden shadow-[0_2px_12px_rgba(0,0,0,0.03)] divide-y divide-slate-100">
-
-          {/* 01 */}
-          <div className="p-4">
-            <div className="flex items-start gap-3">
-
-              <div className="w-9 h-9 shrink-0 bg-[#f7f2e7] border border-[#eadfca] flex items-center justify-center">
-                <Database className="w-4 h-4 text-[#a37c32]" />
-              </div>
-
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="text-[8px] font-black tracking-wider text-[#a37c32]">
-                    01.
-                  </span>
-
-                  <h2 className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-800">
-                    Informasi yang Kami Kumpulkan
-                  </h2>
-                </div>
-
-                <p className="mt-2.5 text-[9px] leading-relaxed text-slate-500">
-                  Saat Anda menggunakan atau melakukan transaksi melalui
-                  platform BMA, kami dapat mengumpulkan informasi yang Anda
-                  berikan secara sukarela, antara lain:
-                </p>
-
-                <div className="mt-3 space-y-2.5">
-
-                  <div className="bg-[#f8f8f6] border border-slate-200 p-3">
-                    <p className="text-[9px] font-bold text-slate-700">
-                      Identitas Pengguna
-                    </p>
-
-                    <p className="mt-0.5 text-[8px] leading-relaxed text-slate-500">
-                      Nama lengkap, nama tampilan, atau pilihan identitas
-                      anonim seperti Hamba Allah.
-                    </p>
-                  </div>
-
-                  <div className="bg-[#f8f8f6] border border-slate-200 p-3">
-                    <p className="text-[9px] font-bold text-slate-700">
-                      Informasi Kontak
-                    </p>
-
-                    <p className="mt-0.5 text-[8px] leading-relaxed text-slate-500">
-                      Nomor WhatsApp, alamat email, atau data kontak lain yang
-                      digunakan untuk komunikasi dan kebutuhan layanan.
-                    </p>
-                  </div>
-
-                  <div className="bg-[#f8f8f6] border border-slate-200 p-3">
-                    <p className="text-[9px] font-bold text-slate-700">
-                      Data Aktivitas & Transaksi
-                    </p>
-
-                    <p className="mt-0.5 text-[8px] leading-relaxed text-slate-500">
-                      Detail transaksi, waktu transaksi, status pembayaran,
-                      program yang didukung, serta aktivitas terkait layanan
-                      digital.
-                    </p>
-                  </div>
-
-                </div>
-              </div>
-
-            </div>
-          </div>
-
-          {/* 02 */}
-          <div className="p-4">
-            <div className="flex items-start gap-3">
-
-              <div className="w-9 h-9 shrink-0 bg-[#f7f2e7] border border-[#eadfca] flex items-center justify-center">
-                <UserRoundCheck className="w-4 h-4 text-[#a37c32]" />
-              </div>
-
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="text-[8px] font-black tracking-wider text-[#a37c32]">
-                    02.
-                  </span>
-
-                  <h2 className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-800">
-                    Penggunaan Informasi
-                  </h2>
-                </div>
-
-                <p className="mt-2.5 text-[9px] leading-relaxed text-slate-500">
-                  Informasi yang dikumpulkan dapat digunakan untuk:
-                </p>
-
-                <ul className="mt-2.5 space-y-2">
-                  {[
-                    'Memproses dan mencatat transaksi donasi secara tertib.',
-                    'Menyediakan riwayat aktivitas dan layanan akun pengguna.',
-                    'Mengirimkan konfirmasi, pemberitahuan, atau informasi penting terkait transaksi.',
-                    'Membantu pelayanan dan penanganan kendala pengguna.',
-                    'Meningkatkan keamanan, kualitas, dan kinerja layanan bma.or.id.',
-                    'Menghasilkan statistik internal untuk evaluasi layanan dan program.',
-                  ].map((item) => (
-                    <li
-                      key={item}
-                      className="flex items-start gap-2 text-[9px] leading-relaxed text-slate-500"
-                    >
-                      <span className="mt-[4px] w-1.5 h-1.5 rounded-full bg-[#a37c32] shrink-0" />
-                      <span>{item}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-            </div>
-          </div>
-
-          {/* 03 */}
-          <div className="p-4">
-            <div className="flex items-start gap-3">
-
-              <div className="w-9 h-9 shrink-0 bg-[#f7f2e7] border border-[#eadfca] flex items-center justify-center">
-                <LockKeyhole className="w-4 h-4 text-[#a37c32]" />
-              </div>
-
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="text-[8px] font-black tracking-wider text-[#a37c32]">
-                    03.
-                  </span>
-
-                  <h2 className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-800">
-                    Keamanan & Penyimpanan Data
-                  </h2>
-                </div>
-
-                <p className="mt-2.5 text-[9px] leading-relaxed text-slate-500">
-                  Kami menerapkan langkah-langkah keamanan yang wajar untuk
-                  membantu melindungi data pengguna dari akses tidak sah,
-                  perubahan, penyalahgunaan, pengungkapan, atau kehilangan.
-                </p>
-
-                <p className="mt-2 text-[9px] leading-relaxed text-slate-500">
-                  Akses terhadap data dibatasi sesuai kebutuhan operasional
-                  dan hanya diberikan kepada pihak yang memiliki kewenangan
-                  dalam pengelolaan layanan.
-                </p>
-
-                <div className="mt-3 border border-[#eadfca] bg-[#f7f2e7]/60 p-3">
-                  <div className="flex items-start gap-2.5">
-                    <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-[#a37c32]" />
-
-                    <p className="text-[8px] leading-relaxed text-slate-500">
-                      Meskipun kami berupaya menerapkan perlindungan yang
-                      memadai, tidak ada sistem digital yang dapat menjamin
-                      keamanan absolut terhadap seluruh risiko teknologi.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-            </div>
-          </div>
-
-          {/* 04 */}
-          <div className="p-4">
-            <div className="flex items-start gap-3">
-
-              <div className="w-9 h-9 shrink-0 bg-[#f7f2e7] border border-[#eadfca] flex items-center justify-center">
-                <ExternalLink className="w-4 h-4 text-[#a37c32]" />
-              </div>
-
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="text-[8px] font-black tracking-wider text-[#a37c32]">
-                    04.
-                  </span>
-
-                  <h2 className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-800">
-                    Pihak Ketiga
-                  </h2>
-                </div>
-
-                <p className="mt-2.5 text-[9px] leading-relaxed text-slate-500">
-                  Kami tidak menjual atau memperdagangkan data pribadi pengguna
-                  untuk kepentingan komersial pihak lain.
-                </p>
-
-                <p className="mt-2 text-[9px] leading-relaxed text-slate-500">
-                  Dalam menjalankan layanan, data tertentu dapat diproses oleh
-                  penyedia layanan teknologi yang diperlukan, seperti sistem
-                  pembayaran, penyimpanan data, autentikasi, atau layanan
-                  infrastruktur digital, sepanjang diperlukan untuk
-                  penyelenggaraan layanan.
-                </p>
-              </div>
-
-            </div>
-          </div>
-
-          {/* 05 */}
-          <div className="p-4">
-            <div className="flex items-start gap-3">
-
-              <div className="w-9 h-9 shrink-0 bg-[#f7f2e7] border border-[#eadfca] flex items-center justify-center">
-                <UserRoundCheck className="w-4 h-4 text-[#a37c32]" />
-              </div>
-
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="text-[8px] font-black tracking-wider text-[#a37c32]">
-                    05.
-                  </span>
-
-                  <h2 className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-800">
-                    Hak Pengguna
-                  </h2>
-                </div>
-
-                <p className="mt-2.5 text-[9px] leading-relaxed text-slate-500">
-                  Pengguna dapat menghubungi kami untuk meminta informasi,
-                  memperbarui data, memperbaiki informasi yang tidak tepat,
-                  atau mengajukan permintaan penghapusan data sesuai ketentuan
-                  dan kebutuhan administratif yang berlaku.
-                </p>
-              </div>
-
-            </div>
-          </div>
-
-        </section>
-
-        {/* =====================================================
-            CONTACT CTA
-        ===================================================== */}
-        <section className="relative overflow-hidden bg-[#073f2e] shadow-[0_4px_20px_rgba(7,63,46,0.12)] border-y border-[#073f2e]/20 text-center">
-
-          <div className="absolute -right-10 -top-10 w-28 h-28 rounded-full border border-white/8" />
-
-          <div className="relative z-10 p-4">
-
-            <div className="w-9 h-9 bg-white/8 border border-white/15 flex items-center justify-center mx-auto">
-              <Mail className="w-4 h-4 text-[#d7b66a]" />
-            </div>
-
-            <h3 className="mt-3 text-[12px] font-bold text-white">
-              Pertanyaan Tentang Privasi?
-            </h3>
-
-            <p className="mt-1.5 text-[9px] leading-relaxed text-slate-200">
-              Jika Anda memiliki pertanyaan mengenai pengelolaan data pribadi
-              atau layanan digital Baitul Maal Al Muttaqin, silakan hubungi
-              tim kami.
-            </p>
-
-            <div className="mt-3.5 space-y-2">
-
-              <Link
-                href="/kontak"
-                className="w-full inline-flex items-center justify-center bg-[#d7b66a] hover:bg-[#c8a658] text-[#073f2e] font-bold text-[9px] uppercase tracking-[0.15em] py-3 transition shadow-sm"
-              >
-                Hubungi Admin
-              </Link>
-
-              <Link
-                href="/"
-                className="w-full inline-flex items-center justify-center gap-2 border border-white/15 bg-white/8 hover:bg-white/15 text-white font-bold text-[9px] uppercase tracking-[0.15em] py-3 transition"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                Kembali ke Beranda
-              </Link>
-
-            </div>
-          </div>
-
-        </section>
-
-        {/* =====================================================
-            BRAND FOOTER
-        ===================================================== */}
-        <div className="pt-1 pb-2 text-center">
-
-          <p className="text-[8px] font-semibold uppercase tracking-[0.16em] text-slate-400">
-            {SITE_NAME}
-          </p>
-
-          <p className="mt-0.5 text-[7px] text-slate-400">
-            {SITE_DOMAIN} • {SITE_LOCATION}
-          </p>
-
-        </div>
-
+  return <main className="bma-privacy-document">
+    <article className="bg-white pb-7 text-[#183e32]">
+      <div className="bg-gradient-to-b from-[#e2f6ee] to-white px-5 pt-6">
+        <ShieldCheck size={34} className="mb-3 text-[#087b65]" aria-hidden="true"/>
+        <h1 className="text-[25px] font-bold tracking-tight">Kebijakan Privasi</h1>
+        <p className="mt-1 text-[15px] text-slate-600">Diperbarui <time dateTime="2026-08">Agustus 2026</time></p>
+        <PrintPolicy/>
       </div>
-    </main>
-  );
+      <nav id="daftar-isi" aria-label="Daftar isi" className="mx-5 mt-4 scroll-mt-20 rounded-2xl border border-[#d8e9df] px-4 py-3 print:hidden">
+        <h2 className="mb-1 text-lg font-bold">Daftar isi</h2>
+        <ol className="divide-y divide-stone-100">
+          {sections.map(({id,title},i)=><li key={id}>
+            <Link href={'#'+id} prefetch={false} className="flex min-h-12 items-center gap-3 py-2 text-[15px] font-semibold text-[#076852]">
+              <span aria-hidden="true" className="text-[14px]">0{i+1}</span>{title}<ChevronRight className="ml-auto shrink-0" size={17}/>
+            </Link>
+          </li>)}
+        </ol>
+      </nav>
+      <div className="divide-y divide-stone-100 px-5 text-[16px] leading-7 text-slate-700">
+        <div className="space-y-3 py-6">
+          <p>Baitul Maal Al Muttaqin melalui bma.or.id berkomitmen menjaga setiap informasi pribadi yang dipercayakan kepada kami. Kebijakan ini menjelaskan cara kami mengumpulkan, menggunakan, menyimpan, dan melindungi data saat Anda menggunakan layanan digital kami.</p>
+          <p>Pengelolaan data dilakukan untuk menunjang pelayanan, pencatatan transaksi, komunikasi, keamanan sistem, dan peningkatan kualitas layanan kepada para donatur serta pengguna.</p>
+        </div>
+        {sections.map(({id,title,content},i)=>
+          <section key={id} id={id} tabIndex={-1} aria-labelledby={id+'-title'} className="scroll-mt-20 py-5">
+            <h2 id={id+'-title'} className="mb-3 flex gap-2 text-[19px] font-bold leading-snug text-[#183e32]">
+              <span className="text-[#087b65]" aria-hidden="true">0{i+1}.</span>{title}
+            </h2>
+            <div className="space-y-3">{content}</div>
+            <Link href="#daftar-isi" prefetch={false} replace className="mt-2 inline-flex min-h-11 items-center gap-1 text-[14px] font-semibold text-[#076852] print:hidden">
+              <ArrowUp size={16}/> Kembali ke daftar isi
+            </Link>
+          </section>)}
+      </div>
+      <section className="mx-5 rounded-2xl bg-[#edf8f3] p-4 print:break-inside-avoid">
+        <h2 className="text-lg font-bold">Pertanyaan tentang privasi?</h2>
+        <p className="mt-2 text-[15px] leading-relaxed text-slate-700">Jika Anda memiliki pertanyaan mengenai pengelolaan data pribadi atau layanan digital Baitul Maal Al Muttaqin, silakan hubungi tim kami.</p>
+        <a href="mailto:support@bma.or.id?subject=Privasi%20data%20BMA" className="mt-2 flex min-h-11 items-center gap-2 font-semibold text-[#076852]">
+          <Mail size={18}/> support@bma.or.id
+        </a>
+        <Link href="/kontak" className="mt-2 flex justify-center rounded-xl bg-[#087b65] py-3 font-bold text-white print:hidden">Hubungi tim BMA</Link>
+      </section>
+      <Link href="/syarat-ketentuan" className="mx-5 mt-4 flex items-center justify-between py-3 font-semibold print:hidden">Syarat dan Ketentuan <ChevronRight size={18}/></Link>
+    </article>
+  </main>;
 }

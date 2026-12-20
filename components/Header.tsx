@@ -32,11 +32,18 @@ function SearchField() {
   return <SearchBox key={q} initial={q} />;
 }
 
+const pageTitles: Record<string,string> = {
+  '/bantuan': 'Pusat Bantuan',
+  '/tentang-kami': 'Tentang Kami',
+  '/kontak': 'Kontak',
+  '/kebijakan-privasi': 'Kebijakan Privasi',
+};
+
 export default function Header() {
   const pathname = usePathname();
   const router = useRouter();
   if (isCampaignDetail(pathname || '')) return null;
-  const title = pathname === '/bantuan' ? 'Pusat Bantuan' : pathname === '/tentang-kami' ? 'Tentang Kami' : '';
+  const title = pageTitles[pathname || ''];
   return (
     <header className="bma-header sticky top-0 z-50 border-b border-stone-100 bg-white">
       <div className="bma-header-inner flex h-[59px] items-center gap-3 px-4">
