@@ -1,0 +1,90 @@
+name: BMA discovery QA
+on:
+  push:
+    branches: [qa/bma-discovery]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SANITY_API_WRITE_TOKEN: placeholder
+      SANITY_API_TOKEN: placeholder
+      CASAKU_API_KEY: placeholder
+      NEXT_TELEMETRY_DISABLED: '1'
+      NEXT_PUBLIC_SANITY_PROJECT_ID: test1234
+      NEXT_PUBLIC_SANITY_DATASET: production
+      NEXT_PUBLIC_SUPABASE_URL: https://example.invalid
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder
+      SUPABASE_SERVICE_ROLE_KEY: placeholder
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --legacy-peer-deps --no-audit --no-fund
+      - run: npm run build
+      - name: Start server and verify HTTP responses and mobile content
+        run: |
+          npm start > /tmp/bma-next.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for i in {1..30}; do
+            if grep -qi 'Ready in' /tmp/bma-next.log; then break; fi
+            sleep 1
+          done
+          grep -i 'Ready in' /tmp/bma-next.log
+          for page in / /program; do
+            status=$(curl -sS --max-time 30 -o /tmp/page.html -w '%{http_code}' "http://localhost:3000$page")
+            test "$status" = 200
+            grep -q 'bma-public-content' /tmp/page.html
+            if [ "$page" = / ]; then
+              grep -q 'Layanan BMA' /tmp/page.html
+              test "$(grep -o 'bma-service-link' /tmp/page.html | wc -l)" -ge 8
+            else
+              grep -q 'Jelajahi program' /tmp/page.html
+            fi
+            echo "PASS $page HTTP $status and mobile content"
+          done
+          npm install --prefix /tmp/check --no-audit --no-fund playwright-core@1.51.1
+          cat > /tmp/check/test.cjs <<'JS'
+          const {chromium}=require('playwright-core');
+          const assert=require('node:assert/strict');
+          (async()=>{
+            const browser=await chromium.launch({channel:'chrome',headless:true});
+            try {
+              const page=await browser.newPage({viewport:{width:360,height:780}});
+              page.setDefaultTimeout(10000);
+              const errors=[];
+              page.on('pageerror', e=>errors.push(e.message));
+              await page.route('**/api/search?*',r=>r.fulfill({json:{success:true,data:[
+                {id:'1',title:'Zakat Maal',type:'program',slug:'zakat-maal'},
+                {id:'2',title:'Zakat Jepara',type:'news',slug:'zakat-jepara'}]}}));
+              await page.goto('http://localhost:3000/',{waitUntil:'domcontentloaded'});
+              await page.waitForLoadState('load');
+              for (const width of [320,360,480,1024]){
+                await page.setViewportSize({width,height:780});
+                assert.equal(await page.locator('.bma-public').evaluate(el=>el.offsetWidth),Math.min(width,480));
+                assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+              }
+              await page.setViewportSize({width:360,height:780});
+              assert.equal(await page.locator('.bma-service-link:visible').count(),4);
+              await page.getByText('Semua layanan',{exact:true}).click();
+              await page.getByText('Ringkas',{exact:true}).waitFor();
+              assert.equal(await page.locator('.bma-service-link:visible').count(),8);
+              await page.getByRole('link',{name:'Cari program atau berita'}).click();
+              await page.getByText('Zakat',{exact:true}).click();
+              await page.getByText('2 hasil ditemukan').waitFor();
+              await page.getByRole('button',{name:'Berita',exact:true}).click();
+              await page.getByText('1 hasil ditemukan').waitFor();
+              assert.equal(await page.locator('main a[href="/news/zakat-jepara"]').count(),1);
+              assert.equal(await page.locator('main a[href="/campaign/zakat-maal"]').count(),0);
+              console.log('PASS viewport, service expansion, search and filter',errors.length,'page errors');
+              if(errors.length) console.log(errors.slice(0,2));
+            }finally{await browser.close()}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node /tmp/check/test.cjs
