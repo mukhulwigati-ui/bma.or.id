@@ -306,7 +306,7 @@ function DetailHeader({
           <ArrowLeft className="pointer-events-none h-5 w-5" />
         </button>
 
-        <span className="min-w-0 flex-1 text-center truncate text-sm font-bold tracking-tight sm:max-w-[280px] sm:text-base">
+        <span className="min-w-0 flex-1 text-left truncate text-sm font-bold tracking-tight sm:max-w-[280px] sm:text-base">
           {title}
         </span>
 
@@ -818,10 +818,15 @@ export default function CampaignDetailClient({
   const donationAnchor=React.useRef<HTMLDivElement>(null);
   useEffect(()=>{
     const anchor=donationAnchor.current;
-    if(!anchor || typeof IntersectionObserver==='undefined')return;
-    const observer=new IntersectionObserver(([entry])=>setShowBar(entry.boundingClientRect.bottom<=57),{rootMargin:'-57px 0px 0px 0px'});
-    observer.observe(anchor);
-    return ()=>observer.disconnect();
+    if(!anchor)return;
+    const update=()=>setShowBar(anchor.getBoundingClientRect().bottom<=57);
+    update();
+    window.addEventListener('scroll',update,{passive:true});
+    window.addEventListener('resize',update);
+    return ()=>{
+      window.removeEventListener('scroll',update);
+      window.removeEventListener('resize',update);
+    };
   },[loading,slug]);
 
   // =================================================================
