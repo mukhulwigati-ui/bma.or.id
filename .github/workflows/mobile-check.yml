@@ -1,0 +1,123 @@
+name: BMA donation flow QA
+on:
+  push:
+    branches: [qa/bma-donation]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SANITY_API_WRITE_TOKEN: placeholder
+      SANITY_API_TOKEN: placeholder
+      CASAKU_API_KEY: placeholder
+      NEXT_TELEMETRY_DISABLED: '1'
+      NEXT_PUBLIC_SANITY_PROJECT_ID: test1234
+      NEXT_PUBLIC_SANITY_DATASET: production
+      NEXT_PUBLIC_SUPABASE_URL: https://example.invalid
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder
+      SUPABASE_SERVICE_ROLE_KEY: placeholder
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --legacy-peer-deps --no-audit --no-fund
+      - run: npm run build
+      - name: Start server and verify HTTP responses and mobile content
+        run: |
+          npm start > /tmp/bma-next.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for i in {1..30}; do
+            if grep -qi 'Ready in' /tmp/bma-next.log; then break; fi
+            sleep 1
+          done
+          grep -i 'Ready in' /tmp/bma-next.log
+          for page in / /program; do
+            status=$(curl -sS --max-time 30 -o /tmp/page.html -w '%{http_code}' "http://localhost:3000$page")
+            test "$status" = 200
+            grep -q 'bma-public-content' /tmp/page.html
+            if [ "$page" = / ]; then
+              grep -q 'Layanan BMA' /tmp/page.html
+              test "$(grep -o 'bma-service-link' /tmp/page.html | wc -l)" -ge 8
+            else
+              grep -q 'Jelajahi program' /tmp/page.html
+            fi
+            echo "PASS $page HTTP $status and mobile content"
+          done
+          npm install --prefix /tmp/check --no-audit --no-fund playwright-core@1.51.1
+          cat > /tmp/check/test.cjs <<'JS'
+          const {chromium}=require('playwright-core');
+          const assert=require('node:assert/strict');
+          (async()=>{
+            const browser=await chromium.launch({channel:'chrome',headless:true});
+            try {
+              const page=await browser.newPage({viewport:{width:360,height:780}});
+              page.setDefaultTimeout(10000);
+              const errors=[];
+              page.on('pageerror', e=>errors.push(e.message));
+              const calls=[];
+              await page.route('**/api/programs*',r=>r.fulfill({json:{success:true,data:[{id:'demo',slug:'demo',title:'Donasi QA',description:'Tes',targetAmount:1000000,collectedAmount:500000,donorsCount:4}]}}));
+              await page.route('**/api/checkout*',r=>{
+                calls.push(r.request().postDataJSON());
+                return r.fulfill({status:400,json:{success:false,error:'Simulasi QA'}});
+              });
+              page.on('dialog', async d=>{await d.accept()});
+              const click=name=>page.getByRole('button',{name,exact:true}).click();
+              await page.goto('http://localhost:3000/campaign/demo?ref=08000000000',{waitUntil:'domcontentloaded'});
+              await page.getByText('Donasi QA',{exact:true}).first().waitFor();
+              const dialog=page.getByRole('dialog');
+              for(const width of [320,360,480,1024]){
+                await page.setViewportSize({width,height:720});
+                assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+                await click('Donasi Sekarang');
+                await dialog.waitFor();
+                assert(await dialog.evaluate(el=>el.offsetWidth===Math.min(innerWidth,480)&&el.scrollWidth<=el.clientWidth));
+                await click('Tutup formulir');
+              }
+              await page.setViewportSize({width:360,height:720});
+              await click('Donasi Sekarang');
+              const amount=page.locator('#amount');
+              for(const value of ['999','1000000001','']){
+                await amount.fill(value);
+                assert(await page.getByRole('button',{name:'Lanjutkan'}).isDisabled());
+              }
+              await amount.fill('75500');
+              assert.equal(await amount.inputValue(),'75.500');
+              await click('Lanjutkan');
+              await click('Bank BRI');
+              assert(await page.getByRole('button',{name:'Buat tagihan'}).isDisabled());
+              await page.getByLabel('Nomor WhatsApp').fill('08000000000');
+              await click('Ubah nominal');
+              assert.equal(await amount.inputValue(),'75.500');
+              await click('Rp 50.000');
+              await click('QRIS');
+              assert.equal(await page.getByLabel('Nomor WhatsApp').inputValue(),'08000000000');
+              assert.equal(calls.length,0);
+              for(const [label,bank] of [['QRIS',undefined],['Bank BSI','bsi'],['Bank BRI','bri']]){
+                if(bank){await click('Ubah metode');await click(label);}
+                const before=calls.length;
+                await click('Buat tagihan');
+                await page.getByRole('button',{name:'Buat tagihan'}).waitFor();
+                assert.equal(calls.length,before+1);
+                const data=calls.at(-1);
+                assert.equal(data.amount,50000);
+                assert.equal(data.donorName,'Hamba Allah');
+                assert.equal(data.fundraiserPhone,'08000000000');
+                assert.equal(data.slug,'demo');
+                assert.equal(data.bankProvider,bank);
+                assert.equal(data.paymentMethod,bank?'ewallet':'qris');
+              }
+              await page.keyboard.press('Escape');
+              await page.getByText('Pilih metode pembayaran',{exact:true}).waitFor();
+              await click('Tutup formulir');
+              assert.equal(errors.length,0,errors.join('; '));
+              console.log('PASS 4 widths, amount limits, phone, edit, referral, QRIS/BSI/BRI mock and Escape');
+            }finally{await browser.close()}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node /tmp/check/test.cjs
