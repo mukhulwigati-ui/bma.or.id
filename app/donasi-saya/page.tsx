@@ -48,6 +48,9 @@ function statusText(status:unknown) {
 function orderFor(d:DonationRecord){
   return String(d.invoice_id || d.order_id || d.orderId || '').trim();
 }
+function waiting(d:DonationRecord){
+  return !!String(d.status??'').trim() && isPending(d.status);
+}
 function canResume(d:DonationRecord){
   return ['pending','unpaid','waiting'].includes(String(d.status||'').trim().toLowerCase()) && !!orderFor(d);
 }
@@ -142,7 +145,7 @@ export default function DonasiSayaPage() {
 
       try {
         const ids = latest.current
-          .filter((d) => isPending(d.status))
+          .filter((d) => waiting(d))
           .map(getDonationIdentifier)
           .filter(Boolean)
           .slice(0, 10);
@@ -177,7 +180,7 @@ export default function DonasiSayaPage() {
   );
 
   const hasPendingTransactions = useMemo(
-    () => donations.some((d) => isPending(d.status) && Boolean(getDonationIdentifier(d))),
+    () => donations.some((d) => waiting(d) && Boolean(getDonationIdentifier(d))),
     [donations]
   );
 
@@ -209,7 +212,7 @@ export default function DonasiSayaPage() {
   const uniqueProgramsCount = new Set(successfulDonations.map(getDonationTitle)).size;
 
   const months = Array.from(new Set(donations.map(d=>monthKey(d.created_at)).filter(Boolean))).sort().reverse();
-  const pendingCount = donations.filter(d=>isPending(d.status)).length;
+  const pendingCount = donations.filter(d=>waiting(d)).length;
 
   const filteredDonations = useMemo(() => {
     return donations
@@ -219,7 +222,7 @@ export default function DonasiSayaPage() {
         const title = getDonationTitle(donation).toLowerCase();
         const category = String(donation.category || '').trim().toLowerCase();
 
-        if (activeTab === 'pending' && !isPending(status)) return false;
+        if (activeTab === 'pending' && !waiting(donation)) return false;
         if (activeTab === 'sukses' && !isSuccessful(status)) return false;
         if (selectedCategory !== 'Semua' && category !== selectedCategory.toLowerCase()) return false;
         if (searchQuery.trim() && !(title+' '+getDonationIdentifier(donation).toLowerCase()).includes(searchQuery.trim().toLowerCase())) return false;
@@ -356,7 +359,7 @@ export default function DonasiSayaPage() {
         {donations.length ? <button className="font-semibold underline" onClick={reset}>Hapus filter</button> :
           <Link href="/program" className="font-semibold underline">Jelajahi program</Link>}
       </div> : filteredDonations.slice(0,limit).map(d=>{
-        const paid=isSuccessful(d.status), pending=isPending(d.status);
+        const paid=isSuccessful(d.status), pending=waiting(d);
         const Icon=paid?CheckCircle2:pending?Clock3:AlertCircle;
         const orderId=orderFor(d);
         return <article key={d.id} className="mt-3 rounded-2xl border border-slate-200 bg-white shadow-sm">

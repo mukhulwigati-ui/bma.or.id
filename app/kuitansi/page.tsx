@@ -46,15 +46,34 @@ export default function KuitansiPage() {
 
   useEffect(() => {
     let active = true;
-    const readTarget=()=>setTarget(new URLSearchParams(window.location.hash.slice(1)).get('transaksi')||'');
+    const key='bma:receipt-after-login';
+    const readTarget=()=>{
+      if(window.location.hash==='#pilihan'){
+        try {
+          const saved=sessionStorage.getItem(key);
+          sessionStorage.removeItem(key);
+          if(saved) window.history.replaceState(window.history.state,'','#transaksi='+encodeURIComponent(saved));
+        } catch { /* Storage may be disabled. Keep the account list available. */ }
+      }
+      setTarget(new URLSearchParams(window.location.hash.slice(1)).get('transaksi')||'');
+    };
     readTarget();
     window.addEventListener('hashchange',readTarget);
 
     (async () => {
       try {
         const user = await getCurrentUser(supabase);
+        if (!active) return;
         if (!user) {
-          router.replace(loginUrl('/kuitansi'));
+          const invoice=new URLSearchParams(window.location.hash.slice(1)).get('transaksi');
+          let next='/kuitansi';
+          if(invoice && invoice.length<=200){
+            try {
+              sessionStorage.setItem(key,invoice);
+              next+='#pilihan';
+            } catch { /* Continue to the ordinary receipt list. */ }
+          }
+          router.replace(loginUrl(next));
           return;
         }
         const rows = await fetchMyDonations(supabase, user);

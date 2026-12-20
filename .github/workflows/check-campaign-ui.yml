@@ -210,6 +210,14 @@ jobs:
            await page.locator('article').nth(1).waitFor();
            await go('kuitansi/test-ui#transaksi=unavailable');await page.getByText(/Kuitansi ini belum ditemukan/).waitFor();
            assert.equal(await page.locator('article').count(),0);
+           await go('kuitansi#transaksi=paid');
+           await page.waitForURL('**/login?redirect=*');
+           assert.equal(new URL(page.url()).searchParams.get('redirect'),'/kuitansi#pilihan');
+           await go('kuitansi/test-ui#pilihan');
+           await by('Kuitansi untuk donasi yang Anda pilih.').waitFor();
+           assert.equal(await page.locator('article').count(),1);
+           assert((await page.locator('article').innerText()).includes('Paket belajar'));
+           console.log('PASS receipt selection restored after simulated login');
            console.log('PASS six status views, guest help, history filters, hidden amounts, receipt isolation and payment continuation');
            console.log('PASS donor validation, edited amount, anonymous checkout, prayer consent, bank clipboard, QRIS and manual payment');
            console.log('PASS widths, routine calendar URL, one-time form, story, donors, news, prayers and sticky donation action');
