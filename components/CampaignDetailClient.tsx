@@ -1,5 +1,6 @@
 'use client';
 
+import GivingReminder from './GivingReminder';
 import PrayerWall from './PrayerWall';
 import { cleanPrayer, prayerError, prayerLimit } from '@/lib/donor-prayer';
 import FavoriteButton from '@/components/FavoriteButton';
@@ -37,7 +38,73 @@ const PRESET_AMOUNTS = [
 
 type PaymentMethod = 'qris' | 'ewallet';
 type BankProvider = 'bri' | 'bsi';
-type DetailTab = 'doa' | 'cerita' | 'donatur' | 'fundraiser' | 'laporan';
+function storyText(value: unknown): string {
+  if (typeof value === 'string') return value.trim();
+  if (!Array.isArray(value)) return '';
+  return value.map(block => Array.isArray(block?.children)
+    ? block.children.map((part: {text?: string}) => part?.text || '').join('')
+    : '').filter(Boolean).join('\n\n').trim();
+}
+
+function CampaignList<T>({title, rows, preview, empty, children}: {
+  title: string; rows: T[]; preview: number; empty: string;
+  children: (item: T, index: number) => React.ReactNode;
+}) {
+  const [all, setAll] = useState(false);
+  const id = React.useId();
+  return <section className="border-t-[7px] border-[#f3f5f6] px-4 py-4">
+    <div className="flex items-center justify-between gap-2">
+      <h2 className="font-bold text-slate-900">{title} <span className="text-sm font-normal text-slate-500">({formatRupiah(rows.length)})</span></h2>
+      {rows.length > preview && <button type="button" aria-expanded={all} aria-controls={id}
+        className="min-h-11 text-sm font-semibold text-[#06755c]" onClick={()=>setAll(!all)}>
+        {all?'Ringkas':'Lihat semua'}
+      </button>}
+    </div>
+    <div id={id} className="divide-y divide-slate-100">
+      {rows.length ? (all ? rows : rows.slice(0,preview)).map(children)
+        : <p className="mt-2 text-sm text-slate-500">{empty}</p>}
+    </div>
+  </section>;
+}
+
+function ProgramStory({value}: {value: any}) {
+  const [expanded,setExpanded]=useState(false);
+  const text=storyText(value);
+  const long=text.length>340 || (Array.isArray(value) && value.length>3 && text.length>0);
+  return <div className="mt-2 space-y-3 break-words text-[15px] leading-7 text-slate-700 [&_img]:h-auto [&_img]:max-w-full">
+    {long && !expanded ? <p className="line-clamp-5 whitespace-pre-line">{text.slice(0,340)}{text.length>340?'…':''}</p>
+      : Array.isArray(value) && value.length ? <PortableText value={value}/>
+      : <p className="whitespace-pre-line">{text || 'Cerita program belum tersedia.'}</p>}
+    {long && <button type="button" className="min-h-11 w-full rounded-lg bg-emerald-50 text-sm font-semibold text-emerald-800"
+      aria-expanded={expanded} onClick={event=>{
+        if(expanded)event.currentTarget.closest('section')?.scrollIntoView({block:'start'});
+        setExpanded(!expanded);
+      }}>{expanded?'Ringkas cerita':'Baca selengkapnya'}</button>}
+  </div>;
+}
+
+function RoutineDialog({url,title,onClose}:{url:string;title:string;onClose:()=>void}){
+  const ref=React.useRef<HTMLDialogElement>(null);
+  const [frequency,setFrequency]=useState('weekly');
+  useEffect(()=>{ref.current?.showModal();},[]);
+  return <dialog ref={ref} onClose={onClose} aria-label="Donasi rutin"
+    className="fixed inset-0 m-auto max-h-[85dvh] w-[min(92vw,440px)] overflow-auto rounded-2xl bg-white p-5 text-slate-800 backdrop:bg-slate-950/50">
+    <div className="flex items-center justify-between">
+      <h2 className="text-lg font-bold">Donasi rutin</h2>
+      <button type="button" className="p-3" aria-label="Tutup pengingat" onClick={()=>ref.current?.close()}><X size={20}/></button>
+    </div>
+    <p className="break-words font-semibold text-emerald-800">{title}</p>
+    <p className="my-3 text-sm">Buat pengingat untuk kembali ke program ini. Tidak ada pendebitan otomatis.</p>
+    <label className="mb-3 block text-sm">Ulangi
+      <select className="mt-1 block w-full rounded-lg border border-slate-200 p-3" value={frequency} onChange={e=>setFrequency(e.target.value)}>
+        <option value="daily">Setiap hari</option><option value="weekly">Setiap minggu</option><option value="monthly">Setiap bulan</option>
+      </select>
+    </label>
+    <GivingReminder frequency={frequency} url={url}/>
+  </dialog>;
+}
+
+
 
 type FundraiserItem = {
   id: string;
@@ -250,7 +317,7 @@ function DetailHeader({
           aria-label="Bagikan"
           title="Bagikan"
         >
-          <Share2 className="pointer-events-none h-5 w-5" />
+          <Share2 className="pointer-events-none h-4 w-4" /><span className="ml-1 text-sm font-semibold">Bagikan</span>
         </button>
       </div>
     </header>
@@ -746,7 +813,16 @@ export default function CampaignDetailClient({
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<DetailTab>('cerita');
+  const [routine,setRoutine]=useState(false);
+  const [showBar,setShowBar]=useState(false);
+  const donationAnchor=React.useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    const anchor=donationAnchor.current;
+    if(!anchor || typeof IntersectionObserver==='undefined')return;
+    const observer=new IntersectionObserver(([entry])=>setShowBar(entry.boundingClientRect.bottom<=57),{rootMargin:'-57px 0px 0px 0px'});
+    observer.observe(anchor);
+    return ()=>observer.disconnect();
+  },[loading,slug]);
 
   // =================================================================
   // VIEWS
@@ -755,7 +831,6 @@ export default function CampaignDetailClient({
   const { views, loadingViews } = useContentView('campaign', slug);
   useEffect(()=>{
     if(!loading && window.location.hash==='#doa'){
-      setActiveTab('doa');
       document.getElementById('doa')?.scrollIntoView({block:'start'});
     }
   },[loading,slug]);
@@ -1329,20 +1404,13 @@ export default function CampaignDetailClient({
   const whatsappText =
     `${program?.title || 'Program Kebaikan'}\n\n${canonicalShareUrl}`;
 
-  const tabItems: ReadonlyArray<readonly [DetailTab, string]> = [
-    ['cerita', 'Cerita'],
-    ['doa', 'Doa'],
-    ['donatur', `Donatur (${donorCount})`],
-    ['fundraiser', `Fundraiser (${fundraiserList.length})`],
-    ['laporan', `Laporan (${reportList.length})`],
-  ];
-
+  const intro=storyText(program.description).split('\n').find(line=>line.length>40)?.trim();
   // =================================================================
   // RENDER
   // =================================================================
 
   return (
-    <div className="min-h-screen bg-white pb-28">
+    <div className="min-h-screen bg-white pb-28" data-campaign-layout="stacked">
       <DetailHeader
         title="Program Donasi"
         onOpenShare={() =>
@@ -1354,7 +1422,7 @@ export default function CampaignDetailClient({
         <div className="space-y-4 bg-white px-4 pb-5">
 
           {/* GAMBAR */}
-          <div className="aspect-[16/9] -mx-4 overflow-hidden bg-gray-100">
+          <div className="aspect-[20/11] -mx-4 overflow-hidden bg-gray-100">
             {program.image ? (
               <img
                 src={program.image}
@@ -1369,9 +1437,10 @@ export default function CampaignDetailClient({
           </div>
 
           {/* JUDUL */}
-          <h1 className="text-xl font-bold leading-snug tracking-tight text-slate-900">
+          <h1 className="text-[18px] font-bold leading-[1.3] tracking-tight break-words text-slate-950">
             {program.title}
           </h1>
+          {intro && intro!==program.title && <p className="text-sm leading-6 text-slate-600 break-words">{intro.length>155?intro.slice(0,152).trimEnd()+'…':intro}</p>}
           <div className="flex flex-wrap items-center justify-between gap-2"><FavoriteButton slug={slug} title={String(program.title || 'Program Donasi')} />
 
           {/* VIEWS */}
@@ -1395,232 +1464,87 @@ export default function CampaignDetailClient({
               {rawTarget > 0 && <span className="text-[13px] text-slate-600">dari Rp {formatRupiah(rawTarget)}</span>}
             </div>
             {rawTarget > 0 && <div role="progressbar" aria-label="Pencapaian target" aria-valuenow={Math.round(percentage)}
-                className="h-2 overflow-hidden rounded-full bg-[#e3eee7]">
-              <div className="h-full rounded-full bg-[#079b78]" style={{width:percentage+'%'}}/>
+                className="h-2.5 overflow-hidden rounded-full bg-[#e3eee7]">
+              <div className="h-full rounded-full bg-gradient-to-r from-[#087b65] to-[#1fbc91]" style={{width:percentage+'%'}}/>
             </div>}
             <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-slate-600">
-              <span className="flex items-center gap-1"><Users size={16}/>{formatRupiah(donorCount)} donatur</span>
+              <a href="#donatur" className="flex items-center gap-1 font-semibold text-emerald-800"><Users size={16}/>{formatRupiah(donorCount)} donatur</a>
+              <a href="#doa" className="flex items-center gap-1 font-semibold text-emerald-800"><MessageCircle size={15}/>Doa</a>
               {rawTarget > 0 && <span>{percentage.toLocaleString('id-ID',{maximumFractionDigits:2})}% tercapai</span>}
               {Number(program.daysLeft)>0 && <span className="flex items-center gap-1"><CalendarDays size={15}/>{program.daysLeft} hari lagi</span>}
             </div>
           </section>
-          <section className="-mx-4 border-y-[7px] border-[#f2f5f3] px-4 py-4">
-            <h2 className="mb-3 font-bold text-[#163e32]">Pengelola program</h2>
-            <a href="/tentang-kami" className="flex items-center gap-3">
-              <span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#e5f5ec] text-[#087b65]"><Landmark size={22}/></span>
-              <span className="min-w-0 flex-1"><strong className="block text-[15px] text-slate-900">Baitul Maal Al Muttaqin</strong>
-                <span className="text-[13px] text-slate-600">Jepara · Tentang BMA</span></span><ChevronRight size={18}/>
-            </a>
-          </section>
-
-          {/* TAB NAVIGATION */}
-          <div id="doa" className="sticky top-[57px] scroll-mt-[57px] z-20 flex justify-between gap-1 overflow-x-auto border-b border-gray-200 bg-white text-slate-600">
-            {tabItems.map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={activeTab===key}
-                onClick={event => {
-                  setActiveTab(key);
-                  const bar=event.currentTarget.parentElement;
-                  if (bar && bar.getBoundingClientRect().top < 60) bar.scrollIntoView({block:'start'});
-                }}
-                className={`shrink-0 cursor-pointer border-b-2 px-1 py-3 font-semibold leading-tight transition ${
-                  activeTab === key
-                    ? 'border-emerald-900 text-emerald-900'
-                    : 'border-transparent'
-                }`}
-              >
-                <span className="block text-[13.5px]">{label.split(" (")[0]}</span>{key !== "cerita" && key !== 'doa' && <span className="mt-1 block text-[13.5px] tabular-nums">{label.match(/\((\d+)\)/)?.[1]}</span>}
-              </button>
-            ))}
+          <div ref={donationAnchor} className="flex gap-2">
+            <button type="button" onClick={()=>setRoutine(true)} className="min-h-12 rounded-xl border border-emerald-700 px-3 text-sm font-semibold text-emerald-800">Donasi Rutin</button>
+            <button type="button" onClick={()=>setIsMobileFormOpen(true)} className="min-h-12 flex-1 rounded-xl bg-[#087b65] px-2 text-sm font-bold text-white hover:bg-emerald-800">Donasi Sekarang</button>
           </div>
-
-          {/* ISI TAB */}
-          <div className="py-2 text-left">
-
-            {/* CERITA */}
-            {activeTab === 'cerita' && (
-              <div className="space-y-4">
-                {String(program.category || '').toUpperCase() === 'ZAKAT' && (
-                  <EmbeddedZakatCalculator
-                    onApplyAmount={value => {setAmount(value);setIsMobileFormOpen(true);}}
-                  />
-                )}
-
-                <h2 className="text-lg font-bold text-[#163e32]">Tentang program</h2>
-                <div className="space-y-4 break-words text-base font-normal leading-relaxed text-slate-800 [&_img]:max-w-full [&_img]:h-auto">
-                  {program.description ? (
-                    typeof program.description === 'string' ? (
-                      <p>{program.description}</p>
-                    ) : (
-                      <PortableText
-                        value={program.description}
-                      />
-                    )
-                  ) : (
-                    <p className="italic text-slate-400">
-                      Belum ada cerita detail.
-                    </p>
-                  )}
-                </div>
+          <a href="#berita" className="-mx-4 flex min-h-11 items-center gap-2 bg-slate-50 px-4 text-sm font-semibold text-slate-700">
+            <Landmark size={16}/>Laporan penyaluran dana<ChevronRight className="ml-auto" size={16}/>
+          </a>
+        </div>
+        <section className="px-4 pb-5">
+          <h2 className="mb-3 font-bold text-slate-900">Info Lembaga</h2>
+          <a href="/tentang-kami" className="flex items-center gap-3">
+            <img src="/images/logo.png" width="48" height="48" alt="" className="size-12 shrink-0 object-contain"/>
+            <span className="min-w-0 flex-1"><strong className="block text-sm text-slate-900">Baitul Maal Al Muttaqin</strong>
+              <span className="text-[13px] text-slate-600">Jepara · Tentang BMA</span></span><ChevronRight size={18}/>
+          </a>
+        </section>
+        <section className="scroll-mt-16 border-t-[7px] border-[#f3f5f6] px-4 py-5">
+          <h2 className="font-bold text-slate-900">Tentang Program</h2>
+          <ProgramStory key={slug} value={program.description}/>
+          {String(program.category || '').toUpperCase() === 'ZAKAT' && (
+            <EmbeddedZakatCalculator onApplyAmount={value=>{setAmount(value);setIsMobileFormOpen(true);}}/>
+          )}
+        </section>
+        <CampaignList title="Fundraiser" preview={3} rows={fundraiserList} empty="Belum ada fundraiser untuk program ini.">
+          {(person,index)=><article key={person.id} className="flex items-center gap-3 py-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#f6efdd] text-sm font-bold text-[#77541c]">{index+1}</span>
+            <div className="min-w-0 flex-1">
+              <h3 className="break-words text-sm font-semibold text-slate-900">{person.name}</h3>
+              <p className="text-xs text-slate-500">{formatRupiah(person.donorsCount)} donasi</p>
+            </div>
+            <strong className="max-w-[46%] break-words text-sm text-emerald-800">Rp {formatRupiah(person.totalAmount)}</strong>
+          </article>}
+        </CampaignList>
+        <div className="mx-4 mb-4 flex items-center justify-between gap-2 rounded-xl bg-emerald-50 p-3">
+          <span className="text-sm font-semibold text-emerald-950">Ajak teman ikut berdonasi</span>
+          <button type="button" onClick={()=>setIsShareModalOpen(true)} className="flex min-h-11 items-center gap-2 rounded-lg bg-white px-3 text-sm font-bold text-emerald-800"><Share2 size={16}/> Bagikan</button>
+        </div>
+        <div id="berita" className="scroll-mt-16">
+          <CampaignList title="Berita Terbaru" preview={1} rows={[...reportList].reverse()} empty="Belum ada laporan penyaluran untuk program ini.">
+            {(report,index)=><article key={report._key||report._id||index} className="py-3">
+              {report.date && <p className="mb-1 text-xs font-medium text-slate-500">{report.date}</p>}
+              <h3 className="break-words font-semibold text-slate-900">{report.title||'Laporan penyaluran'}</h3>
+              <ProgramStory value={report.content}/>
+            </article>}
+          </CampaignList>
+        </div>
+        <div id="donatur" className="scroll-mt-16">
+          <CampaignList title="Donatur" preview={5} rows={donorList} empty="Belum ada donatur.">
+            {(donor:any,index)=><article key={donor.id||index} className="flex items-center gap-3 py-3">
+              <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-full bg-emerald-50 text-sm font-bold text-emerald-800">
+                {String(donor.name||'Hamba Allah').trim().split(/\s+/).slice(0,2).map(word=>word.charAt(0)).join('').toUpperCase()}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="break-words text-sm font-semibold text-slate-900">{donor.name||'Hamba Allah'}</p>
+                {donor.date && <p className="text-xs text-slate-500">{donor.date}</p>}
               </div>
-            )}
-
-            {activeTab==='doa' && <PrayerWall key={slug} slug={getSlugValue(program?.slug)||slug}/>}
-            {/* DONATUR */}
-            {activeTab === 'donatur' && (
-              <div className="space-y-3 py-1">
-                {donorList.length > 0 ? (
-                  [...donorList]
-                    .reverse()
-                    .map((donor: any, idx: number) => (
-                      <div
-                        key={
-                          donor._id ||
-                          donor.id ||
-                          idx
-                        }
-                        className="flex items-center justify-between border-b border-gray-200 py-3"
-                      >
-                        <div className="flex items-center space-x-3">
-                          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-50 text-base font-bold text-emerald-900 shadow-inner">
-                            {String(donor.name || 'H')
-                              .toUpperCase()
-                              .slice(0, 1)}
-                          </div>
-
-                          <div>
-                            <p className="text-sm font-bold text-slate-800 sm:text-base">
-                              {donor.name || 'Hamba Allah'}
-                            </p>
-
-                            <p className="text-xs font-normal text-slate-400">
-                              {donor.date || 'Baru Saja'}
-                            </p>
-                          </div>
-                        </div>
-
-                        <p className="text-sm font-bold text-emerald-900 sm:text-base">
-                          +Rp {formatRupiah(
-                            Number(donor.amount || 0)
-                          )}
-                        </p>
-                      </div>
-                    ))
-                ) : (
-                  <p className="py-8 text-center text-sm text-slate-400 sm:text-base">
-                    Belum ada donatur.
-                  </p>
-                )}
-              </div>
-            )}
-
-            {/* FUNDRAISER */}
-            {activeTab === 'fundraiser' && (
-              <div className="space-y-3 py-1">
-                {fundraiserList.length > 0 ? (
-                  fundraiserList.map((fundraiser, idx) => (
-                    <div
-                      key={fundraiser.id}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-gray-200/80 bg-gray-50 p-3.5"
-                    >
-                      <div className="flex min-w-0 items-center space-x-3">
-                        <div
-                          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-bold shadow-inner ${
-                            idx === 0
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-emerald-50 text-emerald-900'
-                          }`}
-                        >
-                          {idx + 1}
-                        </div>
-
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-bold text-slate-800 sm:text-base">
-                            {fundraiser.name}
-                          </p>
-
-                          <p className="truncate text-xs font-normal text-slate-400">
-                            {fundraiser.donorsCount} donasi
-                            {fundraiser.phoneMasked
-                              ? ` • ${fundraiser.phoneMasked}`
-                              : ''}
-                          </p>
-                        </div>
-                      </div>
-
-                      <p className="shrink-0 text-sm font-bold text-emerald-900 sm:text-base">
-                        Rp {formatRupiah(fundraiser.totalAmount)}
-                      </p>
-                    </div>
-                  ))
-                ) : (
-                  <p className="py-8 text-center text-sm text-slate-400 sm:text-base">
-                    Belum ada fundraiser.
-                  </p>
-                )}
-              </div>
-            )}
-
-            {/* LAPORAN */}
-            {activeTab === 'laporan' && (
-              <div className="space-y-4 py-1">
-                {reportList.length > 0 ? (
-                  [...reportList]
-                    .reverse()
-                    .map((report: any, idx: number) => (
-                      <div
-                        key={
-                          report._id ||
-                          report.id ||
-                          idx
-                        }
-                        className="space-y-2.5 border-b border-gray-200 py-4"
-                      >
-                        <div className="flex items-center justify-between border-b border-gray-200 pb-2.5">
-                          <h4 className="text-sm font-bold text-slate-800 sm:text-base">
-                            {report.title || 'Laporan Penyaluran'}
-                          </h4>
-
-                          <span className="text-xs font-medium text-slate-400">
-                            {report.date}
-                          </span>
-                        </div>
-
-                        <div className="text-sm leading-relaxed text-slate-800 sm:text-base">
-                          {typeof report.content === 'string' ? (
-                            <p>{report.content}</p>
-                          ) : (
-                            <PortableText
-                              value={report.content || []}
-                            />
-                          )}
-                        </div>
-                      </div>
-                    ))
-                ) : (
-                  <p className="py-8 text-center text-sm text-slate-400 sm:text-base">
-                    Belum ada pembaruan laporan.
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
+              <strong className="max-w-[46%] break-words text-sm text-emerald-800">Rp {formatRupiah(donor.amount)}</strong>
+            </article>}
+          </CampaignList>
+        </div>
+        <div id="doa" className="scroll-mt-16 border-t-[7px] border-[#f3f5f6] px-4">
+          <PrayerWall key={slug} slug={getSlugValue(program?.slug)||slug}/>
         </div>
       </div>
-
-      {/* FLOATING BUTTON */}
-      <div className="pointer-events-none fixed bottom-0 left-0 right-0 z-50 flex justify-center">
-        <div className="pointer-events-auto flex items-center gap-3 w-full bma-shell-width border-t border-gray-200 bg-white px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
-          <button type="button" aria-label="Bagikan program" onClick={()=>setIsShareModalOpen(true)}
-            className="grid size-12 shrink-0 place-items-center rounded-xl border border-[#b4d8cc] text-[#087b65]"><Share2 size={20}/></button>
-          <button type="button" onClick={() => setIsMobileFormOpen(true)}
-            className="h-12 flex-1 cursor-pointer rounded-xl bg-[#087b65] font-bold text-white hover:bg-[#075d4e]">
-            Donasi Sekarang
-          </button>
+      {routine && <RoutineDialog url={canonicalUrl} title={program.title} onClose={()=>setRoutine(false)}/>}
+      {showBar && !isMobileFormOpen && !isShareModalOpen && !routine && (
+        <div className="fixed inset-x-0 bottom-0 z-40 mx-auto flex w-full max-w-[480px] gap-2 border-t border-slate-100 bg-white px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] shadow-[0_-5px_18px_#162b2410]">
+          <button type="button" onClick={()=>setRoutine(true)} className="min-h-12 rounded-xl border border-emerald-700 px-3 text-sm font-semibold text-emerald-800">Donasi Rutin</button>
+          <button type="button" onClick={()=>setIsMobileFormOpen(true)} className="min-h-12 flex-1 rounded-xl bg-[#087b65] px-2 text-sm font-bold text-white">Donasi Sekarang</button>
         </div>
-      </div>
+      )}
 
       {/* MODAL DONASI */}
       {isMobileFormOpen && (

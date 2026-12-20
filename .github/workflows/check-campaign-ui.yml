@@ -21,3 +21,85 @@ jobs:
           doc=$(find node_modules/next/dist/docs -iname '*server-and-client-components*' | head -1)
           test -n "$doc"
           grep -A 7 'When to use\|use client.*directive' "$doc" | head -42
+      - name: Production build
+        env: &env
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: test-only
+          SUPABASE_SERVICE_ROLE_KEY: test-only
+          NEXT_PUBLIC_SANITY_PROJECT_ID: im4qx3kd
+          NEXT_PUBLIC_SANITY_DATASET: production
+          SANITY_API_WRITE_TOKEN: test-only
+          SANITY_API_TOKEN: test-only
+          CASAKU_API_KEY: test-only
+        run: npm run build
+      - name: Check mobile UI on isolated fixtures
+        env: *env
+        run: |
+          npm install --prefix /tmp/browser --no-audit --no-fund playwright@1.56.1
+          export NODE_PATH=/tmp/browser/node_modules
+          export CHROME=$(which google-chrome)
+          npm start > /tmp/server.log 2>&1 &
+          for i in {1..30}; do if curl -s localhost:3000/robots.txt >/dev/null; then break; fi; sleep 1; done
+          cat >/tmp/campaign.cjs <<'JS'
+          const {chromium}=require('playwright');
+          const assert=require('node:assert/strict');
+          (async()=>{
+           const browser=await chromium.launch({executablePath:process.env.CHROME,headless:true});
+           try{
+           const page=await browser.newPage({viewport:{width:390,height:844}});
+           page.setDefaultTimeout(10000);
+           page.on('pageerror',e=>console.error('Client error',e.message));
+           let submitted=0;
+           const fixture={slug:'demo-ui',title:'Bantu Santri Belajar Al-Qur’an',image:'/images/banner.png',
+             description:'Bersama kita sediakan mushaf dan perlengkapan belajar untuk para santri. '+ 'Keterangan program untuk simulasi tampilan. '.repeat(18),
+             targetAmount:10000000,collectedAmount:3500000,daysLeft:24,
+             donors:Array.from({length:8},(_,i)=>({id:String(i),name:'Hamba Allah',amount:10000,date:'20 Des 2026'})),
+             reports:[{title:'Tahap pertama',content:'Contoh laporan.'},{title:'Tahap kedua',content:'Kabar terbaru.'}],
+             fundraisers:[{id:'aa',name:'Relawan',totalAmount:20000,donorsCount:2}]};
+           await page.route('**/api/**',route=>{
+            const path=new URL(route.request().url()).pathname;
+            if(path.includes('checkout'))submitted++;
+            return route.fulfill({json:path==='/api/programs'?{success:true,data:[fixture]}:{success:true,views:1,prayers:[]}});
+           });
+           await page.goto('http://localhost:3000/campaign/demo-ui?ref=demo',{waitUntil:'domcontentloaded',timeout:60000});
+           await page.locator('[data-campaign-layout]').waitFor();
+           const by=t=>page.getByText(t,{exact:true}).first();
+           const click=async t=>by(t).click();
+           await by('Tentang Program').waitFor();
+           for(const width of [320,390,480,1280]){
+            await page.setViewportSize({width,height:850});
+            assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow '+width);
+            assert((await page.locator('h1').first().boundingBox()).width<=450);
+           }
+           await page.setViewportSize({width:390,height:844});
+           await page.screenshot({path:'overview.png'});
+           await click('Donasi Rutin');
+           await page.locator('input[type=date]').fill('2027-03-07');
+           const [dl]=await Promise.all([page.waitForEvent('download'),click('Unduh pengingat kalender')]);
+           const ics=require('fs').readFileSync(await dl.path(),'utf8');
+           assert(ics.includes('FREQ=WEEKLY')&&ics.includes('/campaign/demo-ui'));
+           await page.getByLabel('Tutup pengingat').click();
+           await click('Donasi Sekarang');await page.locator('#donation-heading').waitFor();
+           await page.keyboard.press('Escape');
+           await page.locator('#donation-heading').waitFor({state:'hidden'});
+           await click('Baca selengkapnya');await click('Ringkas cerita');
+           await page.locator('#donatur').getByRole('button').click();
+           assert.equal(await page.locator('#donatur article').count(),8);
+           await page.locator('#berita').getByRole('button').click();
+           assert.equal(await page.locator('#berita article').count(),2);
+           await page.locator('#doa').scrollIntoViewIfNeeded();
+           await page.getByRole('heading',{name:'Doa donatur'}).waitFor();
+           await page.getByRole('button',{name:'Donasi Sekarang'}).last().click();
+           await page.locator('#donation-heading').waitFor();
+           assert.equal(submitted,0);
+           console.log('PASS widths, routine calendar URL, one-time form, story, donors, news, prayers and sticky donation action');
+           }finally{await browser.close()}
+          })().catch(e=>{console.error(e);process.exitCode=1})
+          JS
+          node /tmp/campaign.cjs || { tail -25 /tmp/server.log; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: campaign-mobile
+          path: overview.png
+          retention-days: 2
