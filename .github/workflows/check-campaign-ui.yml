@@ -24,7 +24,7 @@ jobs:
       - name: Prepare isolated payment examples in runner only
         run: |
           mkdir -p app/payment/test-ui
-          sed -e "s|from './|from '../|g" -e 's/getBank, loadPayment,/getBank,/' app/payment/page.tsx > app/payment/test-ui/page.tsx
+          sed -e "s|from '[.]/|from '../|g" -e 's/getBank, loadPayment,/getBank,/' app/payment/page.tsx > app/payment/test-ui/page.tsx
           cat >> app/payment/test-ui/page.tsx <<'TS'
           async function loadPayment(orderId?:string):Promise<import('@/lib/payment-view').PaymentTransaction|null>{
             if(!orderId)return null;
@@ -139,7 +139,7 @@ jobs:
            for(const id of ['bank','qr','manual']){
              await page.goto('http://localhost:3000/payment/test-ui?order_id='+id);
              await by('Total pembayaran').waitFor();await fit();
-             await page.locator('summary').first().click();
+             await page.locator('summary').filter({hasText:'Cara membayar'}).click();
              if(id==='bank'){
                assert((await page.locator('main').last().innerText()).includes('25.123'));
                await page.context().grantPermissions(['clipboard-read','clipboard-write']);
@@ -149,7 +149,7 @@ jobs:
                await page.waitForFunction(async()=>await navigator.clipboard.readText()==='00000000000000');
              }else{
                const qr=page.getByAltText('QRIS pembayaran donasi BMA');
-               await qr.waitFor();assert(await qr.evaluate(el=>el.naturalWidth>0));
+               await qr.waitFor();await qr.evaluate(el=>el.decode());assert(await qr.evaluate(el=>el.naturalWidth>0));
                if(id==='manual')await by('Konfirmasi lewat WhatsApp').waitFor();
                else assert((await qr.getAttribute('src')).startsWith('data:image/png'));
              }
