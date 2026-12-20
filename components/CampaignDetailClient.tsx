@@ -221,7 +221,7 @@ function DetailHeader({
 
   return (
     <header className="sticky top-0 z-50 w-full border-b border-emerald-900 bg-emerald-950 text-white shadow-sm">
-      <div className="mx-auto flex h-14 w-full max-w-md items-center justify-between px-4">
+      <div className="mx-auto flex h-14 w-full bma-shell-width items-center justify-between px-4">
         <button
           type="button"
           onClick={handleBack}
@@ -232,7 +232,7 @@ function DetailHeader({
           <ArrowLeft className="pointer-events-none h-5 w-5 text-white" />
         </button>
 
-        <h1 className="max-w-[220px] truncate text-sm font-bold tracking-tight sm:max-w-[280px] sm:text-base">
+        <h1 className="min-w-0 flex-1 text-center truncate text-sm font-bold tracking-tight sm:max-w-[280px] sm:text-base">
           {title}
         </h1>
 
@@ -1381,7 +1381,7 @@ export default function CampaignDetailClient({
         }
       />
 
-      <div className="mx-auto w-full max-w-[420px] min-w-0">
+      <div className="mx-auto w-full bma-shell-width min-w-0">
         <div className="space-y-4 bg-white px-4 pb-5">
 
           {/* GAMBAR */}
@@ -1641,7 +1641,7 @@ export default function CampaignDetailClient({
 
       {/* FLOATING BUTTON */}
       <div className="pointer-events-none fixed bottom-0 left-0 right-0 z-50 flex justify-center">
-        <div className="pointer-events-auto w-full max-w-[420px] border-t border-gray-200 bg-white px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
+        <div className="pointer-events-auto w-full bma-shell-width border-t border-gray-200 bg-white px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
           <button
             type="button"
             onClick={() => setIsMobileFormOpen(true)}
@@ -1666,7 +1666,7 @@ export default function CampaignDetailClient({
             }}
           />
 
-          <div className="relative z-10 max-h-[90vh] w-full max-w-[420px] space-y-4 overflow-y-auto rounded-t-2xl border border-gray-200 bg-white p-5 shadow-2xl sm:rounded-2xl">
+          <div className="relative z-10 max-h-[90vh] w-full bma-shell-width space-y-4 overflow-y-auto rounded-t-2xl border border-gray-200 bg-white p-5 shadow-2xl sm:rounded-2xl">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
               <h3 className="text-sm font-extrabold uppercase tracking-wide text-slate-900 sm:text-base">
                 Pilih Nominal dan Metode Donasi
@@ -1718,7 +1718,7 @@ export default function CampaignDetailClient({
             }
           />
 
-          <div className="relative z-10 w-full max-w-[420px] space-y-4 rounded-2xl border border-gray-200 bg-white p-5 text-left shadow-2xl">
+          <div className="relative z-10 w-full bma-shell-width space-y-4 rounded-2xl border border-gray-200 bg-white p-5 text-left shadow-2xl">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
               <h3 className="text-sm font-extrabold uppercase tracking-wide text-slate-900 sm:text-base">
                 Bagikan Program Kebaikan

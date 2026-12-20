@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
 import { Search } from 'lucide-react';
+import { isCampaignDetail } from '@/lib/public-navigation';
 import NotificationDropdown from './NotificationDropdown';
 
 export default function Header() {
@@ -15,7 +16,7 @@ export default function Header() {
   // ============================================================
   // SEMBUNYIKAN HEADER DI HALAMAN DETAIL CAMPAIGN
   // ============================================================
-  if (pathname.startsWith('/campaign/')) {
+  if (isCampaignDetail(pathname || '')) {
     return null;
   }
 
@@ -37,12 +38,12 @@ export default function Header() {
   };
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-stone-200 bg-white text-stone-900 shadow-sm">
+    <header className="bma-header sticky top-0 z-50 w-full border-b border-stone-200 bg-white text-stone-900 shadow-sm">
       
       {/* ========================================================
           HEADER CONTAINER
       ======================================================== */}
-      <div className="mx-auto flex h-16 w-full max-w-[420px] items-center gap-3 px-4">
+      <div className="bma-header-inner mx-auto flex h-16 w-full bma-shell-width items-center gap-3 px-4">
 
         {/* ======================================================
             LOGO BMA
@@ -50,7 +51,7 @@ export default function Header() {
         <Link
           href="/"
           aria-label="Beranda Baitul Maal Al Muttaqin"
-          className="flex shrink-0 items-center"
+          className="bma-header-logo flex shrink-0 items-center"
         >
           <div className="relative flex h-9 items-center overflow-hidden">
             <img
@@ -95,14 +96,14 @@ export default function Header() {
               aria-label="Cari program"
               className="
                 w-full
-                rounded-full
+                rounded-lg
                 border
                 border-stone-200
-                bg-stone-100
+                bg-[#f3f6f4]
                 py-2.5
                 pl-9
                 pr-4
-                text-xs
+                text-sm
                 font-medium
                 text-stone-900
                 outline-none

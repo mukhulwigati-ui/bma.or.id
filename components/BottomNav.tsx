@@ -14,11 +14,13 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   HeartHandshake,
   Home,
-  Newspaper,
+  Bell,
+  LayoutGrid,
   User,
   X,
 } from 'lucide-react';
 
+import { isCampaignDetail, isProgramDirectory } from '@/lib/public-navigation';
 import { createBrowserClient } from '@supabase/ssr';
 
 // ============================================================
@@ -34,7 +36,6 @@ interface NavItem {
     strokeWidth?: number;
   }>;
 
-  badge?: string;
 }
 
 // ============================================================
@@ -98,7 +99,7 @@ export default function BottomNav() {
 
   if (
     !pathname ||
-    pathname.startsWith('/campaign/') ||
+    isCampaignDetail(pathname) ||
     pathname.startsWith('/studio') ||
     pathname.startsWith('/auth/')
   ) {
@@ -111,9 +112,14 @@ export default function BottomNav() {
 
   const navItems: NavItem[] = [
     {
-      label: 'Home',
+      label: 'Beranda',
       href: '/',
       icon: Home,
+    },
+    {
+      label: 'Program',
+      href: '/program',
+      icon: LayoutGrid,
     },
     {
       label: 'Donasi Saya',
@@ -121,10 +127,9 @@ export default function BottomNav() {
       icon: HeartHandshake,
     },
     {
-      label: 'Berita',
-      href: '/news',
-      icon: Newspaper,
-      badge: '21.8k',
+      label: 'Notifikasi',
+      href: '/notifikasi',
+      icon: Bell,
     },
     {
       label: 'Akun',
@@ -219,6 +224,8 @@ export default function BottomNav() {
       return pathname === '/';
     }
 
+    if (href === '/program') return isProgramDirectory(pathname);
+
     // Akun juga dianggap aktif ketika berada di halaman login
     if (
       href === '/akun' &&
@@ -253,7 +260,6 @@ export default function BottomNav() {
           z-50
           flex
           justify-center
-          px-3
         "
       >
         <nav
@@ -262,7 +268,7 @@ export default function BottomNav() {
             pointer-events-auto
             flex
             w-full
-            max-w-[420px]
+            bma-bottom-nav
             items-center
             border-x
             border-t
@@ -345,30 +351,6 @@ export default function BottomNav() {
                       }
                     />
 
-                    {/* BADGE */}
-
-                    {item.badge && (
-                      <span
-                        className="
-                          absolute
-                          -right-[18px]
-                          -top-[7px]
-                          min-w-[31px]
-                          border
-                          border-white
-                          bg-[#ff315f]
-                          px-1
-                          py-[2px]
-                          text-center
-                          text-[9px]
-                          font-bold
-                          leading-none
-                          text-white
-                        "
-                      >
-                        {item.badge}
-                      </span>
-                    )}
                   </div>
 
                   {/* ===========================================
@@ -377,6 +359,7 @@ export default function BottomNav() {
 
                   <span
                     className={`
+                      bma-nav-label
                       mt-0.5
                       max-w-full
                       truncate

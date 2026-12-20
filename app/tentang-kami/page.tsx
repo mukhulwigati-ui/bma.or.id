@@ -45,7 +45,7 @@ export const metadata: Metadata = {
 export default function TentangKamiPage() {
   return (
     <div className="min-h-screen bg-white pb-28">
-      <div className="w-full max-w-[420px] mx-auto">
+      <div className="w-full bma-shell-width mx-auto">
 
         {/* =====================================================
             PREMIUM HERO
