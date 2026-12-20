@@ -27,12 +27,25 @@ jobs:
           node-version: 22
       - run: npm ci --legacy-peer-deps --no-audit --no-fund
       - run: npm run build
-      - name: Smoke test mobile home and program directory
+      - name: Start server and verify HTTP responses and mobile content
         run: |
           npm start > /tmp/bma-next.log 2>&1 &
-          trap 'kill $! || true' EXIT
-          curl --retry 5 --retry-connrefused -fsSL http://localhost:3000/ -o /tmp/home.html
-          grep -q 'Layanan BMA' /tmp/home.html
-          grep -q 'bma-public-content' /tmp/home.html
-          curl -fsSL http://localhost:3000/program -o /tmp/program.html
-          grep -q 'Jelajahi program' /tmp/program.html
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for i in {1..30}; do
+            if grep -qi 'Ready in' /tmp/bma-next.log; then break; fi
+            sleep 1
+          done
+          grep -i 'Ready in' /tmp/bma-next.log
+          for page in / /program; do
+            status=$(curl -sS --max-time 30 -o /tmp/page.html -w '%{http_code}' "http://localhost:3000$page")
+            test "$status" = 200
+            grep -q 'bma-public-content' /tmp/page.html
+            if [ "$page" = / ]; then
+              grep -q 'Layanan BMA' /tmp/page.html
+              test "$(grep -o 'bma-service-link' /tmp/page.html | wc -l)" -ge 8
+            else
+              grep -q 'Jelajahi program' /tmp/page.html
+            fi
+            echo "PASS $page HTTP $status and mobile content"
+          done
