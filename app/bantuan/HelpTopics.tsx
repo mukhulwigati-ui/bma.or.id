@@ -59,7 +59,7 @@ export default function HelpTopics() {
           onChange={e=>setQuery(e.target.value)} className="h-12 min-w-0 flex-1 bg-transparent text-slate-900 [&::-webkit-search-cancel-button]:hidden"/>
         {query && <button aria-label="Hapus pencarian" className="grid size-11 place-items-center" onClick={()=>setQuery('')}><X size={18}/></button>}
       </div>
-      <a href="#hubungi" className="mt-3 inline-flex min-h-11 items-center gap-1 text-[14px] font-semibold text-[#076852]">Hubungi tim BMA <ArrowRight size={16}/></a>
+      <Link href="#hubungi" prefetch={false} className="mt-3 inline-flex min-h-11 items-center gap-1 text-[14px] font-semibold text-[#076852]">Hubungi tim BMA <ArrowRight size={16}/></Link>
       <div role="group" aria-label="Topik bantuan" className="flex flex-wrap gap-2">
         {['Semua','Donasi','Pembayaran','Akun','Program'].map(item=>
           <button key={item} aria-pressed={category===item} onClick={()=>setCategory(item)}
