@@ -15,7 +15,7 @@ jobs:
       NEXT_TELEMETRY_DISABLED: '1'
       NEXT_PUBLIC_SANITY_PROJECT_ID: test1234
       NEXT_PUBLIC_SANITY_DATASET: production
-      NEXT_PUBLIC_SUPABASE_URL: https://example.invalid
+      NEXT_PUBLIC_SUPABASE_URL: http://localhost:3000
       NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder
       SUPABASE_SERVICE_ROLE_KEY: placeholder
     steps:
@@ -80,16 +80,17 @@ jobs:
               console.log('PASS guests, registration and mobile widths');
               const user={id:'00000000-0000-4000-8000-000000000123',email:'test@example.invalid',user_metadata:{name:'QA'},aud:'authenticated',role:'authenticated'};
               const fixture={access_token:'qa-local-test',refresh_token:'example-only',expires_at:Math.floor(Date.now()/1000)+3600,token_type:'bearer',user};
-              await page.context().addCookies([{url:host,name:'sb-example-auth-token',value:'base64-'+Buffer.from(JSON.stringify(fixture)).toString('base64url')}]);
-              await page.route('https://example.invalid/**',r=>{
+              await page.context().addCookies([{url:host,name:'sb-localhost-auth-token',value:'base64-'+Buffer.from(JSON.stringify(fixture)).toString('base64url')}]);
+              await page.route(/localhost:3000\/(auth|rest)\/v1\//,r=>{
                 const path=new URL(r.request().url()).pathname;
+                console.log("QA endpoint",path);
                 let result=path.endsWith('/user')?user:path.endsWith('/donations')?rows:path.endsWith('/profiles')?[{name:'Donatur QA',id:user.id}]:{};
                 return r.fulfill({json:result,headers:{'Access-Control-Allow-Origin':'*'}});
               });
               await page.route('**/api/donation/status*',r=>r.fulfill({json:{}}));
               await page.setViewportSize({width:320,height:780});
               await page.goto(host+'/donasi-saya',{waitUntil:'domcontentloaded'});
-              await page.getByText('Sedekah QA',{exact:true}).waitFor();
+              await page.getByText('Sedekah QA',{exact:true}).waitFor().catch(async e=>{console.log('QA page', (await page.locator('main').innerText()).slice(0,200),errors);throw e;});
               assert.equal(await page.getByText('Rp 200.000',{exact:true}).count(),0);
               await click('Tampilkan nominal');
               await page.getByText('Rp 200.000',{exact:true}).waitFor();
