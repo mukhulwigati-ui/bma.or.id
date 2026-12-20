@@ -16,3 +16,39 @@ export async function POST(request:Request){
  return json({success:true});
  }catch(e){return errorResponse(e,"Pendaftaran perangkat gagal");}
 }
+
+
+export const dynamic="force-dynamic";
+
+// Read only. Visiting the inbox must never claim a phone number or link a device.
+export async function GET(){
+ try{
+  const {user,phone}=await getAccount();
+  const owners=await sanity.fetch<{supabaseUserId?:string;status?:string;verifiedPhone?:string}[]>(
+    `*[_type=="fundraiser" && !(_id in path("drafts.**")) && phone in $phones][0...2]{supabaseUserId,status,verifiedPhone}`,
+    {phones:phone.variants},{cache:"no-store"});
+  const owner=owners[0];
+  if(owners.length!==1 || owner?.supabaseUserId!==user.id || owner.status!=="active")
+    return json({state:"inactive"});
+  const same=(value?:string)=>normalizePhone(value).international===phone.international;
+  if(!(user.phone_confirmed_at && same(user.phone)) && !same(owner.verifiedPhone))
+    return json({state:"verify"});
+  let configured=false;
+  try{
+    const cfg=JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON||"{}");
+    configured=cfg.project_id==="bma-mobile" && !!cfg.private_key && !!cfg.client_email;
+  }catch{ /* Do not expose credentials or parsing errors. */ }
+  const data=await sanity.fetch<{expires:string[]; events:{title?:string;date:string;amount:number}[]}>(
+    `{
+      "expires": *[_type=="fundraiserPushDevice" && _id in path("pushDevice.**") &&
+        userId==$uid && phone==$phone && expiresAt > now()] | order(expiresAt asc)[0...10].expiresAt,
+      "events": *[_type=="donationTransaction" && !(_id in path("drafts.**")) &&
+        fundraiserPhone in $phones && paymentVerified==true && defined(fundraiserCreditedAt) &&
+        status in ["success","paid","settlement","settled","completed","capture"]] |
+        order(fundraiserCreditedAt desc)[0...20]{
+          "title":coalesce(programName->title,programTitle),"date":fundraiserCreditedAt,amount
+        }
+    }`,{uid:user.id,phone:phone.international,phones:phone.variants},{cache:"no-store"});
+  return json({state:"verified",configured,expires:data.expires,events:data.events});
+ }catch(e){return errorResponse(e,"Status perangkat belum dapat dimuat.");}
+}

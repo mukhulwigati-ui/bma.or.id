@@ -1,7 +1,7 @@
 name: Campaign mobile check
 on:
   push:
-    branches: [ui/campaign-flow-480, ui/donation-payment-480, ui/thanks-history-480]
+    branches: [ui/campaign-flow-480, ui/donation-payment-480, ui/thanks-history-480, ui/account-inbox-480]
 permissions:
   contents: read
 jobs:
@@ -37,7 +37,7 @@ jobs:
           TS
       - name: Isolate synthetic donation history in CI
         run: |
-          mkdir -p app/{thank-you,donasi-saya,kuitansi}/test-ui
+          mkdir -p app/{thank-you,donasi-saya,kuitansi,akun,notifikasi}/test-ui
           sed 's/loadPayment, paymentDate/paymentDate/' app/thank-you/page.tsx > app/thank-you/test-ui/page.tsx
           cat >>app/thank-you/test-ui/page.tsx <<'TS'
           async function loadPayment(orderId?:string):Promise<import('@/lib/payment-view').PaymentTransaction|null>{
@@ -46,8 +46,8 @@ jobs:
               amount:25000,totalAmount:25123,prayer:'Semoga berkah',expiresAt:new Date(Date.now()+3600000).toISOString()};
           }
           TS
-          for page in donasi-saya kuitansi; do
-            sed -e 's/await getCurrentUser(supabase)/{id:"mock"}/g' -e 's/await fetchMyDonations(supabase, *[^)]*)/mockRows/g' -e "s|from '[.]/ReceiptPrint|from '../ReceiptPrint|" app/$page/page.tsx > app/$page/test-ui/page.tsx
+          for page in donasi-saya kuitansi akun notifikasi; do
+            sed -e 's/await getCurrentUser(supabase)/{id:"mock",email:"test@example.org"}/g' -e 's/ensureProfile(supabase, current)/{name:"Mitra Uji",email:"test@example.org",phone:""}/g' -e 's/fetchMyDonations(supabase, current)/mockRows/g' -e 's/await fetchMyDonations(supabase, *[^)]*)/mockRows/g' -e "s|from '[.]/ReceiptPrint|from '../ReceiptPrint|" app/$page/page.tsx > app/$page/test-ui/page.tsx
             cat >>app/$page/test-ui/page.tsx <<'TS'
           const mockRows=[
             {id:'a',invoice_id:'paid',program_name:'Paket belajar',amount:25000,status:'settled',created_at:'2026-12-12'},
@@ -98,6 +98,8 @@ jobs:
              submitted++;payload=route.request().postDataJSON();
              return route.fulfill({json:{success:true,orderId:'test',paymentUrl:'/payment?order_id=test'}});
             }
+            if(path==='/api/fundraiser/push')return route.fulfill({json:{state:'verified',configured:true,expires:['2027-01-01T00:00:00Z'],events:[{title:'Paket bantuan',amount:12345,date:'2026-12-20T12:00:00Z'}]}});
+            if(path==='/api/news')return route.fulfill({json:{success:true,data:[{title:'Berita contoh',slug:'contoh'}]}});
             return route.fulfill({json:path==='/api/programs'?{success:true,data:[fixture]}:{success:true,views:1,prayers:[]}});
            });
            await page.goto('http://localhost:3000/campaign/demo-ui?ref=demo',{waitUntil:'domcontentloaded',timeout:60000});
@@ -218,6 +220,23 @@ jobs:
            assert.equal(await page.locator('article').count(),1);
            assert((await page.locator('article').innerText()).includes('Paket belajar'));
            console.log('PASS receipt selection restored after simulated login');
+           const guest=await page.request.get('http://localhost:3000/api/fundraiser/push');
+           assert.equal(guest.status(),401);
+           await go('akun');await by('Selamat datang di BMA').waitFor();await fit();
+           await click('Notifikasi fundraiser');await by('Masuk sebagai mitra').waitFor();await fit();
+           await go('akun/test-ui');await by('Mitra Uji').waitFor();await fit();
+           await page.screenshot({path:'account.png'});
+           await go('notifikasi/test-ui');
+           await by('Tandai semua dibaca').waitFor();await fit();
+           assert.equal(await page.locator('a[href="/payment?order_id=pending"]').count(),1);
+           assert.equal(await page.locator('a[href="/kuitansi#transaksi=paid"]').count(),1);
+           await click('Tandai semua dibaca');await by('0 belum dibaca').waitFor();
+           await click('Mitra');await by('Paket bantuan').waitFor();await fit();
+           assert(!(await page.locator('body').innerText()).includes('12.345'));
+           await button('Tampilkan nominal').click();await by('Rp 12.345').waitFor();
+           await page.screenshot({path:'partner.png'});
+           await click('Kabar BMA');await by('Berita contoh').waitFor();
+           console.log('PASS guest denial, account, partner guide, inbox receipts, unread state, referral privacy and news');
            console.log('PASS six status views, guest help, history filters, hidden amounts, receipt isolation and payment continuation');
            console.log('PASS donor validation, edited amount, anonymous checkout, prayer consent, bank clipboard, QRIS and manual payment');
            console.log('PASS widths, routine calendar URL, one-time form, story, donors, news, prayers and sticky donation action');
@@ -236,4 +255,6 @@ jobs:
             manual.png
             thanks.png
             history.png
+            account.png
+            partner.png
           retention-days: 2
