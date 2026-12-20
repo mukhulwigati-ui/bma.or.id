@@ -3,7 +3,7 @@
 import {useEffect,useMemo,useState} from 'react';
 import {createBrowserClient} from '@supabase/ssr';
 import Link from 'next/link';
-import {Bell,CheckCheck,CheckCircle2,ChevronRight,Clock3,Info,Newspaper,RefreshCw} from 'lucide-react';
+import {Eye,EyeOff,Smartphone,Bell,CheckCheck,CheckCircle2,ChevronRight,Clock3,Info,Newspaper,RefreshCw} from 'lucide-react';
 import {donationTitle,fetchMyDonations,formatDate,getCurrentUser,isPending,isSuccessful,loginUrl} from '@/lib/member';
 import {readId,useReadIds} from '@/lib/notification-read';
 
@@ -15,9 +15,9 @@ type News = {slug:string; title:string; publishedAt?:string; createdAt?:string};
 
 function toNotice(d:Record<string,unknown>):Notice {
   const paid=isSuccessful(d.status);
-  const pending=isPending(d.status);
+  const pending=!!String(d.status||'').trim() && isPending(d.status);
   const order=String(d.invoice_id || d.order_id || d.orderId || '').trim();
-  const resume=pending && Boolean(order);
+  const resume=pending && Boolean(order) && String(d.status).trim().toLowerCase()!=='processing';
   const amount=Number(d.amount);
   return {
     key:readId(d.id,d.status),
@@ -25,8 +25,8 @@ function toNotice(d:Record<string,unknown>):Notice {
     program:donationTitle(d)+(amount>0?' · Rp '+amount.toLocaleString('id-ID'):''),
     date:formatDate(d.created_at,'short'),
     kind:paid?'paid':pending?'pending':'other',
-    href:paid?'/kuitansi':resume?'/payment?order_id='+encodeURIComponent(order):'/donasi-saya',
-    action:paid?'Lihat kuitansi':resume?'Lanjutkan pembayaran':'Lihat riwayat',
+    href:paid?'/kuitansi'+(order?'#transaksi='+encodeURIComponent(order):''):resume?'/payment?order_id='+encodeURIComponent(order):order?'/thank-you?order_id='+encodeURIComponent(order):'/donasi-saya',
+    action:paid?'Lihat kuitansi':resume?'Lanjutkan pembayaran':order?'Lihat status':'Lihat riwayat',
   };
 }
 
@@ -74,11 +74,17 @@ export default function NotifikasiPage() {
   const [failed,setFailed]=useState(false);
   const [reload,setReload]=useState(0);
   const [filter,setFilter]=useState<typeof filters[number][0]>('all');
-  const [news,setNews]=useState(false);
-  const [visited,setVisited]=useState(false);
-  function showNews(value:boolean){
-    if(value) setVisited(true);
-    setNews(value);
+  const [tab,setTab]=useState(0);
+  const news=tab===2;
+  useEffect(()=>{
+    const sync=()=>setTab(location.hash==='#mitra'?1:location.hash==='#kabar'?2:0);
+    sync();
+    window.addEventListener('hashchange',sync);
+    return ()=>window.removeEventListener('hashchange',sync);
+  },[]);
+  function select(index:number){
+    window.history.replaceState(window.history.state,'',['#donasi','#mitra','#kabar'][index]);
+    setTab(index);
   }
   const [limit,setLimit]=useState(20);
   const {ids,mark}=useReadIds(owner);
@@ -114,29 +120,37 @@ export default function NotifikasiPage() {
   const visible=filter==='all'?items:filter==='unread'?unread:items.filter(item=>item.kind===filter);
   function refresh(){setLoading(true);setFailed(false);setReload(n=>n+1);}
 
-  return <main className="min-h-screen bg-white text-[#183e32]">
+  return <main className="mx-auto max-w-[480px] min-h-screen bg-white pb-6 text-[#183e32]">
     <div className="flex items-center justify-between px-4 pt-4">
       <h1 className="text-xl font-bold">Notifikasi</h1>
-      {owner && !news && <button disabled={loading} onClick={refresh} aria-label="Perbarui notifikasi" className="p-3"><RefreshCw size={18} className={loading?'animate-spin':''}/></button>}
+      {owner && tab===0 && <button disabled={loading} onClick={refresh} aria-label="Perbarui notifikasi" className="p-3"><RefreshCw size={18} className={loading?'animate-spin':''}/></button>}
     </div>
-    <div className="sticky top-[60px] z-20 mt-2 grid grid-cols-2 border-b border-stone-100 bg-white">
-      {['Donasi','Kabar BMA'].map((text,index)=><button key={text} aria-pressed={news===(index===1)} onClick={()=>showNews(index===1)}
+    <div className="sticky top-[60px] z-20 mt-2 grid grid-cols-3 border-b border-stone-100 bg-white">
+      {['Donasi','Mitra','Kabar BMA'].map((text,index)=><button key={text} aria-pressed={tab===index} onClick={()=>select(index)}
         className="border-b-[3px] border-transparent py-3 text-[15px] font-semibold text-slate-500 aria-pressed:border-[#087b65] aria-pressed:text-[#087b65]">
         {text}{!index && unread.length>0 && <span className="ml-2 rounded-full bg-[#087b65] px-2 py-0.5 text-[12px] text-white">{unread.length}</span>}
       </button>)}
     </div>
     <div className="px-4">
-      <div hidden={!news}>{visited && <Updates/>}</div>
-      {!news && (loading ? <p role="status" className="py-8 text-center">Memuat notifikasi…</p> :
+      {news && <Updates/>}
+      {tab===1 && (loading?<p role="status" className="py-6">Memuat akun…</p>:<Partner key={owner} owner={owner}/>)}
+      {tab===0 && (loading ? <p role="status" className="py-8 text-center">Memuat notifikasi…</p> :
         failed ? <p role="alert" className="py-6">Notifikasi belum dapat dimuat. <button onClick={refresh} className="underline">Coba lagi</button></p> :
         !owner ? <section className="py-10 text-center">
           <span className="mx-auto grid size-20 place-items-center rounded-full bg-[#e5f5ec] text-[#087b65]"><Bell size={36}/></span>
-          <h2 className="mt-5 text-lg font-bold">Pantau kabar donasimu</h2>
-          <p className="mx-auto my-3 max-w-xs text-[15px] leading-relaxed text-slate-600">Masuk untuk melihat status pembayaran dan membuka kuitansi donasi.</p>
+          <h2 className="mt-5 text-lg font-bold">Kabar donasi Anda</h2>
+          <p className="mx-auto my-3 max-w-xs text-[15px] leading-relaxed text-slate-600">Masuk untuk melihat pembayaran yang menunggu dan membuka kuitansi. Donasi referral ada di tab Mitra.</p>
           <Link href={loginUrl('/notifikasi')} className="mt-5 block rounded-xl bg-[#087b65] py-3 font-bold text-white">Masuk sekarang</Link>
-          <button className="mt-3 py-2 font-semibold text-[#087b65]" onClick={()=>showNews(true)}>Baca kabar BMA</button>
+          <button className="mt-3 py-2 font-semibold text-[#087b65]" onClick={()=>select(2)}>Baca kabar BMA</button>
         </section> : <>
-          <div className="flex gap-2 overflow-x-auto py-4">
+          <div className="grid grid-cols-2 gap-2 py-4">
+            {([['pending','Menunggu',Clock3],['paid','Berhasil',CheckCircle2]] as const).map(([key,label,Icon])=>
+              <button key={key} className={'rounded-xl p-3 text-left '+(key==='paid'?'bg-emerald-50 text-emerald-900':'bg-amber-50 text-amber-900')} onClick={()=>{setFilter(key);setLimit(20)}}>
+                <span className="flex items-center justify-between"><Icon size={19}/><strong className="text-xl">{items.filter(n=>n.kind===key).length}</strong></span>
+                <span className="mt-1 block text-sm font-semibold">{label}</span>
+              </button>)}
+          </div>
+          <div className="flex flex-wrap gap-2 pb-4">
             {filters.map(([key,label])=><button key={key} onClick={()=>{setFilter(key);setLimit(20);}} aria-pressed={filter===key}
               className="shrink-0 rounded-full bg-[#edf5f0] px-3 py-2 text-[14px] font-medium aria-pressed:bg-[#087b65] aria-pressed:text-white">{label}</button>)}
           </div>
@@ -155,7 +169,7 @@ export default function NotifikasiPage() {
               <span className={'grid size-10 shrink-0 place-items-center rounded-full '+(item.kind==='pending'?'bg-amber-100 text-amber-800':'bg-emerald-100 text-emerald-800')}><Icon size={20}/></span>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center justify-between gap-1"><h2 className="text-[15px] font-bold">{item.title}</h2><span className="text-[12px] text-slate-600">{item.date}</span></div>
-                <p className="mt-1 text-[14px] text-slate-600">{item.program}</p>
+                <p className="mt-1 break-words text-[14px] text-slate-600">{item.program}</p>
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 text-[13px]">
                   <Link href={item.href} prefetch={false} onClick={()=>mark([item.key])} className="py-2 font-semibold text-[#087b65]">{item.action}</Link>
                   {!read && <button onClick={()=>mark([item.key])} className="py-2 text-slate-600">Tandai dibaca</button>}
@@ -167,4 +181,80 @@ export default function NotifikasiPage() {
         </>)}
     </div>
   </main>;
+}
+
+type PartnerData={
+  state:'verified'|'inactive'|'verify'|'profile'|'error';
+  configured?:boolean;
+  expires?:string[];
+  events?:{title?:string;date:string;amount:number}[];
+};
+function stamp(value:string){
+  const date=new Date(value);
+  return Number.isFinite(date.getTime())?date.toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Jakarta'})+' WIB':'—';
+}
+function Partner({owner}:{owner:string}){
+  const [data,setData]=useState<PartnerData|null>(null);
+  const [revision,setRevision]=useState(0);
+  const [hidden,setHidden]=useState(true);
+  useEffect(()=>{
+    if(!owner)return;
+    const controller=new AbortController();
+    async function check(){
+      try{
+        const res=await fetch('/api/fundraiser/push',{signal:controller.signal,cache:'no-store'});
+        const result=await res.json();
+        if(!controller.signal.aborted)setData(res.ok?result:{state:[400,404].includes(res.status)?'profile':'error'});
+      }catch{if(!controller.signal.aborted)setData({state:'error'});}
+    }
+    void check();
+    return ()=>controller.abort();
+  },[owner,revision]);
+  const verified=data?.state==='verified';
+  const dates=data?.expires||[];
+  const events=data?.events||[];
+  const message=!owner?'Masuk dengan akun fundraiser untuk memeriksa perangkat dan donasi referral.':
+    !data?'Memeriksa pendaftaran…':data.state==='error'?'Status belum dapat diperiksa. Coba lagi.':
+    data.state==='profile'?'Lengkapi nomor WhatsApp di Akun.':
+    data.state==='inactive'?'Periksa status akun di Fundraiser Center. Akun harus aktif dan terhubung ke nomor Anda.':
+    data.state==='verify'?'Verifikasi nomor WhatsApp fundraiser melalui admin BMA.':
+    dates.length?dates.length+' pendaftaran perangkat belum kedaluwarsa.':'Belum ada pendaftaran perangkat yang aktif.';
+  return <section className="space-y-4 py-4">
+    <div className="rounded-2xl bg-gradient-to-br from-[#074533] to-[#087763] p-4 text-white">
+      <div className="flex items-center gap-2"><Smartphone size={20}/><h2 className="flex-1 font-bold">Notifikasi fundraiser</h2>
+        {owner && <button type="button" className="p-2" aria-label="Perbarui status perangkat" disabled={!data} onClick={()=>{setData(null);setRevision(n=>n+1)}}><RefreshCw size={18}/></button>}
+      </div>
+      <p role="status" className="mt-2 text-[15px] leading-relaxed">{message}</p>
+      {verified && dates.length>0 && <p className="mt-2 text-sm">Masa berlaku {dates.length>1?'terdekat ':''}sampai {stamp(dates[0])}.</p>}
+      {verified && !data?.configured && <p className="mt-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Pengiriman notifikasi belum dikonfigurasi di server BMA. Hubungi admin.</p>}
+      <Link className="mt-4 block rounded-xl bg-white px-2 py-3 text-center font-semibold text-emerald-800" prefetch={false}
+        href={!owner?loginUrl('/notifikasi#mitra'):data?.state==='profile'?'/akun':data?.state==='inactive'?'/referral':'/fundraiser/connect'}>
+        {!owner?'Masuk sebagai mitra':data?.state==='profile'?'Buka akun':data?.state==='inactive'?'Buka Fundraiser Center':'Hubungkan perangkat'}</Link>
+    </div>
+    <details open={!verified||!dates.length} className="group rounded-2xl border border-slate-200 px-4">
+      <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between text-[15px] font-bold">Cara mengaktifkan di Android<ChevronRight className="group-open:rotate-90" size={18}/></summary>
+      <ol className="list-decimal space-y-2 pl-5 text-[15px] leading-relaxed text-slate-700">
+        <li>Di aplikasi BMA, buka Mitra dan pilih <strong>Hubungkan perangkat</strong>.</li>
+        <li>Masuk lalu tempel kode di halaman BMA yang terbuka. Jangan bagikan kode kepada siapa pun.</li>
+        <li>Kembali ke Mitra, pilih <strong>Aktifkan setelah terdaftar</strong> dan izinkan notifikasi.</li>
+        <li>Aktifkan <strong>Suara donasi</strong> bila ingin nominal dibacakan. Periksa volume dan mode Jangan Ganggu.</li>
+      </ol>
+      <p className="my-4 text-sm leading-relaxed text-slate-600">Hubungkan ulang setelah 7 hari. Status pendaftaran di sini tidak menunjukkan izin atau suara di HP. Nonaktifkan notifikasi di menu Mitra sebelum berganti akun.</p>
+    </details>
+    {verified && <div>
+      <div className="flex items-center justify-between"><h2 className="font-bold">Donasi referral terbaru</h2>
+        <button type="button" aria-label={hidden?'Tampilkan nominal':'Sembunyikan nominal'} onClick={()=>setHidden(!hidden)} className="p-3 text-emerald-800">{hidden?<Eye size={18}/>:<EyeOff size={18}/>}</button>
+      </div>
+      <p className="mb-2 text-sm text-slate-600">Maksimal 20 donasi terverifikasi yang sudah tercatat untuk Anda.</p>
+      {!events.length && <p className="py-4 text-[15px]">Belum ada donasi referral terverifikasi.</p>}
+      {events.map((event,i)=><article key={i} className="flex items-start gap-3 border-b border-slate-100 py-4">
+        <CheckCircle2 size={20} className="shrink-0 text-emerald-700"/>
+        <div className="min-w-0"><h3 className="break-words font-semibold">{event.title||'Program BMA'}</h3>
+          <p className="my-1 text-sm text-slate-600">{stamp(event.date)}</p>
+          <strong className="text-emerald-800">{hidden?'Rp ••••••':'Rp '+Number(event.amount).toLocaleString('id-ID')}</strong>
+        </div>
+      </article>)}
+    </div>}
+    <Link className="flex items-center justify-between py-3 font-semibold text-emerald-800" href="/referral" prefetch={false}>Fundraiser Center<ChevronRight size={18}/></Link>
+  </section>;
 }

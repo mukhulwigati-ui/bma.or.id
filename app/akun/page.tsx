@@ -2,13 +2,14 @@
 'use client';
 
 import MemberWelcome, {AboutBma} from '@/components/MemberWelcome';
+import {readId,useReadIds} from '@/lib/notification-read';
 import {monthKey} from '@/lib/donation-summary';
 import React, { useEffect, useState, useMemo } from 'react';
 import { createBrowserClient } from '@supabase/ssr';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
-  History,
+  Bell, History,
   FileText,
   Bookmark,
   Phone,
@@ -122,6 +123,8 @@ export default function AkunPage() {
     };
   }, [supabase, router]);
 
+  const {ids}=useReadIds(user?.id||'');
+  const unread=donations.filter(d=>!ids.has(readId(d.id,d.status))).length;
   const successfulDonations = donations.filter((d) => isSuccessful(d.status));
   const totalAmount = sumAmount(successfulDonations);
   const uniqueProgramsCount = new Set(successfulDonations.map(donationTitle)).size;
@@ -264,12 +267,16 @@ export default function AkunPage() {
   const displayName = profile?.name?.trim() || profile?.full_name?.trim() || profile?.email?.split('@')[0] || 'Dermawan BMA';
 
   return (
-    <main className="min-h-screen bg-[#f3f6f4] text-slate-900">
+    <main className="mx-auto max-w-[480px] min-h-screen bg-[#f3f6f4] text-slate-900">
       <div className="space-y-2 pb-4">
         <section className="bg-white p-4">
           <div className="flex items-center justify-between">
             <h1 className="text-xl font-bold text-[#173e32]">Akun</h1>
-            <Link href="/pengaturan" aria-label="Pengaturan akun" className="p-2 text-[#087b65]"><Settings size={21}/></Link>
+            <div className="flex items-center gap-1">
+              <Link href="/notifikasi" prefetch={false} aria-label={'Notifikasi, '+unread+' belum dibaca'} className="relative p-3 text-emerald-800"><Bell size={21}/>
+                {unread>0 && <span className="absolute right-0 top-0 rounded-full bg-rose-600 px-1.5 text-xs font-bold text-white">{unread>99?'99+':unread}</span>}
+              </Link>
+            <Link href="/pengaturan" aria-label="Pengaturan akun" className="p-2 text-[#087b65]"><Settings size={21}/></Link></div>
           </div>
           <div className="my-4 flex items-center gap-3">
             {profile?.avatar ? <img alt="" src={profile.avatar} className="size-14 shrink-0 rounded-full object-cover"/> :
@@ -279,10 +286,13 @@ export default function AkunPage() {
               <p className="truncate text-[14px] text-slate-600">{profile?.email}</p>
             </div>
           </div>
-          <Link href="/referral" prefetch={false} className="flex items-center gap-3 rounded-xl bg-[#073f32] p-4 text-white">
+          <Link href="/referral" prefetch={false} className="flex items-center gap-3 rounded-t-2xl bg-gradient-to-r from-[#073f32] to-[#087763] p-4 text-white">
             <HandCoins className="shrink-0 text-[#f2d698]" size={26}/>
             <span className="flex-1"><strong className="block">Fundraiser Center</strong><span className="text-[13px] text-emerald-50">Referral dan komisi · {referralClicks.toLocaleString('id-ID')} tayangan</span></span>
             <ChevronRight size={18}/>
+          </Link>
+          <Link href="/notifikasi#mitra" prefetch={false} className="flex min-h-12 items-center gap-2 rounded-b-2xl bg-emerald-50 px-4 text-sm font-semibold text-emerald-900">
+            <Bell size={17}/><span className="flex-1">Notifikasi donasi referral</span><ChevronRight size={16}/>
           </Link>
           <div className="mt-4 flex items-center justify-between gap-2">
             <div className="min-w-0"><p className="text-[13px] text-slate-500">Total donasi berhasil</p>
@@ -296,6 +306,12 @@ export default function AkunPage() {
             <span>{successfulDonations.length} donasi · {uniqueProgramsCount} program{!hidden && ' · '+levelInfo.name+' ('+levelInfo.level+')'}</span><ChevronRight size={17}/>
           </Link>
         </section>
+        <nav aria-label="Pintasan akun" className="grid grid-cols-4 bg-white px-2 py-4">
+          {[{title:'Donasi',path:'/donasi-saya',icon:History},{title:'Kuitansi',path:'/kuitansi',icon:FileText},{title:'Favorit',path:'/favorit',icon:Bookmark},{title:'Notifikasi',path:'/notifikasi',icon:Bell}].map(({title,path,icon:Icon})=>
+            <Link href={path} key={path} prefetch={false} className="flex flex-col items-center gap-2 text-[13px] font-semibold text-slate-800">
+              <span className="grid size-11 place-items-center rounded-2xl bg-emerald-50 text-emerald-800"><Icon size={21}/></span>{title}
+            </Link>)}
+        </nav>
         <section className="bg-white px-4">
           <Link href="/istiqamah" className="block border-b border-stone-100 py-4">
             <div className="flex items-center justify-between"><h2 className="font-bold text-[#173e32]">Rencana sedekah bulanan</h2><ChevronRight size={18}/></div>
@@ -310,13 +326,8 @@ export default function AkunPage() {
         </section>
 
         {[
-          { title: 'Donasi Saya', items: [
-            { href: '/donasi-saya', label: 'Riwayat Donasi', icon: History },
-            { href: '/kuitansi', label: 'Kuitansi & Sertifikat', icon: FileText },
-            { href: '/favorit', label: 'Program Favorit', icon: Bookmark },
-            { href: '/amanah', label: 'BMA Amanah', detail: 'Laporan penyaluran', icon: ShieldCheck },
-          ] },
           { title: 'Program & Komunitas', items: [
+            { href: '/amanah', label: 'BMA Amanah', detail: 'Laporan penyaluran', icon: ShieldCheck },
             { href: '/relawan', label: 'BMA Community', detail: 'Komunitas dan relawan', icon: Users },
             { href: '/istiqamah', label: 'BMA Istiqamah', detail: 'Rencana sedekah rutin', icon: CalendarDays },
             { href: '/kurban/target', label: 'Target Kurban', icon: Target },

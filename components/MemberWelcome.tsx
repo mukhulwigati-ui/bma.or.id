@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ChevronRight, CircleHelp, FileText, HeartHandshake, Info, Mail, ShieldCheck, UserRound } from 'lucide-react';
+import { Bell, ChevronRight, CircleHelp, FileText, HeartHandshake, Info, Mail, ShieldCheck, UserRound } from 'lucide-react';
 import { loginUrl } from '@/lib/member';
 
 const links = [
@@ -44,16 +44,21 @@ export default function MemberWelcome({account=false}:{account?:boolean}) {
       <Link className="flex min-h-13 items-center justify-between font-semibold text-emerald-800" href="/program">Jelajahi program<ChevronRight size={18}/></Link>
     </section>
   </main>;
-  const Icon = UserRound;
-  return <main className="space-y-2 bg-[#f3f6f4] text-[#163e32]">
-    <section className="bg-white px-4 pb-6 pt-4">
+  return <main className="mx-auto max-w-[480px] space-y-2 bg-slate-50 pb-6 text-slate-900">
+    <section className="bg-white p-4">
       <h1 className="text-xl font-bold">Akun</h1>
-      <div className="my-5 flex items-center gap-4">
-        <span className="grid size-16 shrink-0 place-items-center rounded-full bg-[#e6f6ee] text-[#087b65]"><Icon size={32}/></span>
-        <p className="text-[15px] leading-relaxed text-slate-600">Masuk untuk mengelola profil, program favorit, dan rencana sedekah rutin.</p>
+      <div className="mt-4 rounded-2xl bg-gradient-to-br from-[#074533] to-[#087763] p-5 text-white">
+        <UserRound size={30}/>
+        <h2 className="mt-3 text-lg font-bold">Selamat datang di BMA</h2>
+        <p className="mt-1 text-[15px] leading-relaxed text-emerald-50">Kelola donasi, simpan program favorit, dan pantau donasi dari tautan referral Anda.</p>
+        <div className="mt-4 grid grid-cols-2 gap-3 text-center font-bold">
+          <Link href={url} className="rounded-xl bg-white py-3 text-emerald-800">Masuk</Link>
+          <Link href={url+'&mode=register'} className="rounded-xl border border-white py-3">Daftar</Link>
+        </div>
       </div>
-      <Link className="block rounded-xl bg-[#087b65] py-3 text-center font-semibold text-white" href={url}>Masuk sekarang</Link>
-      <p className="mt-4 text-center text-[14px] text-slate-600">Belum punya akun? <Link className="font-bold text-[#087b65]" href={url+'&mode=register'}>Daftar sekarang</Link></p>
+      <Link href="/notifikasi#mitra" className="mt-4 flex items-center gap-3 py-2 text-emerald-800">
+        <Bell size={21}/><span className="flex-1"><strong>Notifikasi fundraiser</strong><span className="block text-sm text-slate-600">Cara menghubungkan HP Android</span></span><ChevronRight size={18}/>
+      </Link>
     </section>
     <AboutBma/>
   </main>;
