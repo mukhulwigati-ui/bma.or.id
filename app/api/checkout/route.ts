@@ -1,3 +1,4 @@
+import { cleanPrayer, prayerError } from '@/lib/donor-prayer';
 import { NextResponse } from 'next/server';
 import { createClient } from '@sanity/client';
 import { createClient as createSupabaseAdminClient } from '@supabase/supabase-js';
@@ -847,6 +848,10 @@ export async function POST(request: Request) {
     // 3. DATA DONATUR
     // --------------------------------------------------------
 
+    const prayer = body.prayerPublic === true ? cleanPrayer(body.prayerText) : '';
+    if (body.prayerPublic === true && prayerError(prayer)) {
+      return jsonResponse({success:false,error:prayerError(prayer)},400);
+    }
     const slug = cleanString(body.slug);
 
     const donorName = cleanString(
@@ -1097,6 +1102,7 @@ export async function POST(request: Request) {
     try {
       transactionDocument = await sanityClient.create({
         _type: 'donationTransaction',
+        ...(prayer ? {prayerText:prayer,prayerPublic:true,prayerKey:randomBytes(16).toString('hex')} : {}),
 
         orderId,
         casakuTransactionId: finalTransactionId,

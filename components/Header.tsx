@@ -35,6 +35,8 @@ function SearchField() {
 const pageTitles: Record<string,string> = {
   '/bantuan': 'Pusat Bantuan',
   '/tentang-kami': 'Tentang Kami',
+  '/payment': 'Pembayaran',
+  '/thank-you': 'Status donasi',
   '/kontak': 'Kontak',
   '/kebijakan-privasi': 'Kebijakan Privasi',
   '/syarat-ketentuan': 'Syarat dan Ketentuan',
