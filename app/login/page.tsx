@@ -1,270 +1,213 @@
-// app/login/page.tsx
 'use client';
 
-import React, { useState, useMemo, useEffect } from 'react';
+import { Suspense, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { createBrowserClient } from '@supabase/ssr';
-import { useRouter } from 'next/navigation';
-import { getCurrentUser, safeRedirect } from '@/lib/member';
-import { ShieldCheck, Loader2, Sparkles, ArrowRight } from 'lucide-react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import Link from 'next/link';
+import { ArrowLeft, Eye, EyeOff, Loader2, MailCheck } from 'lucide-react';
+import { getCurrentUser } from '@/lib/member';
+import { authDestination } from '@/lib/auth-destination';
 
-const SITE_NAME = 'Baitul Maal Al Muttaqin';
-const SITE_SHORT_NAME = 'BMA';
-const SITE_DOMAIN = 'bma.or.id';
-const SITE_LOCATION = 'Jepara';
+const screens = {
+  login: ['Masuk', 'Masuk ke akun BMA', 'Lihat riwayat donasi, kuitansi, dan kabar program yang Anda dukung.', 'Masuk'],
+  register: ['Daftar', 'Buat akun BMA', 'Simpan riwayat donasi dan ikuti perkembangan program pilihan Anda.', 'Daftar'],
+  forgot: ['Lupa kata sandi', 'Atur ulang kata sandi', 'Masukkan email akun BMA untuk menerima tautan pemulihan.', 'Kirim tautan pemulihan'],
+  update: ['Pemulihan akun', 'Buat kata sandi baru', 'Masukkan kata sandi baru untuk akun Anda.', 'Simpan kata sandi'],
+} as const;
+type Mode = keyof typeof screens;
+const inputStyle = 'mt-2 block min-h-12 w-full rounded-xl border border-[#d6e2dc] bg-white px-4 py-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-[#087b65]';
+const primary = 'flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#087b65] px-4 py-3 font-bold text-white hover:bg-[#06694f] disabled:opacity-60';
+const accent = 'font-semibold text-[#087b65] hover:underline';
+const callbackUrl = () => window.location.origin + '/auth/callback';
 
-const redirectTarget = () =>
-  safeRedirect(new URLSearchParams(window.location.search).get('redirect'));
+function Password({id,label,value,onChange,current=false}:{
+  id:string;label:string;value:string;onChange:(v:string)=>void;current?:boolean;
+}) {
+  const [visible,setVisible]=useState(false);
+  return <div>
+    <label htmlFor={id} className="text-[15px] font-semibold">{label}</label>
+    <div className="relative">
+      <input id={id} name={id} type={visible?'text':'password'} required autoComplete={current?'current-password':'new-password'}
+        value={value} onChange={e=>onChange(e.target.value)} className={inputStyle+' pr-14'}
+        placeholder={id==='confirm'?'Ulangi kata sandi':current?'Masukkan kata sandi':'Minimal 6 karakter'} />
+      <button type="button" className="absolute inset-y-0 right-0 grid w-12 place-items-center rounded-xl text-slate-500"
+        aria-label={(visible?'Sembunyikan ':'Tampilkan ')+label.toLowerCase()} aria-pressed={visible}
+        onClick={()=>setVisible(!visible)}>{visible?<EyeOff size={20}/>:<Eye size={20}/>}</button>
+    </div>
+  </div>;
+}
 
-export default function LoginPage() {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [checkingAuth, setCheckingAuth] = useState(true);
-  const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
-  
-  const supabase = useMemo(() => createBrowserClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  ), []);
-  
-  const router = useRouter();
+function Waiting() {
+  return <div role="status" className="flex min-h-[55dvh] items-center justify-center gap-2 text-[#087b65]">
+    <Loader2 size={20} className="animate-spin"/> Memuat akun…
+  </div>;
+}
 
-  useEffect(() => {
-    let active = true;
-    if (new URLSearchParams(window.location.search).get('mode') === 'register') setMode('register');
-    (async () => {
-      try {
-        // getUser (bukan getSession) agar sesi kedaluwarsa tidak memicu redirect berulang.
-        if (await getCurrentUser(supabase)) {
-          router.replace(safeRedirect(new URLSearchParams(window.location.search).get('redirect'), '/akun'));
-          return;
-        }
-      } catch (err) {
-        console.error('Error checking session:', err);
-      }
-      if (active) setCheckingAuth(false);
-    })();
-    return () => {
-      active = false;
-    };
-  }, [supabase, router]);
+function AuthForm() {
+  const params=useSearchParams();
+  const router=useRouter();
+  const raw=params.get('mode');
+  const mode:Mode=raw==='register'||raw==='forgot'||raw==='update'?raw:'login';
+  const target=authDestination(params.get('redirect'));
+  const register=mode==='register', update=mode==='update', forgot=mode==='forgot';
+  const [bar,title,description,submitLabel]=screens[mode];
+  const [email,setEmail]=useState('');
+  const [name,setName]=useState('');
+  const [password,setPassword]=useState('');
+  const [confirm,setConfirm]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [checking,setChecking]=useState(true);
+  const [error,setError]=useState('');
+  const [sent,setSent]=useState(false);
+  const [saved,setSaved]=useState(false);
+  const supabase=useMemo(()=>createBrowserClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+  ),[]);
 
-  const handleAuth = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (loading) return;
-    setLoading(true);
-    setNotice(null);
-
-    try {
-      if (mode === 'register') {
-        const { data, error } = await supabase.auth.signUp({
-          email: email.trim(),
-          password,
-          options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
-        });
-        if (error) throw error;
-
-        if (!data.session) {
-          setNotice({ ok: true, text: 'Silakan periksa email Anda untuk verifikasi. Jika sudah pernah mendaftar, langsung masuk saja.' });
-          setPassword('');
-          setMode('login');
-          setLoading(false);
-          return;
-        }
-      } else {
-        const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-        if (error) throw error;
-      }
-
-      router.replace(redirectTarget());
-      router.refresh();
-    } catch (err: any) {
-      const message = String(err?.message || '');
-      setNotice({
-        ok: false,
-        text: /invalid login credentials/i.test(message)
-          ? 'Email atau kata sandi salah.'
-          : /email not confirmed/i.test(message)
-          ? 'Email belum diverifikasi. Periksa kotak masuk Anda.'
-          : message || 'Terjadi gangguan. Silakan coba lagi.',
-      });
-      setLoading(false);
-    }
-  };
-
-  const handleGoogleAuth = async () => {
-    setNotice(null);
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: `${window.location.origin}/auth/callback` },
-    });
-    if (error) setNotice({ ok: false, text: error.message });
-  };
-
-  if (checkingAuth) {
-    return (
-      <main className="min-h-screen bg-[#f8f8f6] flex items-center justify-center px-4">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-11 h-11 bg-[#073f2e] flex items-center justify-center shadow-lg">
-            <Loader2 className="w-5 h-5 text-white animate-spin" />
-          </div>
-          <p className="text-[9px] font-bold uppercase tracking-[0.18em] text-slate-400">Memeriksa sesi...</p>
-        </div>
-      </main>
-    );
+  function change(next:Mode) {
+    if(busy) return;
+    const url=new URL(window.location.href);
+    url.searchParams.delete('error');
+    if(next==='login') url.searchParams.delete('mode'); else url.searchParams.set('mode',next);
+    window.history.replaceState(null,'',url);
+    setPassword('');setConfirm('');setError('');setSent(false);
+    window.scrollTo(0,0);
   }
 
-  return (
-    <main className="min-h-screen bg-[#f8f8f6] text-slate-900 pb-28 pt-2 flex justify-center items-center px-0">
-      <div className="w-full bma-shell-width space-y-3 px-0">
+  useEffect(()=>{
+    let active=true;
+    async function check(){
+      try {
+        const user=await getCurrentUser(supabase);
+        if(!active) return;
+        if(user && !update){router.replace(target);return;}
+        if(!user && update){router.replace('/login?mode=forgot&error=callback&redirect='+encodeURIComponent(target));return;}
+      } catch {
+        if(!active) return;
+        if(update){router.replace('/login?mode=forgot&error=callback');return;}
+      }
+      if(active) setChecking(false);
+    }
+    void check();
+    return ()=>{active=false;};
+  },[supabase,router,update,target]);
 
-        {/* =====================================================
-            PREMIUM HEADER
-        ===================================================== */}
-        <section className="relative overflow-hidden bg-[#073f2e] shadow-[0_4px_20px_rgba(7,63,46,0.12)] border-y border-[#073f2e]/20 text-center">
-          <div className="absolute -right-16 -top-16 w-48 h-48 rounded-full border border-white/8" />
-          <div className="absolute right-4 bottom-[-80px] w-44 h-44 rounded-full border border-[#d7b66a]/15" />
+  // Keep the provider callback URL fixed. Only the internal destination goes into this cookie.
+  function rememberDestination() {
+    document.cookie='bma-auth-next='+encodeURIComponent(target)+'; Path=/auth/callback; Max-Age=3600; SameSite=Lax'+(location.protocol==='https:'?'; Secure':'');
+  }
 
-          <div className="relative z-10 p-5 sm:p-6">
-            <p className="text-[8px] font-bold uppercase tracking-[0.2em] text-[#d7b66a]">
-              {SITE_SHORT_NAME} Account Center
-            </p>
-            <h1 className="mt-1 text-[20px] font-bold text-white">
-              {mode === 'login' ? 'Masuk ke Akun' : 'Daftar Akun Baru'}
-            </h1>
-            <p className="mt-2 text-[10px] leading-relaxed text-slate-200">
-              Akses riwayat donasi, program pilihan, dan kelola akun {SITE_NAME} Anda.
-            </p>
-            <div className="mt-3.5 pt-3 border-t border-white/10 flex items-center justify-center gap-1.5">
-              <ShieldCheck className="w-3 h-3 text-[#d7b66a]" />
-              <span className="text-[8px] font-semibold uppercase tracking-[0.15em] text-[#e6d19d]">
-                {SITE_DOMAIN} • {SITE_LOCATION}
-              </span>
-            </div>
-          </div>
-          <div className="h-[3px] bg-gradient-to-r from-[#b08a3d] via-[#dfc27e] to-[#b08a3d]" />
-        </section>
+  function report(cause:unknown){
+    const message=cause instanceof Error?cause.message:'';
+    setError(/invalid login credentials/i.test(message)?'Email atau kata sandi salah. Silakan coba lagi.'
+      :/email not confirmed/i.test(message)?'Email belum diverifikasi. Periksa kotak masuk Anda.'
+      :/rate limit|too many|after \d+ seconds/i.test(message)?'Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.'
+      :/weak password|password should/i.test(message)?'Gunakan kata sandi yang lebih panjang dan sulit ditebak.'
+      :/same password|different from/i.test(message)?'Pilih kata sandi yang berbeda dari sebelumnya.'
+      :/already registered/i.test(message)?'Coba masuk atau gunakan fitur lupa kata sandi.'
+      :'Permintaan belum berhasil. Periksa koneksi lalu coba lagi.');
+    setBusy(false);
+  }
 
-        {/* =====================================================
-            FORM CARD
-        ===================================================== */}
-        <section className="bg-white border-y border-slate-200/70 p-5 shadow-[0_2px_12px_rgba(0,0,0,0.03)] space-y-4">
+  async function submit(e:FormEvent<HTMLFormElement>){
+    e.preventDefault();
+    if(busy) return;
+    setError('');
+    if(register && !name.trim()) return setError('Masukkan nama lengkap Anda.');
+    if((register||update) && password.length<6) return setError('Gunakan minimal 6 karakter untuk kata sandi.');
+    if((register||update) && password!==confirm) return setError('Konfirmasi kata sandi belum cocok.');
+    setBusy(true);
+    try {
+      if(update){
+        const {error}=await supabase.auth.updateUser({password});
+        if(error) throw error;
+        setPassword('');setConfirm('');setSaved(true);setBusy(false);return;
+      }
+      if(forgot||register){
+        rememberDestination();
+        if(forgot){
+          const {error}=await supabase.auth.resetPasswordForEmail(email.trim(),{redirectTo:callbackUrl()});
+          if(error) throw error;
+        }else{
+          const {data,error}=await supabase.auth.signUp({email:email.trim(),password,
+            options:{data:{full_name:name.trim()},emailRedirectTo:callbackUrl()}});
+          if(error) throw error;
+          if(data.session){router.replace(target);router.refresh();return;}
+        }
+        setPassword('');setConfirm('');setSent(true);setBusy(false);return;
+      }
+      const {error}=await supabase.auth.signInWithPassword({email:email.trim(),password});
+      if(error) throw error;
+      router.replace(target);router.refresh();
+    }catch(err){report(err);}
+  }
 
-          {/* Header Tab Mode */}
-          <div className="flex justify-between items-center pb-3 border-b border-slate-100">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-              {mode === 'login' ? 'Silakan Masuk' : 'Pendaftaran Member'}
-            </span>
-            <button 
-              type="button"
-              onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setNotice(null); }}
-              className="text-[9px] font-bold text-[#073f2e] hover:underline cursor-pointer uppercase tracking-wider"
-            >
-              {mode === 'login' ? 'Belum punya akun? Daftar' : 'Sudah punya akun? Masuk'}
-            </button>
-          </div>
+  async function google(){
+    if(busy) return;
+    setBusy(true);setError('');
+    try{
+      rememberDestination();
+      const {error}=await supabase.auth.signInWithOAuth({provider:'google',options:{redirectTo:callbackUrl()}});
+      if(error) throw error;
+    }catch(err){report(err);}
+  }
 
-          <form onSubmit={handleAuth} className="space-y-3.5">
-            <div>
-              <label className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-400 block mb-1">Email</label>
-              <input
-                type="email"
-                className="w-full h-11 px-3.5 bg-[#f8f8f6] border border-slate-200 text-[11px] font-semibold text-slate-800 placeholder:text-slate-400 outline-none transition focus:bg-white focus:border-[#073f2e]"
-                placeholder="nama@email.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-              />
-            </div>
-
-            <div>
-              <label className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-400 block mb-1">Kata Sandi</label>
-              <input
-                type="password"
-                className="w-full h-11 px-3.5 bg-[#f8f8f6] border border-slate-200 text-[11px] font-semibold text-slate-800 placeholder:text-slate-400 outline-none transition focus:bg-white focus:border-[#073f2e]"
-                placeholder="••••••••"
-                value={password}
-                minLength={mode === 'register' ? 6 : undefined}
-                autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
-            </div>
-
-            {notice && (
-              <p role="alert" className={`border px-3 py-2.5 text-[10px] font-semibold ${notice.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-red-200 bg-red-50 text-red-700'}`}>
-                {notice.text}
-              </p>
-            )}
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full h-11 bg-[#073f2e] hover:bg-[#052e21] text-white font-bold text-[9px] uppercase tracking-[0.16em] transition shadow-md flex items-center justify-center gap-2 disabled:opacity-70 cursor-pointer"
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  Memproses...
-                </>
-              ) : (
-                <>
-                  {mode === 'login' ? 'Masuk' : 'Daftar dengan Email'}
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </>
-              )}
-            </button>
-          </form>
-
-          <div className="relative my-4">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-slate-100"></div>
-            </div>
-            <div className="relative flex justify-center text-[8px] uppercase tracking-wider">
-              <span className="bg-white px-2 text-slate-400 font-bold">Atau lanjutkan dengan</span>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleGoogleAuth}
-            className="w-full flex items-center justify-center gap-2.5 border border-slate-200 bg-[#f8f8f6] hover:bg-white h-11 font-bold text-slate-700 transition text-[9px] uppercase tracking-wider cursor-pointer"
-          >
-            <img src="/google-icon.svg" alt="Google" className="w-4 h-4" />
-            <span>Daftar / Masuk dengan Google</span>
+  if(checking) return <Waiting/>;
+  const message=error || (params.get('error')==='callback'?'Tautan tidak dapat digunakan. Buka tautan terbaru di browser yang sama atau coba lagi.':'');
+  return <main className="min-h-dvh bg-white text-[#163e32]">
+    <header className="flex h-[60px] items-center gap-2 border-b border-stone-100 px-3">
+      <button type="button" disabled={busy} aria-label="Kembali" className="grid size-11 place-items-center rounded-full hover:bg-emerald-50"
+        onClick={()=>{if(register||forgot) change('login');else router.replace(params.has('redirect')?target:'/');}}>
+        <ArrowLeft size={22}/>
+      </button>
+      <span className="font-semibold">{bar}</span>
+      <Link href="/" aria-label="Beranda BMA" className="ml-auto mr-2"><img alt="BMA" src="/images/logo-bma.png" className="h-7 w-auto max-w-24 object-contain"/></Link>
+    </header>
+    <section className="px-5 pb-10 pt-7">
+      {sent||saved ? <div role="status" className="space-y-4 pt-6 text-center">
+        <span className="mx-auto grid size-16 place-items-center rounded-full bg-[#e7f6ee] text-[#087b65]"><MailCheck size={31}/></span>
+        <h1 className="text-2xl font-bold">{saved?'Kata sandi diperbarui':'Periksa email Anda'}</h1>
+        {saved?<Link href={target} className={primary}>Lanjutkan</Link>:<>
+          <p className="break-words text-[15px] leading-relaxed text-slate-600">{forgot?'Jika email ini terdaftar, tautan pemulihan akan dikirim ke ':'Periksa tautan verifikasi di '}<strong>{email.trim()}</strong>. Buka tautan di browser ini. Periksa juga folder spam.</p>
+          <button className={primary} onClick={()=>change('login')}>Kembali ke halaman masuk</button>
+          <button className={accent} onClick={()=>setSent(false)}>Ubah email</button>
+        </>}
+      </div> : <>
+        <h1 className="text-[24px] font-bold leading-tight tracking-tight">{title}</h1>
+        <p className="mb-6 mt-2 text-[15px] leading-relaxed text-slate-600">{description}</p>
+        <form onSubmit={submit}>
+          <fieldset disabled={busy} className="min-w-0 space-y-4" key={mode}>
+            {register && <div><label htmlFor="full-name" className="text-[15px] font-semibold">Nama lengkap</label>
+              <input id="full-name" name="name" required autoComplete="name" maxLength={100} placeholder="Masukkan nama lengkap"
+                value={name} onChange={e=>setName(e.target.value)} className={inputStyle}/></div>}
+            {!update && <div><label htmlFor="email" className="text-[15px] font-semibold">Alamat email</label>
+              <input id="email" name="email" required type="email" inputMode="email" autoComplete="email" autoCapitalize="none"
+                value={email} onChange={e=>setEmail(e.target.value)} placeholder="nama@email.com" className={inputStyle}/></div>}
+            {!forgot && <Password id="password" label={update?'Kata sandi baru':'Kata sandi'} current={mode==='login'} value={password} onChange={setPassword}/>}
+            {(register||update) && <Password id="confirm" label="Konfirmasi kata sandi" value={confirm} onChange={setConfirm}/>}
+            {mode==='login' && <div className="text-right"><button type="button" className={accent+' text-[14px]'} onClick={()=>change('forgot')}>Lupa kata sandi?</button></div>}
+            {register && <p className="text-[13px] leading-relaxed text-slate-600">Dengan mendaftar, Anda menyetujui <Link className={accent} href="/syarat-ketentuan">Syarat dan Ketentuan</Link> serta <Link className={accent} href="/kebijakan-privasi">Kebijakan Privasi</Link> BMA.</p>}
+            {message && <p role="alert" className="rounded-xl bg-red-50 p-3 text-[14px] text-red-800">{message}</p>}
+            <button type="submit" className={primary}>{busy?<><Loader2 className="animate-spin" size={19}/>Memproses…</>:submitLabel}</button>
+          </fieldset>
+        </form>
+        {!update && <p className="mt-5 text-center text-[15px] text-slate-600">{forgot?'':register?'Sudah punya akun? ':'Belum punya akun? '}
+          <button type="button" disabled={busy} className={accent} onClick={()=>change(register||forgot?'login':'register')}>
+            {forgot?'Kembali ke halaman masuk':register?'Masuk sekarang':'Daftar sekarang'}
+          </button></p>}
+        {!forgot && !update && <>
+          <div className="my-6 flex items-center gap-4 text-[14px] text-slate-500"><span className="h-px flex-1 bg-stone-200"/>atau<span className="h-px flex-1 bg-stone-200"/></div>
+          <button type="button" disabled={busy} onClick={google}
+            className="flex min-h-12 w-full items-center justify-center gap-3 rounded-xl border border-stone-200 font-semibold text-slate-800 hover:bg-stone-50">
+            <img src="/google-icon.svg" alt="" className="size-5"/>{register?'Daftar':'Masuk'} dengan Google
           </button>
+        </>}
+        <Link href="/bantuan" className="mt-6 block text-center text-[14px] font-medium text-[#087b65]">Butuh bantuan?</Link>
+      </>}
+    </section>
+  </main>;
+}
 
-        </section>
-
-        {/* =====================================================
-            SECURITY NOTE
-        ===================================================== */}
-        <section className="border border-[#eadfca] bg-[#f7f2e7]/60 p-3.5">
-          <div className="flex items-start gap-3">
-            <Sparkles className="w-4 h-4 shrink-0 mt-0.5 text-[#a37c32]" />
-            <div>
-              <p className="text-[9px] font-bold text-slate-800">Aman & Terverifikasi</p>
-              <p className="mt-0.5 text-[8px] leading-relaxed text-slate-500">
-                Data akun dan transaksi Anda dilindungi dengan standar keamanan tinggi di {SITE_DOMAIN}.
-              </p>
-            </div>
-          </div>
-        </section>
-
-        {/* =====================================================
-            BRAND FOOTER
-        ===================================================== */}
-        <div className="pt-1 pb-2 text-center">
-          <p className="text-[8px] font-semibold uppercase tracking-[0.16em] text-slate-400">
-            {SITE_NAME}
-          </p>
-          <p className="mt-0.5 text-[7px] text-slate-400">
-            {SITE_DOMAIN} • {SITE_LOCATION}
-          </p>
-        </div>
-
-      </div>
-    </main>
-  );
+export default function LoginPage(){
+  return <Suspense fallback={<Waiting/>}><AuthForm/></Suspense>;
 }
