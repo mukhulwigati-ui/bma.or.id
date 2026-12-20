@@ -8,6 +8,7 @@ import React, {
 } from 'react';
 
 import Link from 'next/link';
+import { bannerLink } from '@/lib/banner-link';
 import Image from 'next/image';
 
 import {
@@ -49,6 +50,7 @@ export interface HeroBanner {
 
 interface HeroProps {
   initialBanners?: HeroBanner[];
+  programs?: {title:string;slug:string}[];
 }
 
 // ============================================================
@@ -85,6 +87,7 @@ function getValidBanners(
 
 export default function Hero({
   initialBanners = [],
+  programs = [],
 }: HeroProps) {
   // ==========================================================
   // INITIAL DATA
@@ -130,6 +133,9 @@ export default function Hero({
     setCurrentIndex,
   ] = useState(0);
 
+  const start = React.useRef<{x:number;y:number} | null>(null);
+  const swiped = React.useRef(false);
+  const [paused,setPaused] = useState(false);
   const [
     isExpanded,
     setIsExpanded,
@@ -418,7 +424,7 @@ export default function Hero({
 
   useEffect(() => {
     if (
-      banners.length <= 1 ||
+      paused || banners.length <= 1 ||
       window.matchMedia('(prefers-reduced-motion: reduce)').matches
     ) {
       return;
@@ -442,7 +448,7 @@ export default function Hero({
         timer
       );
     };
-  }, [banners.length]);
+  }, [banners.length, paused]);
 
   // ==========================================================
   // GOOGLE LOGIN
@@ -505,8 +511,31 @@ export default function Hero({
 
       <div>
         <div
+          role="region" aria-label="Banner program"
+          onFocus={() => setPaused(true)}
+          onTouchStart={event => {
+            swiped.current = false;
+            const touch = event.touches[0];
+            start.current = event.touches.length === 1 ? {x:touch.clientX,y:touch.clientY} : null;
+          }}
+          onTouchCancel={() => { start.current = null; }}
+          onTouchEnd={event => {
+            const from = start.current;
+            start.current = null;
+            if (!from || banners.length < 2) return;
+            const touch = event.changedTouches[0];
+            const dx = touch.clientX - from.x;
+            if (Math.abs(dx) < 42 || Math.abs(dx) <= Math.abs(touch.clientY - from.y)) return;
+            swiped.current = true;
+            setPaused(true);
+            setCurrentIndex(i => (i + (dx < 0 ? 1 : -1) + banners.length) % banners.length);
+          }}
+          onClickCapture={event => {
+            if (swiped.current && event.detail) event.preventDefault();
+            swiped.current = false;
+          }}
           className="
-            relative
+            relative touch-[pan-y_pinch-zoom]
             w-full
             aspect-[16/9]
             rounded-lg
@@ -655,10 +684,8 @@ export default function Hero({
                   <Link
                     tabIndex={active ? 0 : -1}
                     aria-hidden={!active}
-                    href={
-                      banner.linkUrl ||
-                      '#'
-                    }
+                    href={bannerLink(banner.title,banner.linkUrl,programs)}
+                    prefetch={false}
                     className="
                       relative
                       block
@@ -721,16 +748,13 @@ export default function Hero({
                       banner._id
                     }
                     type="button"
-                    onClick={() =>
-                      setCurrentIndex(
-                        index
-                      )
-                    }
+                    aria-pressed={currentIndex === index}
+                    onClick={() => {setPaused(true);setCurrentIndex(index);}}
                     aria-label={`Banner ${
                       index + 1
                     }`}
                     className={`
-                      h-2
+                      h-2 rounded-full relative before:absolute before:-inset-y-2 before:-inset-x-1
                       transition-all
                       duration-300
                       ${
@@ -751,7 +775,13 @@ export default function Hero({
           CATEGORY
       ====================================================== */}
 
-      <div className="pt-2 pb-1">
+      <div className="flex items-center justify-between gap-2 rounded-xl border border-[#d8e9e0] bg-[#f4faf6] px-3 py-3">
+        <Link href="/donasi-saya" className="flex items-center gap-2 text-[14px] font-semibold text-[#184c3c]">
+          <ShieldCheck size={20} aria-hidden="true"/> Donasi saya
+        </Link>
+        <Link href="/program" className="rounded-full bg-[#087b65] px-4 py-2 text-[14px] font-semibold text-white">Donasi sekarang</Link>
+      </div>
+      <div className="bma-kinds">
         <h3
           className="
             mb-4
@@ -897,9 +927,7 @@ export default function Hero({
                       src={
                         cat.icon
                       }
-                      alt={
-                        cat.name
-                      }
+                      alt=""
                       width={64}
                       height={64}
                       sizes="64px"

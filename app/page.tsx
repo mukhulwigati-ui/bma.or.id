@@ -1067,7 +1067,7 @@ export default async function HomePage() {
         className="
           w-full
           bma-shell-width
-          space-y-4
+          space-y-2
           px-0
           pt-0
         "
@@ -1078,6 +1078,7 @@ export default async function HomePage() {
         ===================================================== */}
 
         <Hero
+          programs={[...mendesakPrograms, ...unggulanPrograms, ...pilihanPrograms].map(({title,slug}) => ({title,slug}))}
           initialBanners={
             heroBanners
           }
@@ -1089,167 +1090,7 @@ export default async function HomePage() {
 
         <BmaServices />
 
-        <section
-          className="
-            relative
-            overflow-hidden
-            border-y
-            border-[#073f2e]/20
-            bg-[#073f2e]
-            px-4
-            py-4
-            shadow-[0_2px_10px_rgba(7,63,46,0.1)]
-          "
-        >
-
-          {/* ORNAMEN */}
-          <div
-            className="
-              pointer-events-none
-              absolute
-              -right-12
-              -top-14
-              h-32
-              w-32
-              rounded-full
-              border
-              border-white/10
-            "
-          />
-
-          <div
-            className="
-              pointer-events-none
-              absolute
-              -bottom-20
-              right-2
-              h-32
-              w-32
-              rounded-full
-              border
-              border-white/10
-            "
-          />
-
-          <div
-            className="
-              relative
-              z-10
-              flex
-              items-center
-              gap-3.5
-            "
-          >
-
-            {/* ICON */}
-            <div
-              className="
-                flex
-                h-11
-                w-11
-                shrink-0
-                items-center
-                justify-center
-                border
-                border-white/20
-                bg-white/10
-                shadow-sm
-              "
-            >
-
-              <Landmark
-                className="
-                  h-4.5
-                  w-4.5
-                  text-white
-                "
-                strokeWidth={
-                  1.8
-                }
-              />
-
-            </div>
-
-            {/* TEXT */}
-            <div
-              className="
-                min-w-0
-                flex-1
-              "
-            >
-
-              <div
-                className="
-                  mb-1
-                  flex
-                  items-center
-                  gap-1.5
-                "
-              >
-
-                <MapPin
-                  className="
-                    h-3
-                    w-3
-                    text-[#d7b66a]
-                  "
-                  strokeWidth={
-                    2.2
-                  }
-                />
-
-                <p
-                  className="
-                    text-[10px]
-                    font-bold
-                    uppercase
-                    tracking-[0.14em]
-                    text-[#d7b66a]
-                  "
-                >
-                  {SITE_SHORT_NAME}
-                  {' • '}
-                  {SITE_LOCATION}
-                </p>
-
-              </div>
-
-              <h1
-                className="
-                  text-[16px]
-                  font-bold
-                  leading-tight
-                  tracking-tight
-                  text-white
-                "
-              >
-                {SITE_NAME}
-              </h1>
-
-              <p
-                className="
-                  mt-1
-                  text-[11px]
-                  font-medium
-                  leading-relaxed
-                  text-slate-200
-                "
-              >
-                Menghubungkan amanah,
-                menghadirkan manfaat.
-              </p>
-
-            </div>
-
-          </div>
-
-        </section>
-
-        {/* ====================================================
-            TOTAL AKUMULASI
-        ===================================================== */}
-
-        <TotalAccumulationWidget />
+        <h1 className="sr-only">{SITE_NAME}</h1>
 
         <div className="bma-home-section flex items-center justify-between gap-3 px-4 py-3">
           <h2 className="bma-section-title font-bold text-[#183e32]">Program kebaikan</h2>
@@ -1276,6 +1117,7 @@ export default async function HomePage() {
             NEWS
         ===================================================== */}
 
+        <TotalAccumulationWidget />
         <News />
 
         {/* ====================================================
