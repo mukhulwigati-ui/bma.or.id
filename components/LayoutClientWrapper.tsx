@@ -9,6 +9,7 @@ export default function LayoutClientWrapper({children}: {children: React.ReactNo
   const pathname = usePathname() || '/';
   const studio = pathname.startsWith('/studio');
   const auth = pathname.startsWith('/auth/');
+  if (pathname === '/login' || pathname === '/register') return <div className="bma-public min-h-screen">{children}</div>;
   if (studio) return <main className="flex-grow">{children}</main>;
   const hasNav = !auth && !isCampaignDetail(pathname);
   return (
