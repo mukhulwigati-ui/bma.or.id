@@ -227,6 +227,10 @@ export default function AkunPage() {
   };
 
   const handleLogout = async () => {
+    try{
+      const res=await fetch('/api/fundraiser/mobile',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'logout'}),signal:AbortSignal.timeout(6000)});
+      if(!res.ok && ![400,404].includes(res.status))throw new Error();
+    }catch{alert('Status notifikasi belum dapat diperbarui. Nonaktifkan notifikasi di menu Mitra pada HP Anda.');}
     await supabase.auth.signOut();
 
     router.push('/login');

@@ -185,6 +185,7 @@ export default function NotifikasiPage() {
 
 type PartnerData={
   state:'verified'|'inactive'|'verify'|'profile'|'error';
+  automatic?:number;
   configured?:boolean;
   expires?:string[];
   events?:{title?:string;date:string;amount:number}[];
@@ -218,6 +219,7 @@ function Partner({owner}:{owner:string}){
     data.state==='profile'?'Lengkapi nomor WhatsApp di Akun.':
     data.state==='inactive'?'Periksa status akun di Fundraiser Center. Akun harus aktif dan terhubung ke nomor Anda.':
     data.state==='verify'?'Verifikasi nomor WhatsApp fundraiser melalui admin BMA.':
+    data.automatic?data.automatic+' perangkat terdaftar otomatis tanpa perpanjangan mingguan.':
     dates.length?dates.length+' pendaftaran perangkat belum kedaluwarsa.':'Belum ada pendaftaran perangkat yang aktif.';
   return <section className="space-y-4 py-4">
     <div className="rounded-2xl bg-gradient-to-br from-[#074533] to-[#087763] p-4 text-white">
@@ -225,21 +227,20 @@ function Partner({owner}:{owner:string}){
         {owner && <button type="button" className="p-2" aria-label="Perbarui status perangkat" disabled={!data} onClick={()=>{setData(null);setRevision(n=>n+1)}}><RefreshCw size={18}/></button>}
       </div>
       <p role="status" className="mt-2 text-[15px] leading-relaxed">{message}</p>
-      {verified && dates.length>0 && <p className="mt-2 text-sm">Masa berlaku {dates.length>1?'terdekat ':''}sampai {stamp(dates[0])}.</p>}
+      {verified && !data?.automatic && dates.length>0 && <p className="mt-2 text-sm">Masa berlaku {dates.length>1?'terdekat ':''}sampai {stamp(dates[0])}.</p>}
       {verified && !data?.configured && <p className="mt-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Pengiriman notifikasi belum dikonfigurasi di server BMA. Hubungi admin.</p>}
       <Link className="mt-4 block rounded-xl bg-white px-2 py-3 text-center font-semibold text-emerald-800" prefetch={false}
-        href={!owner?loginUrl('/notifikasi#mitra'):data?.state==='profile'?'/akun':data?.state==='inactive'?'/referral':'/fundraiser/connect'}>
-        {!owner?'Masuk sebagai mitra':data?.state==='profile'?'Buka akun':data?.state==='inactive'?'Buka Fundraiser Center':'Hubungkan perangkat'}</Link>
+        href={!owner?loginUrl('/notifikasi#mitra'):data?.state==='profile'?'/akun':'/referral'}>
+        {!owner?'Masuk sebagai mitra':data?.state==='profile'?'Buka akun':'Buka Fundraiser Center'}</Link>
     </div>
-    <details open={!verified||!dates.length} className="group rounded-2xl border border-slate-200 px-4">
+    <details open={!verified||!data?.automatic} className="group rounded-2xl border border-slate-200 px-4">
       <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between text-[15px] font-bold">Cara mengaktifkan di Android<ChevronRight className="group-open:rotate-90" size={18}/></summary>
       <ol className="list-decimal space-y-2 pl-5 text-[15px] leading-relaxed text-slate-700">
-        <li>Di aplikasi BMA, buka Mitra dan pilih <strong>Hubungkan perangkat</strong>.</li>
-        <li>Masuk lalu tempel kode di halaman BMA yang terbuka. Jangan bagikan kode kepada siapa pun.</li>
-        <li>Kembali ke Mitra, pilih <strong>Aktifkan setelah terdaftar</strong> dan izinkan notifikasi.</li>
-        <li>Aktifkan <strong>Suara donasi</strong> bila ingin nominal dibacakan. Periksa volume dan mode Jangan Ganggu.</li>
+        <li>Di BMA Android build 35 atau lebih baru, buka <strong>Mitra</strong> lalu masuk dengan akun fundraiser terverifikasi.</li>
+        <li>Izinkan notifikasi Android. Jika browser tidak kembali otomatis, ketuk <strong>Kembali ke aplikasi BMA</strong>.</li>
+        <li>Suara donasi aktif otomatis. Anda dapat mematikannya di menu Mitra. Periksa volume notifikasi dan mode Jangan Ganggu.</li>
       </ol>
-      <p className="my-4 text-sm leading-relaxed text-slate-600">Hubungkan ulang setelah 7 hari. Status pendaftaran di sini tidak menunjukkan izin atau suara di HP. Nonaktifkan notifikasi di menu Mitra sebelum berganti akun.</p>
+      <p className="my-4 text-sm leading-relaxed text-slate-600">Status perangkat tidak menunjukkan izin suara di HP. Versi lama masih menggunakan kode sementara. Perbarui aplikasi untuk beralih ke login otomatis.</p>
     </details>
     {verified && <div>
       <div className="flex items-center justify-between"><h2 className="font-bold">Donasi referral terbaru</h2>
