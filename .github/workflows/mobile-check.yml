@@ -9,6 +9,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
+      SANITY_API_WRITE_TOKEN: placeholder
+      SANITY_API_TOKEN: placeholder
+      CASAKU_API_KEY: placeholder
       NEXT_TELEMETRY_DISABLED: '1'
       NEXT_PUBLIC_SANITY_PROJECT_ID: test1234
       NEXT_PUBLIC_SANITY_DATASET: production
@@ -24,4 +27,12 @@ jobs:
           node-version: 22
       - run: npm ci --legacy-peer-deps --no-audit --no-fund
       - run: npm run build
-      - run: git diff --check HEAD
+      - name: Smoke test mobile home and program directory
+        run: |
+          npm start > /tmp/bma-next.log 2>&1 &
+          trap 'kill $! || true' EXIT
+          curl --retry 5 --retry-connrefused -fsSL http://localhost:3000/ -o /tmp/home.html
+          grep -q 'Layanan BMA' /tmp/home.html
+          grep -q 'bma-public-content' /tmp/home.html
+          curl -fsSL http://localhost:3000/program -o /tmp/program.html
+          grep -q 'Jelajahi program' /tmp/program.html
