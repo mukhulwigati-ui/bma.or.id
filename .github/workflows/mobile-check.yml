@@ -1,0 +1,131 @@
+name: BMA Terms and Refund QA
+on:
+  push:
+    branches: [qa/bma-terms-refund]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SANITY_API_WRITE_TOKEN: placeholder
+      SANITY_API_TOKEN: placeholder
+      CASAKU_API_KEY: placeholder
+      NEXT_TELEMETRY_DISABLED: '1'
+      NEXT_PUBLIC_SANITY_PROJECT_ID: test1234
+      NEXT_PUBLIC_SANITY_DATASET: production
+      NEXT_PUBLIC_SUPABASE_URL: http://localhost:3000
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder
+      SUPABASE_SERVICE_ROLE_KEY: placeholder
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --legacy-peer-deps --no-audit --no-fund
+      - run: npm run build
+      - name: Start server and verify HTTP responses and mobile content
+        run: |
+          npm start > /tmp/bma-next.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for i in {1..30}; do
+            if grep -qi 'Ready in' /tmp/bma-next.log; then break; fi
+            sleep 1
+          done
+          grep -i 'Ready in' /tmp/bma-next.log
+          for page in / /program; do
+            status=$(curl -sS --max-time 30 -o /tmp/page.html -w '%{http_code}' "http://localhost:3000$page")
+            test "$status" = 200
+            grep -q 'bma-public-content' /tmp/page.html
+            if [ "$page" = / ]; then
+              grep -q 'Layanan BMA' /tmp/page.html
+              test "$(grep -o 'bma-service-link' /tmp/page.html | wc -l)" -ge 8
+            else
+              grep -q 'Jelajahi program' /tmp/page.html
+            fi
+            echo "PASS $page HTTP $status and mobile content"
+          done
+          npm install --prefix /tmp/check --no-audit --no-fund playwright-core@1.51.1
+          cat > /tmp/check/test.cjs <<'JS'
+          const {chromium}=require('playwright-core');
+          const assert=require('node:assert/strict');
+          (async()=>{
+            const browser=await chromium.launch({channel:'chrome',headless:true});
+            try {
+              const page=await browser.newPage({viewport:{width:360,height:780}});
+              page.setDefaultTimeout(10000);
+              const errors=[];
+              page.on('framenavigated',f=>{if(f===page.mainFrame())console.log('navigation',f.url())});
+              page.on('pageerror',e=>console.log('page error',e.message));
+              page.on('pageerror', e=>errors.push(e.message));
+              const host='http://localhost:3000';
+              const click=name=>page.getByRole('button',{name,exact:true}).click();
+              const check=async()=>{for(const width of [320,360,480,1024]){
+                await page.setViewportSize({width,height:780});
+                assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&document.querySelector('main').clientWidth<=480));
+              }};
+              const goto=async path=>{assert.equal((await page.goto(host+path)).status(),200)};
+              const link=async(name,href)=>assert.equal(await page.getByRole('link',{name,exact:true}).getAttribute('href'),href);
+              const visible=text=>page.getByText(text,{exact:true}).waitFor({state:'visible'});
+              for(const [path,count] of [['/syarat-ketentuan',5],['/refund-policy',4]]){
+                await goto(path);
+                await visible('Agustus 2026');await check();
+                const toc=page.getByRole('navigation',{name:'Daftar isi'});
+                assert.equal(await toc.locator('a').count(),count);
+                for(let i=0;i<count;i++){
+                  const a=toc.locator('a').nth(i);
+                  const hash=await a.getAttribute('href');
+                  await a.click();await page.waitForURL(host+path+hash);
+                  const section=page.locator(hash);
+                  await section.getByRole('heading').waitFor();
+                  await page.waitForFunction(h=>{const y=document.querySelector(h).getBoundingClientRect().top;return y>=58&&y<innerHeight-68},hash);
+                  await section.getByText('Kembali ke daftar isi').click();
+                  await page.waitForURL(host+path+'#daftar-isi');
+                }
+                await link('Kontak dan jam layanan','/kontak');
+                await link('Kebijakan Privasi','/kebijakan-privasi');
+                const wa=new URL(await page.locator('main a[href^="https://api.whatsapp.com"]').getAttribute('href'));
+                assert.equal(wa.searchParams.get('phone'),'6281325182875');
+                if(count===4){
+                  await link('Syarat dan Ketentuan','/syarat-ketentuan');
+                  await link('Lihat riwayat donasi','/donasi-saya');
+                  assert.equal(await page.locator('#kondisi li').count(),4);
+                  await visible('Persetujuan pengembalian dana tidak bersifat otomatis dan tetap bergantung pada hasil pemeriksaan transaksi oleh tim BMA.');
+                  const boxes=page.getByRole('checkbox');
+                  assert.equal(await boxes.count(),3);
+                  await visible('0 dari 3 siap');
+                  for(let i=0;i<3;i++){await boxes.nth(i).check();await visible((i+1)+' dari 3 siap')}
+                  await click('Hapus centang');await visible('0 dari 3 siap');
+                  assert.equal(await page.locator('input:checked').count(),0);
+                  console.log('PASS refund conditions and local checklist');
+                }else{
+                  assert.equal(await page.locator('#pengguna li,#transaksi li').count(),8);
+                  await link('Kebijakan Pengembalian Dana','/refund-policy');
+                  await link('Baca Kebijakan Privasi','/kebijakan-privasi');
+                }
+                console.log('PASS '+path+' responsive layout, navigation, contacts');
+                await page.evaluate(()=>{window.print=()=>window.didPrint=true});
+                await click('Cetak atau simpan PDF');
+                assert(await page.evaluate(()=>window.didPrint));
+                await page.emulateMedia({media:'print'});
+                for(const el of ['.bma-header','.bma-bottom-nav','#daftar-isi'])assert(!(await page.locator(el).isVisible()));
+                assert.equal(await page.locator('main section:visible').count(),count+1);
+                assert((await page.pdf({format:'A4'})).length>3000);
+                await page.emulateMedia({media:'screen'});
+                console.log('PASS '+path+' print and PDF');
+              }
+              await page.getByRole('link',{name:'Syarat dan Ketentuan',exact:true}).click();
+              await page.waitForURL(host+'/syarat-ketentuan');
+              await page.getByText('Lihat kebijakan refund',{exact:true}).click();
+              await page.waitForURL(host+'/refund-policy');
+              await visible('0 dari 3 siap');
+              assert.equal(errors.length,0,errors.join('; '));
+              console.log('PASS round trip between terms and refunds');
+            }finally{await browser.close()}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node /tmp/check/test.cjs
