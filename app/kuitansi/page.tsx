@@ -30,6 +30,7 @@ export default function KuitansiPage() {
   const [donations, setDonations] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [target,setTarget] = useState('');
   const [receipt, setReceipt] = useState<any>(null);
   const [logoFailed, setLogoFailed] = useState(false);
   const router = useRouter();
@@ -45,12 +46,34 @@ export default function KuitansiPage() {
 
   useEffect(() => {
     let active = true;
+    const key='bma:receipt-after-login';
+    const readTarget=()=>{
+      if(window.location.hash==='#pilihan'){
+        try {
+          const saved=sessionStorage.getItem(key);
+          sessionStorage.removeItem(key);
+          if(saved) window.history.replaceState(window.history.state,'','#transaksi='+encodeURIComponent(saved));
+        } catch { /* Storage may be disabled. Keep the account list available. */ }
+      }
+      setTarget(new URLSearchParams(window.location.hash.slice(1)).get('transaksi')||'');
+    };
+    readTarget();
+    window.addEventListener('hashchange',readTarget);
 
     (async () => {
       try {
         const user = await getCurrentUser(supabase);
+        if (!active) return;
         if (!user) {
-          router.replace(loginUrl('/kuitansi'));
+          const invoice=new URLSearchParams(window.location.hash.slice(1)).get('transaksi');
+          let next='/kuitansi';
+          if(invoice && invoice.length<=200){
+            try {
+              sessionStorage.setItem(key,invoice);
+              next+='#pilihan';
+            } catch { /* Continue to the ordinary receipt list. */ }
+          }
+          router.replace(loginUrl(next));
           return;
         }
         const rows = await fetchMyDonations(supabase, user);
@@ -63,10 +86,13 @@ export default function KuitansiPage() {
     })();
 
     return () => {
+      window.removeEventListener('hashchange',readTarget);
       active = false;
     };
   }, [supabase, router]);
 
+  const selected=target ? donations.find(d=>donationId(d)===target) : null;
+  const visibleReceipts=target ? (selected?[selected]:[]) : donations;
   // Cetak setelah isi kuitansi terpasang di halaman.
   useEffect(() => {
     if (!receipt) return;
@@ -223,7 +249,11 @@ export default function KuitansiPage() {
         {/* =====================================================
             LIST KUITANSI
         ====================================================== */}
-        {donations.length === 0 ? (
+        {target && <div className="rounded-xl bg-white p-4 text-[15px]">
+          <p role="status">{selected?'Kuitansi untuk donasi yang Anda pilih.':'Kuitansi ini belum ditemukan di akun Anda. Periksa akun atau perbarui riwayat donasi.'}</p>
+          <a href="#semua" className="mt-2 inline-block py-2 font-semibold text-emerald-800">Lihat semua kuitansi</a>
+        </div>}
+        {target && !selected ? null : donations.length === 0 ? (
           <section className="rounded-[28px] bg-white border border-slate-200/70 p-8 text-center shadow-[0_8px_30px_rgba(15,23,42,0.04)]">
 
             <div className="w-14 h-14 rounded-2xl bg-[#f7f2e7] flex items-center justify-center mx-auto">
@@ -250,7 +280,7 @@ export default function KuitansiPage() {
         ) : (
           <section className="space-y-3">
 
-            {donations.map((d) => {
+            {visibleReceipts.map((d) => {
               const programTitle = donationTitle(d);
               const amount = Number(d.amount || 0);
 

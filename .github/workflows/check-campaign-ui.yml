@@ -1,7 +1,7 @@
 name: Campaign mobile check
 on:
   push:
-    branches: [ui/campaign-flow-480, ui/donation-payment-480]
+    branches: [ui/campaign-flow-480, ui/donation-payment-480, ui/thanks-history-480]
 permissions:
   contents: read
 jobs:
@@ -35,6 +35,28 @@ jobs:
               provider:orderId==='manual'?'manual_fallback':'casaku',qrString:orderId==='qr'?'TEST-ONLY':''};
           }
           TS
+      - name: Isolate synthetic donation history in CI
+        run: |
+          mkdir -p app/{thank-you,donasi-saya,kuitansi}/test-ui
+          sed 's/loadPayment, paymentDate/paymentDate/' app/thank-you/page.tsx > app/thank-you/test-ui/page.tsx
+          cat >>app/thank-you/test-ui/page.tsx <<'TS'
+          async function loadPayment(orderId?:string):Promise<import('@/lib/payment-view').PaymentTransaction|null>{
+            if(!orderId) return null;
+            return {orderId,status:orderId,programTitle:'Paket belajar',programSlug:'paket-belajar',donorName:'Donatur contoh',
+              amount:25000,totalAmount:25123,prayer:'Semoga berkah',expiresAt:new Date(Date.now()+3600000).toISOString()};
+          }
+          TS
+          for page in donasi-saya kuitansi; do
+            sed -e 's/await getCurrentUser(supabase)/{id:"mock"}/g' -e 's/await fetchMyDonations(supabase, *[^)]*)/mockRows/g' -e "s|from '[.]/ReceiptPrint|from '../ReceiptPrint|" app/$page/page.tsx > app/$page/test-ui/page.tsx
+            cat >>app/$page/test-ui/page.tsx <<'TS'
+          const mockRows=[
+            {id:'a',invoice_id:'paid',program_name:'Paket belajar',amount:25000,status:'settled',created_at:'2026-12-12'},
+            {id:'b',invoice_id:'pending',program_name:'Sedekah pagi',amount:10000,status:'pending',created_at:'2026-12-11'},
+            {id:'c',invoice_id:'expired',program_name:'Paket lama',amount:20000,status:'expired',created_at:'2026-11-10'},
+            {id:'d',invoice_id:'success',program_name:'Wakaf lama',amount:50000,status:'paid',created_at:'2026-10-10'}
+          ];
+          TS
+          done
       - name: Production build
         env: &env
           NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
@@ -155,6 +177,48 @@ jobs:
              }
              await page.screenshot({path:id+'.png'});
            }
+           const go=async path=>page.goto('http://localhost:3000/'+path,{waitUntil:'domcontentloaded'});
+           for(const [status,label] of Object.entries({paid:'Donasi berhasil',pending:'Menunggu pembayaran',expired:'Waktu pembayaran habis',cancelled:'Transaksi dibatalkan',refunded:'Dana dikembalikan',other:'Status perlu diperiksa'})){
+             await go('thank-you/test-ui?order_id='+status);
+             await page.getByRole('heading',{name:label,exact:true}).waitFor();await fit();
+             assert.equal(await by('Lanjutkan pembayaran').count(),status==='pending'?1:0);
+             assert.equal(await by('Lihat kuitansi').count(),status==='paid'?1:0);
+             assert.equal(await by('Semoga berkah').count(),status==='paid'?1:0);
+             if(status==='paid'){
+               const share=await by('Bagikan program via WhatsApp').getAttribute('href');
+               assert(share.includes('paket-belajar')&&!share.includes('order_id')&&!share.includes('Donatur'));
+               await page.screenshot({path:'thanks.png'});
+               await click('Lihat rincian transaksi');await by('Nomor transaksi').waitFor();
+             }
+           }
+           await go('donasi-saya');await by('Riwayat kebaikan Anda').waitFor();await fit();
+           await click('Status belum berubah?');await by('Hubungi BMA').waitFor();
+           await go('donasi-saya/test-ui');await by('Riwayat donasi').waitFor();await fit();
+           assert(!(await page.locator('body').innerText()).includes('75.000'));
+           await button('Tampilkan nominal').click();await by('Rp 75.000').waitFor();
+           await page.screenshot({path:'history.png'});
+           await click('1 transaksi menunggu');await by('1 transaksi').waitFor();
+           assert.equal(await by('Lanjutkan pembayaran').getAttribute('href'),'/payment?order_id=pending');
+           await button('Berhasil').click();await by('2 transaksi').waitFor();
+           await page.getByRole('searchbox',{name:'Cari program atau nomor transaksi'}).fill('Paket');
+           await by('1 transaksi').waitFor();await click('Detail');
+           const dialog=page.getByRole('dialog');await dialog.waitFor();
+           assert.equal(await dialog.getByText('Lihat kuitansi').getAttribute('href'),'/kuitansi#transaksi=paid');
+           await button('Tutup').click();
+           await go('kuitansi/test-ui#transaksi=paid');await by('Kuitansi untuk donasi yang Anda pilih.').waitFor();
+           assert.equal(await page.locator('article').count(),1);await click('Lihat semua kuitansi');
+           await page.locator('article').nth(1).waitFor();
+           await go('kuitansi/test-ui#transaksi=unavailable');await page.getByText(/Kuitansi ini belum ditemukan/).waitFor();
+           assert.equal(await page.locator('article').count(),0);
+           await go('kuitansi#transaksi=paid');
+           await page.waitForURL('**/login?redirect=*');
+           assert.equal(new URL(page.url()).searchParams.get('redirect'),'/kuitansi#pilihan');
+           await go('kuitansi/test-ui#pilihan');
+           await by('Kuitansi untuk donasi yang Anda pilih.').waitFor();
+           assert.equal(await page.locator('article').count(),1);
+           assert((await page.locator('article').innerText()).includes('Paket belajar'));
+           console.log('PASS receipt selection restored after simulated login');
+           console.log('PASS six status views, guest help, history filters, hidden amounts, receipt isolation and payment continuation');
            console.log('PASS donor validation, edited amount, anonymous checkout, prayer consent, bank clipboard, QRIS and manual payment');
            console.log('PASS widths, routine calendar URL, one-time form, story, donors, news, prayers and sticky donation action');
            }finally{await browser.close()}
@@ -170,4 +234,6 @@ jobs:
             bank.png
             qr.png
             manual.png
+            thanks.png
+            history.png
           retention-days: 2
