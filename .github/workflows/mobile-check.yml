@@ -81,7 +81,7 @@ jobs:
                   const hash=await a.getAttribute('href');
                   await a.click();await page.waitForURL(host+path+hash);
                   const section=page.locator(hash);
-                  await section.getByRole('heading').waitFor();
+                  await section.getByRole('heading',{level:2}).waitFor();
                   await page.waitForFunction(h=>{const y=document.querySelector(h).getBoundingClientRect().top;return y>=58&&y<innerHeight-68},hash);
                   await section.getByText('Kembali ke daftar isi').click();
                   await page.waitForURL(host+path+'#daftar-isi');
