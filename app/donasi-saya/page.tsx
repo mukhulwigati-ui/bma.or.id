@@ -1,37 +1,19 @@
 // app/donasi-saya/page.tsx
 'use client';
 
+import MemberWelcome from '@/components/MemberWelcome';
+import {donationCsv,monthKey,monthLabel} from '@/lib/donation-summary';
 import KindnessCalendar from '@/components/KindnessCalendar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createBrowserClient } from '@supabase/ssr';
 import {
   donationId as getDonationIdentifier, donationTitle as getDonationTitle, fetchMyDonations,
-  formatDate, getCurrentUser, isPending, isSuccessful, loginUrl, normalizeStatus, sumAmount,
+  formatDate, getCurrentUser, isPending, isSuccessful, normalizeStatus, sumAmount,
 } from '@/lib/member';
 import Link from 'next/link';
-import {
-  Heart,
-  CheckCircle2,
-  Clock,
-  Search,
-  RefreshCw,
-  Sparkles,
-  AlertCircle,
-  ArrowRight,
-  ChevronDown,
-  X,
-  ShieldCheck,
-} from 'lucide-react';
+import {RefreshCw, AlertCircle, ChevronRight, Download, X, Eye, EyeOff, CalendarDays, SlidersHorizontal} from 'lucide-react';
 
-// ============================================================================
-// KONFIGURASI
-// ============================================================================
-
-const SITE_NAME = 'Baitul Maal Al Muttaqin';
 const SITE_SHORT_NAME = 'BMA';
-const SITE_DOMAIN = 'bma.or.id';
-const SITE_LOCATION = 'Jepara';
-
 const DONATION_STATUS_ENDPOINT = '/api/donation/status';
 const AUTO_REFRESH_INTERVAL = 15000;
 
@@ -53,20 +35,13 @@ type DonationRecord = {
   [key: string]: any;
 };
 
-type ProfileRecord = {
-  id?: string;
-  name?: string;
-  full_name?: string;
-  email?: string;
-  avatar?: string;
-  avatar_url?: string;
-  created_at?: string;
-  [key: string]: any;
-};
-
-// ============================================================================
-// HELPER
-// ============================================================================
+function statusText(status:unknown) {
+  const value = normalizeStatus(status);
+  if(isSuccessful(value)) return 'Berhasil';
+  if(isPending(value)) return 'Menunggu';
+  const labels:Record<string,string> = {failed:'Gagal',expired:'Kedaluwarsa',cancelled:'Dibatalkan',canceled:'Dibatalkan',refunded:'Dikembalikan'};
+  return Object.hasOwn(labels,value) ? labels[value] : value;
+}
 
 function formatRupiah(value: unknown): string {
   const amount = Number(value || 0);
@@ -79,7 +54,11 @@ function formatRupiah(value: unknown): string {
 
 export default function DonasiSayaPage() {
   const [donations, setDonations] = useState<DonationRecord[]>([]);
-  const [profile, setProfile] = useState<ProfileRecord | null>(null);
+  const [period,setPeriod] = useState('');
+  const [hidden,setHidden] = useState(true);
+  const [filters,setFilters] = useState(false);
+  const [calendar,setCalendar] = useState(false);
+  const [limit,setLimit] = useState(20);
   const [currentUser, setCurrentUser] = useState<any>(null);
 
   // Klien yang sama dengan halaman lain (sesi berbasis cookie).
@@ -101,6 +80,7 @@ export default function DonasiSayaPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<'terbaru' | 'terlama' | 'terbesar' | 'terkecil'>('terbaru');
   const [selectedDonation, setSelectedDonation] = useState<DonationRecord | null>(null);
+  useEffect(()=>setLimit(20),[period,activeTab,searchQuery,sortBy,selectedCategory]);
   const busy = useRef(false);
   const latest = useRef<DonationRecord[]>([]);
   latest.current = donations;
@@ -112,19 +92,16 @@ export default function DonasiSayaPage() {
       try {
         const user = await getCurrentUser(supabase);
         if (!user) {
-          window.location.replace(loginUrl('/donasi-saya'));
+          if (active) setLoading(false);
           return;
         }
 
-        const [profileResult, rows] = await Promise.all([
-          supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
-          fetchMyDonations(supabase, user),
-        ]);
+        const rows = await fetchMyDonations(supabase,user);
         if (!active) return;
 
         setCurrentUser(user);
         setDonations(rows);
-        setProfile(profileResult.data ?? { id: user.id, email: user.email });
+
       } catch (error) {
         console.error('DonasiSayaPage load error:', error);
         if (active) setAuthError('Terjadi gangguan saat memuat riwayat. Silakan coba lagi.');
@@ -134,7 +111,7 @@ export default function DonasiSayaPage() {
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
       if (event === 'SIGNED_OUT') {
-        window.location.replace(loginUrl('/donasi-saya'));
+        active=false; setCurrentUser(null); setDonations([]); setSelectedDonation(null); setLoading(false);
       }
     });
 
@@ -210,7 +187,7 @@ export default function DonasiSayaPage() {
 
   // Modal selalu menampilkan data terbaru.
   const openDonation = selectedDonation
-    ? donations.find((d) => d.id === selectedDonation.id) ?? selectedDonation
+    ? donations.find((d) => d.id === selectedDonation.id) ?? null
     : null;
 
   const successfulDonations = useMemo(() => {
@@ -222,24 +199,21 @@ export default function DonasiSayaPage() {
   const successfulDonationsCount = successfulDonations.length;
   const uniqueProgramsCount = new Set(successfulDonations.map(getDonationTitle)).size;
 
-  let donorBadge = { title: 'Sahabat Kebaikan', level: 'LEVEL 1', icon: '♡' };
-  if (totalAmount >= 2000000) {
-    donorBadge = { title: 'Donatur Istimewa', level: 'LEVEL 3', icon: '✦' };
-  } else if (totalAmount >= 500000) {
-    donorBadge = { title: 'Donatur Peduli', level: 'LEVEL 2', icon: '◆' };
-  }
+  const months = Array.from(new Set(donations.map(d=>monthKey(d.created_at)).filter(Boolean))).sort().reverse();
+  const pendingCount = donations.filter(d=>isPending(d.status)).length;
 
   const filteredDonations = useMemo(() => {
     return donations
       .filter((donation) => {
+        if (period && monthKey(donation.created_at)!==period) return false;
         const status = normalizeStatus(donation.status);
         const title = getDonationTitle(donation).toLowerCase();
-        const category = String(donation.category || '').toLowerCase();
+        const category = String(donation.category || '').trim().toLowerCase();
 
         if (activeTab === 'pending' && !isPending(status)) return false;
         if (activeTab === 'sukses' && !isSuccessful(status)) return false;
         if (selectedCategory !== 'Semua' && category !== selectedCategory.toLowerCase()) return false;
-        if (searchQuery.trim() && !title.includes(searchQuery.trim().toLowerCase())) return false;
+        if (searchQuery.trim() && !(title+' '+getDonationIdentifier(donation).toLowerCase()).includes(searchQuery.trim().toLowerCase())) return false;
         return true;
       })
       .sort((a, b) => {
@@ -251,12 +225,21 @@ export default function DonasiSayaPage() {
         if (sortBy === 'terkecil') return Number(a.amount || 0) - Number(b.amount || 0);
         return 0;
       });
-  }, [donations, activeTab, selectedCategory, searchQuery, sortBy]);
+  }, [donations, activeTab, selectedCategory, searchQuery, sortBy, period]);
 
-  const joinedAt = profile?.created_at || currentUser?.created_at;
-  const memberSince = joinedAt ? new Date(joinedAt).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }) : '-';
-  const displayName = profile?.name || profile?.full_name || currentUser?.user_metadata?.name || currentUser?.email?.split('@')[0] || 'Dermawan BMA';
-  const avatar = profile?.avatar || profile?.avatar_url || currentUser?.user_metadata?.avatar_url || '';
+  const reset = () => {
+    setPeriod(''); setSearchQuery(''); setSelectedCategory('Semua'); setActiveTab('semua'); setSortBy('terbaru');
+  };
+  function download() {
+    const csv = donationCsv(filteredDonations.map(d=>[
+      formatDate(d.created_at,'short'),getDonationTitle(d),String(d.category || ''),statusText(d.status),Number(d.amount)||0
+    ]));
+    const href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+    const a=document.createElement('a');
+    a.href=href; a.download='donasi-bma-'+(period||'riwayat')+'.csv';
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(href),10000);
+  }
 
   if (loading) {
     return (
@@ -286,196 +269,112 @@ export default function DonasiSayaPage() {
     );
   }
 
-  return (
-    <main className="bma-service-screen min-h-screen bg-[#f8f8f6] text-slate-900 pb-28 pt-2 flex justify-center">
-      <div className="w-full bma-shell-width space-y-3 px-0">
-        
-        {/* PREMIUM HEADER */}
-        <section className="relative overflow-hidden bg-[#073f2e] shadow-[0_4px_20px_rgba(7,63,46,0.12)] border-y border-[#073f2e]/20">
-          <div className="relative z-10 p-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                {avatar ? (
-                  <img src={avatar} alt={displayName} className="w-[58px] h-[58px] shrink-0 rounded-full object-cover border border-[#d7b66a]/50 shadow-xl" />
-                ) : (
-                  <div className="w-[58px] h-[58px] shrink-0 rounded-full bg-white/10 border border-[#d7b66a]/40 flex items-center justify-center text-white font-bold text-xl">
-                    {displayName.charAt(0).toUpperCase()}
-                  </div>
-                )}
-                <div className="min-w-0">
-                  <p className="text-[8px] uppercase tracking-[0.2em] font-bold text-[#d7b66a]">{SITE_SHORT_NAME} Donation Center</p>
-                  <h1 className="mt-1 text-[16px] font-bold text-white truncate">{displayName}</h1>
-                  <p className="mt-0.5 text-[9px] text-slate-200">Member sejak {memberSince}</p>
-                </div>
-              </div>
+  if (!currentUser) return <MemberWelcome/>;
+  const money = (v:unknown)=>hidden ? 'Rp ••••••' : 'Rp '+formatRupiah(v);
+  const order = openDonation && String(openDonation.invoice_id || openDonation.order_id || openDonation.orderId || '').trim();
+  const hasFilters = Boolean(period || selectedCategory!=='Semua' || sortBy!=='terbaru');
 
-              <div className="shrink-0 text-right">
-                <div className="inline-flex items-center gap-1.5 bg-white/10 border border-white/15 px-2.5 py-1.5">
-                  <span className="text-[#d7b66a] text-[10px]">{donorBadge.icon}</span>
-                  <span className="text-[8px] font-bold uppercase tracking-wider text-[#e6d19d]">{donorBadge.level}</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-4 pt-4 border-t border-white/10">
-              <p className="text-[8px] uppercase tracking-[0.2em] font-bold text-slate-300">Total Donasi Berhasil</p>
-              <div className="mt-1.5 flex items-end justify-between gap-3">
-                <p className="text-[24px] leading-none font-bold tracking-tight text-white">Rp {formatRupiah(totalAmount)}</p>
-                <div className="flex items-center gap-1.5 text-[8px] text-[#d7b66a] font-semibold uppercase tracking-wider">
-                  <ShieldCheck className="w-3 h-3" /> Terverifikasi
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-4 grid grid-cols-3 border-t border-white/10 pt-3">
-              <div>
-                <p className="text-[8px] uppercase tracking-wider text-slate-300">Berhasil</p>
-                <p className="mt-1 text-[14px] font-bold text-white">{successfulDonationsCount}x</p>
-              </div>
-              <div className="border-x border-white/10 px-3">
-                <p className="text-[8px] uppercase tracking-wider text-slate-300">Program</p>
-                <p className="mt-1 text-[14px] font-bold text-white">{uniqueProgramsCount}</p>
-              </div>
-              <div className="pl-3">
-                <p className="text-[8px] uppercase tracking-wider text-slate-300">Transaksi</p>
-                <p className="mt-1 text-[14px] font-bold text-white">{donations.length}</p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <KindnessCalendar donations={successfulDonations} />
-        {/* SEARCH, FILTER, & REFRESH */}
-        <section className="space-y-3 px-0">
-          <div className="flex items-center justify-between px-1 gap-2">
-            <div>
-              <p className="text-[8px] uppercase tracking-[0.2em] font-bold text-slate-400">Aktivitas Donasi</p>
-              <h2 className="mt-0.5 text-[13px] font-bold text-slate-800">Riwayat Donasi</h2>
-            </div>
-            <button type="button" onClick={() => refreshPendingDonations()} disabled={refreshing} className="inline-flex items-center gap-1.5 border border-slate-200 bg-white px-3 py-2 text-[8px] font-bold uppercase tracking-wider text-[#073f2e] hover:bg-slate-50 disabled:opacity-50">
-              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-              {refreshing ? 'Memeriksa' : 'Perbarui'}
-            </button>
-          </div>
-
-          {refreshMessage && (
-            <p role="status" className="px-1 text-[9px] font-semibold text-slate-500">{refreshMessage}</p>
-          )}
-
-          <div className="grid grid-cols-2 gap-2">
-            <select aria-label="Kategori" value={selectedCategory} onChange={(e) => setSelectedCategory(e.target.value)} className="h-10 bg-white border border-slate-200 px-2 text-[10px]">
-              <option value="Semua">Semua kategori</option>
-              {categories.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
-            <select aria-label="Urutkan" value={sortBy} onChange={(e) => setSortBy(e.target.value as typeof sortBy)} className="h-10 bg-white border border-slate-200 px-2 text-[10px]">
-              <option value="terbaru">Terbaru</option>
-              <option value="terlama">Terlama</option>
-              <option value="terbesar">Nominal terbesar</option>
-              <option value="terkecil">Nominal terkecil</option>
-            </select>
-          </div>
-
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input type="text" placeholder="Cari program donasi..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="w-full h-11 bg-white border border-slate-200/80 pl-10 pr-4 text-[10px] font-medium text-slate-800 outline-none focus:border-[#073f2e]" />
-          </div>
-
-          <div className="grid grid-cols-3 gap-1 p-1 bg-slate-200/70">
-            <button type="button" onClick={() => setActiveTab('semua')} className={`py-2 text-[9px] font-bold ${activeTab === 'semua' ? 'bg-white text-[#073f2e] shadow-sm' : 'text-slate-500'}`}>Semua ({donations.length})</button>
-            <button type="button" onClick={() => setActiveTab('pending')} className={`py-2 text-[9px] font-bold ${activeTab === 'pending' ? 'bg-white text-[#a37c32] shadow-sm' : 'text-slate-500'}`}>Pending</button>
-            <button type="button" onClick={() => setActiveTab('sukses')} className={`py-2 text-[9px] font-bold ${activeTab === 'sukses' ? 'bg-white text-emerald-600 shadow-sm' : 'text-slate-500'}`}>Berhasil</button>
-          </div>
-        </section>
-
-        {/* TRANSACTION LIST */}
-        {filteredDonations.length === 0 ? (
-          <section className="bg-white border-y border-slate-200/70 p-8 text-center shadow-sm">
-            <div className="w-12 h-12 bg-[#f7f2e7] border border-[#eadfca] flex items-center justify-center mx-auto">
-              <AlertCircle className="w-5 h-5 text-[#a37c32]" />
-            </div>
-            <h3 className="mt-4 text-[13px] font-bold text-slate-800">Belum ada riwayat donasi yang ditemukan</h3>
-            <p className="mt-1 text-[9px] text-slate-400">Coba lakukan donasi baru atau pastikan Anda sudah login.</p>
-            <Link className="mt-4 inline-flex items-center gap-2 bg-[#073f2e] px-4 py-2.5 text-[9px] font-bold uppercase tracking-wider text-white" href="/">
-              Cari Program Donasi <ArrowRight className="w-3.5 h-3.5"/>
-            </Link>
-          </section>
-        ) : (
-          <section className="space-y-2">
-            {filteredDonations.map((donation) => {
-              const status = normalizeStatus(donation.status);
-              const successful = isSuccessful(status);
-              const pending = isPending(status);
-              const title = getDonationTitle(donation);
-              const date = formatDate(donation.created_at, 'short');
-              const amount = formatRupiah(donation.amount);
-              const invoiceId = getDonationIdentifier(donation) || '-';
-
-              return (
-                <div key={donation.id} onClick={() => setSelectedDonation(donation)} className="bg-white border border-slate-200/80 p-3.5 shadow-sm transition hover:border-[#073f2e]/40 cursor-pointer">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-[8px] uppercase tracking-wider font-bold text-slate-400 truncate">{invoiceId}</p>
-                      <h4 className="mt-1.5 text-[12px] font-bold text-slate-800 line-clamp-1">{title}</h4>
-                      <p className="mt-1 text-[9px] text-slate-400">{date} • {donation.category || 'Sedekah'}</p>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <p className="text-[12px] font-bold text-slate-900">Rp {amount}</p>
-                      <div className="mt-1.5">
-                        {successful ? (
-                          <span className="inline-flex items-center gap-1 bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[7px] font-bold uppercase tracking-wider text-emerald-700">Berhasil</span>
-                        ) : pending ? (
-                          <span className="inline-flex items-center gap-1 bg-amber-50 border border-amber-200 px-2 py-0.5 text-[7px] font-bold uppercase tracking-wider text-amber-700">Pending</span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 bg-slate-100 border border-slate-200 px-2 py-0.5 text-[7px] font-bold uppercase tracking-wider text-slate-600">{status}</span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </section>
-        )}
-
-        {/* MODAL DETAIL */}
-        {openDonation && (
-          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="w-full max-w-[380px] bg-white border border-slate-200 shadow-xl overflow-hidden">
-              <div className="bg-[#073f2e] p-4 text-white flex items-center justify-between">
-                <div>
-                  <p className="text-[8px] uppercase tracking-[0.2em] font-bold text-[#d7b66a]">Detail Transaksi</p>
-                  <h3 className="mt-0.5 text-[13px] font-bold truncate max-w-[280px]">{getDonationTitle(openDonation)}</h3>
-                </div>
-                <button type="button" onClick={() => setSelectedDonation(null)} className="w-7 h-7 bg-white/10 flex items-center justify-center">
-                  <X className="w-4 h-4 text-white"/>
-                </button>
-              </div>
-
-              <div className="p-4 space-y-3">
-                <div className="bg-slate-50 border border-slate-200/80 p-3 space-y-2 text-[10px]">
-                  <div className="flex justify-between">
-                    <span className="text-slate-400">Invoice ID</span>
-                    <span className="font-mono font-bold text-slate-800">{getDonationIdentifier(openDonation) || '-'}</span>
-                  </div>
-                  <div className="flex justify-between border-t border-slate-200/60 pt-2">
-                    <span className="text-slate-400">Status</span>
-                    <span className="font-bold uppercase tracking-wider text-slate-800">{normalizeStatus(openDonation.status)}</span>
-                  </div>
-                  <div className="flex justify-between border-t border-slate-200/60 pt-2">
-                    <span className="text-slate-400">Nominal</span>
-                    <span className="font-bold text-slate-900">Rp {formatRupiah(openDonation.amount)}</span>
-                  </div>
-                </div>
-
-                <button type="button" onClick={() => setSelectedDonation(null)} className="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 py-2.5 text-[9px] font-bold uppercase tracking-wider transition">
-                  Tutup
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
+  return <main className="space-y-2 bg-[#f3f6f4] pb-4 text-[#173e32]">
+    <section className="bg-white p-4">
+      <div className="mb-4 flex items-center justify-between">
+        <h1 className="text-xl font-bold">Donasi Saya</h1>
+        <button type="button" className="inline-flex items-center gap-2 py-2 text-[14px] font-semibold text-[#087b65]"
+          onClick={()=>refreshPendingDonations()} disabled={refreshing}>
+          <RefreshCw size={16} className={refreshing?'animate-spin':''}/>{refreshing?'Memeriksa':'Perbarui'}
+        </button>
       </div>
-    </main>
-  );
+      <div className="rounded-2xl bg-gradient-to-br from-[#074533] to-[#087763] p-4 text-white">
+        <div className="flex items-center justify-between">
+          <span className="text-[14px]">Total donasi berhasil</span>
+          <button aria-label={hidden?'Tampilkan nominal':'Sembunyikan nominal'} className="p-2"
+            onClick={()=>{setHidden(!hidden);setCalendar(false);}}>
+            {hidden?<Eye size={20}/>:<EyeOff size={20}/>}
+          </button>
+        </div>
+        <strong className="block break-words text-2xl tabular-nums">{money(totalAmount)}</strong>
+        <p className="mt-2 text-[14px] text-emerald-50">{successfulDonationsCount} donasi · {uniqueProgramsCount} program</p>
+        <div className="mt-4 flex items-center justify-between gap-2 border-t border-white/20 pt-3 text-[14px] font-semibold">
+          <button className="flex items-center gap-2 py-1" aria-expanded={calendar} aria-label={calendar?'Tutup kalender':'Buka kalender dan tampilkan nominal'}
+            onClick={()=>{setHidden(false);setCalendar(!calendar);}}><CalendarDays size={17}/>Kalender</button>
+          <Link href="/kuitansi" prefetch={false} className="flex items-center gap-1">Kuitansi <ChevronRight size={16}/></Link>
+        </div>
+      </div>
+      {calendar && <KindnessCalendar donations={successfulDonations}/>}
+      {refreshMessage && <p role="status" className="mt-3 text-[14px]">{refreshMessage}</p>}
+    </section>
+
+    <section className="bg-white p-4">
+      <h2 className="font-bold">Riwayat donasi</h2>
+      <div className="my-3 flex gap-2 overflow-x-auto pb-1">
+        {([['semua','Semua'],['pending','Menunggu ('+pendingCount+')'],['sukses','Berhasil']] as const).map(([id,label])=>
+          <button key={id} aria-pressed={activeTab===id} onClick={()=>setActiveTab(id)}
+            className="shrink-0 rounded-full bg-[#eef5f1] px-3 py-2 text-[14px] font-medium aria-pressed:bg-[#087b65] aria-pressed:text-white">{label}</button>)}
+      </div>
+      <div className="flex gap-2">
+        <input type="search" value={searchQuery} onChange={e=>setSearchQuery(e.target.value)}
+          aria-label="Cari program atau nomor transaksi" placeholder="Program atau transaksi"
+          className="min-w-0 flex-1 rounded-xl border border-stone-200 px-3 py-2"/>
+        <button className="flex items-center gap-1 rounded-xl border border-stone-200 px-3 text-[14px] font-medium"
+          aria-expanded={filters} onClick={()=>setFilters(!filters)}><SlidersHorizontal size={16}/>Filter{hasFilters?' •':''}</button>
+      </div>
+      {filters && <div className="mt-3 grid grid-cols-2 gap-2">
+        <select aria-label="Bulan donasi" value={period} onChange={e=>setPeriod(e.target.value)} className="col-span-2 min-w-0 rounded-lg border border-stone-200 p-2">
+          <option value="">Semua bulan</option>
+          {months.map(m=><option key={m} value={m}>{monthLabel(m)}</option>)}
+        </select>
+        <select aria-label="Kategori" value={selectedCategory} onChange={e=>setSelectedCategory(e.target.value)} className="min-w-0 rounded-lg border border-stone-200 p-2">
+          <option value="Semua">Semua kategori</option>
+          {categories.map(c=><option key={c}>{c}</option>)}
+        </select>
+        <select aria-label="Urutkan" value={sortBy} onChange={e=>setSortBy(e.target.value as typeof sortBy)} className="min-w-0 rounded-lg border border-stone-200 p-2">
+          <option value="terbaru">Terbaru</option><option value="terlama">Terlama</option>
+          <option value="terbesar">Terbesar</option><option value="terkecil">Terkecil</option>
+        </select>
+        <button onClick={reset} className="py-2 text-left text-[14px] font-semibold text-[#087b65]">Atur ulang</button>
+        <button disabled={!filteredDonations.length} onClick={download} className="flex items-center justify-end gap-1 text-[14px] font-semibold text-[#087b65] disabled:opacity-40"><Download size={16}/>Unduh CSV</button>
+        <p className="col-span-2 text-[13px] text-slate-600">CSV berisi nominal lengkap sesuai filter, tanpa nama, kontak, atau nomor transaksi.</p>
+      </div>}
+      <p role="status" className="mt-4 text-[13px] text-slate-600">{filteredDonations.length} transaksi{period?' · '+monthLabel(period):''}</p>
+      {!filteredDonations.length ? <div className="py-8 text-center">
+        <p className="mb-3">{donations.length?'Tidak ada transaksi yang cocok.':'Belum ada riwayat donasi.'}</p>
+        {donations.length ? <button className="font-semibold underline" onClick={reset}>Hapus filter</button> :
+          <Link href="/program" className="font-semibold underline">Jelajahi program</Link>}
+      </div> : filteredDonations.slice(0,limit).map(d=>
+        <button key={d.id} className="flex w-full items-center gap-2 border-b border-stone-100 py-4 text-left" onClick={()=>setSelectedDonation(d)}>
+          <span className="min-w-0 flex-1">
+            <span className="block break-words text-[15px] font-semibold">{getDonationTitle(d)}</span>
+            <span className="text-[13px] text-slate-600">{formatDate(d.created_at,'short')}</span>
+          </span>
+          <span className="max-w-[48%] text-right">
+            <strong className="block break-words text-[14px]">{money(d.amount)}</strong>
+            <span className={'text-[13px] '+(isSuccessful(d.status)?'text-emerald-700':isPending(d.status)?'text-amber-800':'text-slate-600')}>{statusText(d.status)}</span>
+          </span>
+          <ChevronRight size={16} className="shrink-0 text-slate-400"/>
+        </button>)}
+      {filteredDonations.length>limit && <button className="w-full py-4 font-semibold" onClick={()=>setLimit(n=>n+20)}>Lihat lebih banyak</button>}
+    </section>
+    {openDonation && <Transaction onClose={()=>setSelectedDonation(null)}>
+      <h2 className="break-words text-lg font-bold">{getDonationTitle(openDonation)}</h2>
+      <p>{formatDate(openDonation.created_at)} · {statusText(openDonation.status)}</p>
+      <p className="break-all text-[14px] text-slate-600">Nomor transaksi · {getDonationIdentifier(openDonation)||'—'}</p>
+      <p className="text-xl font-bold">{money(openDonation.amount)}</p>
+      <button onClick={()=>{setHidden(!hidden);setCalendar(false);}} className="text-[14px] font-semibold underline">{hidden?'Tampilkan nominal':'Sembunyikan nominal'}</button>
+      {isPending(openDonation.status) && order &&
+        <Link href={'/payment?order_id='+encodeURIComponent(order)} prefetch={false} className="block rounded-xl bg-[#087b65] p-3 text-center font-bold text-white">Lanjutkan pembayaran</Link>}
+      {isSuccessful(openDonation.status) && <Link href="/kuitansi" prefetch={false} className="block rounded-xl bg-[#087b65] p-3 text-center font-bold text-white">Buka daftar kuitansi</Link>}
+    </Transaction>}
+  </main>;
+}
+
+function Transaction({children,onClose}:{children:React.ReactNode;onClose:()=>void}) {
+  const ref=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{
+    const node=ref.current!;
+    node.showModal();
+    return ()=>node.close();
+  },[]);
+  return <dialog ref={ref} onCancel={onClose} aria-label="Detail transaksi" className="fixed inset-0 m-auto max-h-[85dvh] w-[92%] max-w-[440px] space-y-3 rounded-2xl bg-white p-5 text-[#173e32] backdrop:bg-black/40">
+    <div className="flex items-center justify-between text-[14px]">Detail transaksi<button aria-label="Tutup" className="p-2" onClick={onClose}><X size={19}/></button></div>
+    {children}
+  </dialog>;
 }

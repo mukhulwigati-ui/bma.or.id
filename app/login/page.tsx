@@ -32,6 +32,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     let active = true;
+    if (new URLSearchParams(window.location.search).get('mode') === 'register') setMode('register');
     (async () => {
       try {
         // getUser (bukan getSession) agar sesi kedaluwarsa tidak memicu redirect berulang.

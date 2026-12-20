@@ -1,6 +1,8 @@
 // app/akun/page.tsx
 'use client';
 
+import MemberWelcome, {AboutBma} from '@/components/MemberWelcome';
+import {monthKey} from '@/lib/donation-summary';
 import React, { useEffect, useState, useMemo } from 'react';
 import { createBrowserClient } from '@supabase/ssr';
 import { useRouter } from 'next/navigation';
@@ -11,14 +13,14 @@ import {
   Bookmark,
   Phone,
   Settings,
-  HelpCircle,
+
   LogOut,
   ChevronRight,
   Target,
   HandCoins,
   X,
   Loader2,
-  Eye,
+  Eye, EyeOff,
   ShieldCheck,
   Users,
   CalendarDays,
@@ -27,7 +29,7 @@ import {
 import { normalizePhone } from '@/lib/fundraiser/core';
 import {
   donationTitle, ensureProfile, fetchMyDonations, getCurrentUser,
-  isSuccessful, loginUrl, sumAmount,
+  isSuccessful, sumAmount,
 } from '@/lib/member';
 
 const SITE_NAME = 'Baitul Maal Al Muttaqin';
@@ -40,6 +42,7 @@ export default function AkunPage() {
   const [profile, setProfile] = useState<any>(null);
   const [donations, setDonations] = useState<any[]>([]);
   const [referralClicks, setReferralClicks] = useState<number>(0);
+  const [hidden,setHidden] = useState(true);
   const [loading, setLoading] = useState(true);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -80,7 +83,7 @@ export default function AkunPage() {
       try {
         const current = await getCurrentUser(supabase);
         if (!current) {
-          router.replace(loginUrl('/akun'));
+          if (active) setLoading(false);
           return;
         }
 
@@ -106,7 +109,15 @@ export default function AkunPage() {
       }
     })();
 
+    const {data:{subscription}} = supabase.auth.onAuthStateChange(event=>{
+      if (event==='SIGNED_OUT') {
+        active=false;
+        setUser(null); setDonations([]); setProfile(null); setNewPhone('');
+        setIsModalOpen(false); setLoading(false);
+      }
+    });
     return () => {
+      subscription.unsubscribe();
       active = false;
     };
   }, [supabase, router]);
@@ -115,13 +126,9 @@ export default function AkunPage() {
   const totalAmount = sumAmount(successfulDonations);
   const uniqueProgramsCount = new Set(successfulDonations.map(donationTitle)).size;
 
-  const now = new Date();
-  const monthAmount = sumAmount(
-    successfulDonations.filter((d) => {
-      const date = new Date(d.created_at);
-      return date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear();
-    })
-  );
+  const month = monthKey(new Date());
+  const monthAmount = sumAmount(successfulDonations.filter(d=>monthKey(d.created_at)===month));
+  const rupiah = (value:number)=>hidden ? 'Rp ••••••' : 'Rp '+value.toLocaleString('id-ID');
 
   let levelInfo = {
     name: 'Dermawan',
@@ -252,239 +259,54 @@ export default function AkunPage() {
     );
   }
 
+  if (!user) return <MemberWelcome account/>;
+
   const displayName = profile?.name?.trim() || profile?.full_name?.trim() || profile?.email?.split('@')[0] || 'Dermawan BMA';
 
   return (
-    <main className="min-h-screen bg-[#f8f8f6] text-slate-900 pb-28 pt-2 flex justify-center">
-      <div className="w-full bma-shell-width space-y-3 px-3">
-
-        {/* =========================================================
-            HEADER PROFILE
-        ========================================================= */}
-        <section className="relative overflow-hidden bg-[#073f2e] p-4 shadow-[0_4px_20px_rgba(7,63,46,0.12)] border-y border-[#073f2e]/20">
-
-          <div className="absolute -right-14 -top-16 w-44 h-44 rounded-full border border-white/8" />
-
-          <div className="absolute -right-4 -bottom-16 w-32 h-32 rounded-full border border-[#d7b66a]/15" />
-
-          <div className="relative z-10 flex items-center gap-4">
-
-            {profile?.avatar ? (
-              <img
-                src={profile.avatar}
-                alt={displayName}
-                className="w-[58px] h-[58px] rounded-full object-cover border border-[#d7b66a]/50 shadow-xl"
-              />
-            ) : (
-              <div className="w-[58px] h-[58px] rounded-full bg-white/10 border border-[#d7b66a]/40 flex items-center justify-center text-white font-bold text-xl">
-                {displayName.charAt(0).toUpperCase()}
-              </div>
-            )}
-
+    <main className="min-h-screen bg-[#f3f6f4] text-slate-900">
+      <div className="space-y-2 pb-4">
+        <section className="bg-white p-4">
+          <div className="flex items-center justify-between">
+            <h1 className="text-xl font-bold text-[#173e32]">Akun</h1>
+            <Link href="/pengaturan" aria-label="Pengaturan akun" className="p-2 text-[#087b65]"><Settings size={21}/></Link>
+          </div>
+          <div className="my-4 flex items-center gap-3">
+            {profile?.avatar ? <img alt="" src={profile.avatar} className="size-14 shrink-0 rounded-full object-cover"/> :
+              <span className="grid size-14 shrink-0 place-items-center rounded-full bg-[#e5f5ec] text-xl font-bold text-[#087b65]">{displayName.charAt(0).toUpperCase()}</span>}
             <div className="min-w-0 flex-1">
-              <p className="text-[8px] font-semibold uppercase tracking-[0.2em] text-[#d7b66a]">
-                Member Area
-              </p>
-
-              <h1 className="mt-0.5 text-[15px] font-bold text-white truncate">
-                {displayName}
-              </h1>
-
-              <p className="mt-0.5 text-[9px] text-slate-200 truncate">
-                {profile?.email}
-              </p>
-
-              <div className="mt-2 inline-flex items-center gap-1.5">
-                <ShieldCheck className="w-3 h-3 text-[#d7b66a]" />
-
-                <span className="text-[7px] font-semibold uppercase tracking-wider text-[#e6d19d]">
-                  Member {SITE_DOMAIN}
-                </span>
-              </div>
-            </div>
-
-            <Link
-              href="/pengaturan"
-              aria-label="Pengaturan akun"
-              className="w-9 h-9 shrink-0 bg-white/8 border border-white/15 flex items-center justify-center hover:bg-white/20 transition"
-            >
-              <Settings className="w-4 h-4 text-slate-200" />
-            </Link>
-          </div>
-        </section>
-
-        <Link href="/referral" className="group flex items-center gap-3 rounded-xl border border-[#d7b66a] bg-[#073f2e] p-4 text-white shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">
-          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/10 text-[#e2c77f]"><HandCoins className="h-6 w-6" aria-hidden="true" /></span>
-          <span className="min-w-0 flex-1"><span className="block text-xs font-semibold text-[#e2c77f]">BMA Fundraiser</span><span className="block text-base font-bold">Fundraiser Center</span><span className="block text-xs leading-relaxed text-white/80">Kelola referral, donasi dan komisi Anda</span></span>
-          <ChevronRight className="h-5 w-5 shrink-0 text-[#e2c77f]" aria-hidden="true" />
-        </Link>
-
-        {/* =========================================================
-            DONATION SUMMARY
-        ========================================================= */}
-        <section className="bg-white border-y border-slate-200/70 shadow-[0_2px_12px_rgba(0,0,0,0.03)] overflow-hidden">
-
-          <div className="p-4">
-
-            <div className="flex items-center justify-between">
-
-              <div>
-                <p className="text-[8px] font-bold uppercase tracking-[0.2em] text-slate-400">
-                  Total Donasi
-                </p>
-
-                <p className="mt-1.5 text-[24px] leading-none font-bold tracking-tight text-[#073f2e]">
-                  Rp {totalAmount.toLocaleString('id-ID')}
-                </p>
-              </div>
-
-              <div className="text-right">
-                <span className="inline-flex items-center bg-[#f7f2e7] border border-[#eadfca] px-2.5 py-1">
-                  <span className="text-[8px] font-bold uppercase tracking-wider text-[#98752d]">
-                    {levelInfo.level}
-                  </span>
-                </span>
-
-                <p className="mt-1.5 text-[11px] font-bold text-slate-800">
-                  {levelInfo.name}
-                </p>
-              </div>
-
-            </div>
-
-            <div className="mt-4 grid grid-cols-3 border-t border-slate-100 pt-3.5">
-
-              <div className="text-center">
-                <p className="text-[8px] font-bold uppercase tracking-wider text-slate-400">
-                  Program
-                </p>
-
-                <p className="mt-1 text-[14px] font-bold text-slate-800">
-                  {uniqueProgramsCount}
-                </p>
-              </div>
-
-              <div className="border-x border-slate-100 text-center">
-                <p className="text-[8px] font-bold uppercase tracking-wider text-slate-400">
-                  Berhasil
-                </p>
-
-                <p className="mt-1 text-[14px] font-bold text-slate-800">
-                  {successfulDonations.length}x
-                </p>
-              </div>
-
-              <div className="text-center">
-                <p className="text-[8px] font-bold uppercase tracking-wider text-slate-400">
-                  Referral
-                </p>
-
-                <p className="mt-1 flex items-center justify-center gap-1 text-[14px] font-bold text-slate-800">
-                  <Eye className="w-3 h-3 text-[#b18a3c]" />
-                  {referralClicks}
-                </p>
-              </div>
-
+              <h2 className="truncate text-lg font-bold">{displayName}</h2>
+              <p className="truncate text-[14px] text-slate-600">{profile?.email}</p>
             </div>
           </div>
-
-          {/* GOLD ACCENT */}
-          <div className="h-[3px] bg-gradient-to-r from-[#b08a3d] via-[#dfc27e] to-[#b08a3d]" />
-
-        </section>
-
-        {/* =========================================================
-            TARGET SEDEKAH
-        ========================================================= */}
-        <section className="bg-white border-y border-slate-200/70 p-4 shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
-
-          <div className="flex items-center justify-between">
-
-            <div className="flex items-center gap-3">
-
-              <div className="w-9 h-9 bg-[#f7f2e7] border border-[#eadfca] flex items-center justify-center">
-                <Target className="w-4 h-4 text-[#a37c32]" />
-              </div>
-
-              <div>
-                <p className="text-[8px] font-bold uppercase tracking-[0.18em] text-slate-400">
-                  Personal Goal
-                </p>
-
-                <h3 className="mt-0.5 text-[12px] font-bold text-slate-800">
-                  Target Sedekah Bulanan
-                </h3>
-              </div>
-
+          <Link href="/referral" prefetch={false} className="flex items-center gap-3 rounded-xl bg-[#073f32] p-4 text-white">
+            <HandCoins className="shrink-0 text-[#f2d698]" size={26}/>
+            <span className="flex-1"><strong className="block">Fundraiser Center</strong><span className="text-[13px] text-emerald-50">Referral dan komisi · {referralClicks.toLocaleString('id-ID')} tayangan</span></span>
+            <ChevronRight size={18}/>
+          </Link>
+          <div className="mt-4 flex items-center justify-between gap-2">
+            <div className="min-w-0"><p className="text-[13px] text-slate-500">Total donasi berhasil</p>
+              <strong className="break-words text-xl text-[#087b65]">{rupiah(totalAmount)}</strong>
             </div>
-
-            <span className="text-[10px] font-bold text-[#a37c32]">
-              {progressPercent}%
-            </span>
-
-          </div>
-
-          <div className="mt-4">
-
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[9px] text-slate-400">
-                Rp {monthAmount.toLocaleString('id-ID')}
-              </span>
-
-              <span className="text-[9px] font-semibold text-slate-500">
-                Target Rp {targetBulanan.toLocaleString('id-ID')}
-              </span>
-            </div>
-
-            <div className="h-1.5 bg-slate-100 overflow-hidden">
-
-              <div
-                className="h-full bg-gradient-to-r from-[#a37c32] to-[#d6b96f] transition-all duration-700"
-                style={{
-                  width: `${progressPercent}%`,
-                }}
-              />
-
-            </div>
-
-          </div>
-
-        </section>
-
-        {/* =========================================================
-            WHATSAPP
-        ========================================================= */}
-        <section className="bg-white border-y border-slate-200/70 p-3.5 shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
-
-          <div className="flex items-center justify-between">
-
-            <div className="flex items-center gap-3">
-
-              <div className="w-9 h-9 bg-[#f3f7f5] border border-emerald-100 flex items-center justify-center">
-                <Phone className="w-4 h-4 text-emerald-600" />
-              </div>
-
-              <div>
-                <p className="text-[8px] font-bold uppercase tracking-[0.18em] text-slate-400">
-                  Kontak Referral
-                </p>
-
-                <p className="mt-0.5 text-[11px] font-bold text-slate-800">
-                  {profile?.phone || 'Belum diatur'}
-                </p>
-              </div>
-
-            </div>
-
-            <button
-              onClick={() => { setNewPhone(profile?.phone || ''); setIsModalOpen(true); }}
-              className="border border-slate-200 bg-slate-50 px-3 py-1.5 text-[9px] font-bold uppercase tracking-wider text-slate-700 hover:bg-slate-100 transition cursor-pointer"
-            >
-              Ubah
+            <button type="button" className="p-3 text-[#087b65]" aria-label={hidden?'Tampilkan nominal':'Sembunyikan nominal'} onClick={()=>setHidden(!hidden)}>
+              {hidden?<Eye size={20}/>:<EyeOff size={20}/>}
             </button>
-
           </div>
-
+          <Link href="/donasi-saya" className="mt-1 flex items-center justify-between py-2 text-[14px] font-medium">
+            <span>{successfulDonations.length} donasi · {uniqueProgramsCount} program{!hidden && ' · '+levelInfo.name+' ('+levelInfo.level+')'}</span><ChevronRight size={17}/>
+          </Link>
+        </section>
+        <section className="bg-white px-4">
+          <Link href="/istiqamah" className="block border-b border-stone-100 py-4">
+            <div className="flex items-center justify-between"><h2 className="font-bold text-[#173e32]">Rencana sedekah bulanan</h2><ChevronRight size={18}/></div>
+            <p className="mt-2 text-[14px] text-slate-600">{rupiah(monthAmount)} dari {rupiah(targetBulanan)}</p>
+            {!hidden && <progress aria-label="Progres target bulanan" className="mt-2 h-2 w-full accent-[#087b65]" max="100" value={progressPercent}/>}
+          </Link>
+          <div className="flex items-center gap-3 py-3">
+            <Phone size={19} className="text-[#087b65]"/>
+            <div className="min-w-0 flex-1"><p className="text-[13px] text-slate-600">WhatsApp referral</p><p className="font-medium">{profile?.phone || 'Belum diatur'}</p></div>
+            <button className="p-2 font-semibold text-[#087b65]" onClick={()=>{setNewPhone(profile?.phone || '');setIsModalOpen(true);}}>Ubah</button>
+          </div>
         </section>
 
         {[
@@ -503,14 +325,14 @@ export default function AkunPage() {
           ] },
           { title: 'Akun & Bantuan', items: [
             { href: '/pengaturan', label: 'Pengaturan Akun', icon: Settings },
-            { href: '/bantuan', label: 'Bantuan & FAQ', icon: HelpCircle },
+
           ] },
         ].map(group => (
-          <section key={group.title} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-            <h2 className="px-4 pt-4 pb-2 text-xs font-bold uppercase tracking-wider text-[#073f2e]">{group.title}</h2>
+          <section key={group.title} className="overflow-hidden bg-white">
+            <h2 className="px-4 pt-4 pb-2 font-bold text-[#073f2e]">{group.title}</h2>
             <div className="divide-y divide-slate-100 px-3">
               {group.items.map(({href,label,icon: Icon, ...item}) => (
-                <Link key={href} href={href} className="group flex min-h-[60px] items-center gap-3 rounded-lg px-1 py-2.5 hover:bg-emerald-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">
+                <Link key={href} href={href} prefetch={false} className="group flex min-h-[60px] items-center gap-3 rounded-lg px-1 py-2.5 hover:bg-emerald-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#edf4f0] text-[#073f2e]"><Icon className="h-5 w-5" aria-hidden="true" /></span>
                   <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-slate-800">{label}</span>{'detail' in item && <span className="block text-xs text-slate-500">{item.detail}</span>}</span>
                   <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 group-hover:text-[#073f2e]" aria-hidden="true" />
@@ -523,6 +345,7 @@ export default function AkunPage() {
         {/* =========================================================
             LOGOUT
         ========================================================= */}
+        <AboutBma/>
         <button
           onClick={handleLogout}
           className="w-full py-3.5 bg-white border-y border-slate-200/70 text-sm font-semibold text-slate-600 hover:text-rose-600 hover:bg-rose-50/50 transition flex items-center justify-center gap-2 cursor-pointer shadow-[0_2px_12px_rgba(0,0,0,0.03)]"
@@ -552,7 +375,7 @@ export default function AkunPage() {
           MODAL WHATSAPP
       ========================================================= */}
       {isModalOpen && (
-        <div className="fixed inset-0 bg-[#071521]/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-[#071521]/70 backdrop-blur-sm z-[70] flex items-center justify-center p-4">
 
           <div className="relative w-full max-w-sm overflow-hidden bg-white border border-slate-200 shadow-[0_25px_70px_rgba(0,0,0,0.25)]">
 
@@ -564,7 +387,7 @@ export default function AkunPage() {
 
                 <div>
                   <p className="text-[8px] font-bold uppercase tracking-[0.2em] text-slate-400">
-                    {SITE_SHORT_NAME} Account Settings
+                    Pengaturan akun {SITE_SHORT_NAME}
                   </p>
 
                   <h3 className="mt-1 text-[14px] font-bold text-slate-800">
