@@ -1,7 +1,7 @@
 name: Campaign mobile check
 on:
   push:
-    branches: [ui/campaign-flow-480]
+    branches: [ui/campaign-flow-480, ui/donation-payment-480]
 permissions:
   contents: read
 jobs:
@@ -21,6 +21,20 @@ jobs:
           doc=$(find node_modules/next/dist/docs -iname '*server-and-client-components*' | head -1)
           test -n "$doc"
           grep -A 7 'When to use\|use client.*directive' "$doc" | head -42
+      - name: Prepare isolated payment examples in runner only
+        run: |
+          mkdir -p app/payment/test-ui
+          sed -e "s|from '[.]/|from '../|g" -e 's/getBank, loadPayment,/getBank,/' app/payment/page.tsx > app/payment/test-ui/page.tsx
+          cat >> app/payment/test-ui/page.tsx <<'TS'
+          async function loadPayment(orderId?:string):Promise<import('@/lib/payment-view').PaymentTransaction|null>{
+            if(!orderId)return null;
+            const bank=orderId==='bank';
+            return {orderId, programTitle:'Program uji',amount:25000,totalAmount:bank?25123:25000,
+              status:'pending',paymentMethod:bank?'ewallet':'qris',expiresAt:new Date(Date.now()+3600000).toISOString(),
+              bankName:bank?'Bank Uji':'',accountNumber:bank?'00000000000000':'',
+              provider:orderId==='manual'?'manual_fallback':'casaku',qrString:orderId==='qr'?'TEST-ONLY':''};
+          }
+          TS
       - name: Production build
         env: &env
           NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
@@ -49,7 +63,7 @@ jobs:
            const page=await browser.newPage({viewport:{width:390,height:844}});
            page.setDefaultTimeout(10000);
            page.on('pageerror',e=>console.error('Client error',e.message));
-           let submitted=0;
+           let submitted=0,payload;
            const fixture={slug:'demo-ui',title:'Bantu Santri Belajar Al-Qur’an',image:'/images/banner.png',
              description:'Bersama kita sediakan mushaf dan perlengkapan belajar untuk para santri. '+ 'Keterangan program untuk simulasi tampilan. '.repeat(18),
              targetAmount:10000000,collectedAmount:3500000,daysLeft:24,
@@ -58,7 +72,10 @@ jobs:
              fundraisers:[{id:'aa',name:'Relawan',totalAmount:20000,donorsCount:2}]};
            await page.route('**/api/**',route=>{
             const path=new URL(route.request().url()).pathname;
-            if(path.includes('checkout'))submitted++;
+            if(path.includes('checkout')){
+             submitted++;payload=route.request().postDataJSON();
+             return route.fulfill({json:{success:true,orderId:'test',paymentUrl:'/payment?order_id=test'}});
+            }
             return route.fulfill({json:path==='/api/programs'?{success:true,data:[fixture]}:{success:true,views:1,prayers:[]}});
            });
            await page.goto('http://localhost:3000/campaign/demo-ui?ref=demo',{waitUntil:'domcontentloaded',timeout:60000});
@@ -92,6 +109,53 @@ jobs:
            await page.getByRole('button',{name:'Donasi Sekarang'}).last().click();
            await page.locator('#donation-heading').waitFor();
            assert.equal(submitted,0);
+           const button=name=>page.getByRole('button',{name,exact:true});
+           const fit=async()=>{
+             for(const width of [320,390,480,1280]){
+               await page.setViewportSize({width,height:760});
+               assert(await page.evaluate(()=>[document.documentElement,...document.querySelectorAll('dialog[open],dialog[open] > div > div')].every(el=>el.scrollWidth<=el.clientWidth+1)),'overflow '+width);
+             }
+             await page.setViewportSize({width:390,height:844});
+           };
+           await fit();
+           await page.locator('#amount').fill('999');
+           assert(await button('Pilih metode pembayaran').isDisabled());
+           await page.locator('#amount').fill('25000');
+           await button('Pilih metode pembayaran').click();await fit();
+           await button('QRIS').click();await fit();
+           await button('Ubah metode').click();await button('Bank BSI').click();
+           await page.getByLabel('Nama donatur',{exact:true}).fill('Contoh');
+           await page.getByLabel('Gunakan nama Hamba Allah').check();
+           await page.getByLabel('Nomor WhatsApp',{exact:true}).fill('0811');
+           assert(await button('Lanjut ke pembayaran').isDisabled());
+           await page.getByLabel('Nomor WhatsApp',{exact:true}).fill('081234567890');
+           await page.locator('#donor-prayer').fill('Semoga berkah');
+           await button('Ubah nominal').click();await page.locator('#amount').fill('30000');
+           await button('Simpan nominal').click();await by('Transfer BSI').waitFor();
+           await page.route('**/payment?order_id=test',route=>route.fulfill({body:'OK',contentType:'text/html'}));
+           await button('Lanjut ke pembayaran').click();await page.waitForURL('**/payment?order_id=test');
+           assert.equal(submitted,1);assert.equal(payload.amount,30000);assert.equal(payload.bankProvider,'bsi');
+           assert.equal(payload.donorName,'Hamba Allah');assert(!payload.prayerText);
+           for(const id of ['bank','qr','manual']){
+             await page.goto('http://localhost:3000/payment/test-ui?order_id='+id);
+             await by('Total pembayaran').waitFor();await fit();
+             await page.locator('summary').filter({hasText:'Cara membayar'}).click();
+             if(id==='bank'){
+               assert((await page.locator('main').last().innerText()).includes('25.123'));
+               await page.context().grantPermissions(['clipboard-read','clipboard-write']);
+               await button('Salin nominal').click();await by('Tersalin').waitFor();
+               assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'25123');
+               await button('Salin nomor rekening').click();
+               await page.waitForFunction(async()=>await navigator.clipboard.readText()==='00000000000000');
+             }else{
+               const qr=page.getByAltText('QRIS pembayaran donasi BMA');
+               await qr.waitFor();await qr.evaluate(el=>el.decode());assert(await qr.evaluate(el=>el.naturalWidth>0));
+               if(id==='manual')await by('Konfirmasi lewat WhatsApp').waitFor();
+               else assert((await qr.getAttribute('src')).startsWith('data:image/png'));
+             }
+             await page.screenshot({path:id+'.png'});
+           }
+           console.log('PASS donor validation, edited amount, anonymous checkout, prayer consent, bank clipboard, QRIS and manual payment');
            console.log('PASS widths, routine calendar URL, one-time form, story, donors, news, prayers and sticky donation action');
            }finally{await browser.close()}
           })().catch(e=>{console.error(e);process.exitCode=1})
@@ -101,5 +165,9 @@ jobs:
         if: always()
         with:
           name: campaign-mobile
-          path: overview.png
+          path: |
+            overview.png
+            bank.png
+            qr.png
+            manual.png
           retention-days: 2

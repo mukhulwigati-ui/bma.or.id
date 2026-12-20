@@ -492,6 +492,7 @@ function EmbeddedZakatCalculator({
 // ===================================================================
 
 interface DonationFormFieldsProps {
+  image?: string;
   title: string;
   onClose: () => void;
   profile: any;
@@ -505,7 +506,7 @@ interface DonationFormFieldsProps {
   bankProvider: BankProvider;
   setBankProvider: (value: BankProvider) => void;
 
-  handleDonate: (prayer:string) => void;
+  handleDonate: (prayer:string,anonymous:boolean) => void;
   handleInlineSavePhone: () => void;
 
   submitting: boolean;
@@ -518,7 +519,7 @@ interface DonationFormFieldsProps {
 }
 
 function DonationFormFields({
-  title, onClose,
+  title, image, onClose,
   profile,
   setProfile,
   amount,
@@ -543,6 +544,13 @@ function DonationFormFields({
   const text=cleanPrayer(prayer);
   const warning=text ? prayerError(text) : '';
   const [step,setStep] = useState<1|2|3>(1);
+  const [anonymous,setAnonymous] = useState(false);
+  const [editing,setEditing] = useState(false);
+  const savedAmount = React.useRef(amount);
+  const nextAmount = () => {
+    setStep(editing ? 3 : 2);
+    setEditing(false);
+  };
   const dialog = React.useRef<HTMLDialogElement>(null);
   const body = React.useRef<HTMLDivElement>(null);
   const heading = React.useRef<HTMLHeadingElement>(null);
@@ -558,7 +566,11 @@ function DonationFormFields({
   const selected = paymentMethod === 'qris' ? 'qris' : bankProvider;
   const back = () => {
     if (busy) return;
-    if (step === 1) onClose();
+    if (editing) {
+      setAmount(savedAmount.current);
+      setEditing(false);
+      setStep(3);
+    } else if (step === 1) onClose();
     else setStep(step === 3 ? 2 : 1);
   };
 
@@ -584,13 +596,25 @@ function DonationFormFields({
       <div className="flex h-full flex-col">
         <div className="flex shrink-0 items-center justify-between px-2 py-1.5">
           <button type="button" aria-label="Kembali" disabled={busy} onClick={back} className="grid size-11 place-items-center"><ArrowLeft size={21}/></button>
-          <span className="text-[14px] font-semibold">Langkah {step} dari 3</span>
+          <span className="text-[14px] font-semibold">Donasi · {step} dari 3</span>
           <button type="button" aria-label="Tutup formulir" disabled={busy} onClick={onClose} className="grid size-11 place-items-center"><X size={20}/></button>
         </div>
-        <div className="h-1 shrink-0 bg-[#edf4ef]"><div className="h-full bg-[#078063]" style={{width:step*100/3+'%'}}/></div>
+        <ol className="flex shrink-0 gap-2 px-4 text-center text-[13px] font-semibold">
+          {['Nominal','Pembayaran','Konfirmasi'].map((label,i)=>(
+            <li key={label} aria-current={step===i+1?'step':undefined}
+              className={'flex-1 border-b-[3px] pb-2 '+(i<step?'border-emerald-700 text-emerald-800':'border-slate-100 text-slate-500')}>
+              {i+1<step && <Check className="mr-1 inline" size={14} aria-hidden/>}{label}
+            </li>
+          ))}
+        </ol>
         <div ref={body} className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-5">
           <div>
-            <p className="mb-1 break-words text-[14px] text-slate-600">{title}</p>
+            <div className="mb-5 flex items-center gap-3 border-b border-slate-100 pb-4">
+              {image && <img src={image} alt="" className="h-14 w-20 shrink-0 rounded-lg object-cover"/>}
+              <div className="min-w-0"><p className="text-[13px] text-slate-600">Anda berdonasi untuk</p>
+                <p className="break-words text-[15px] font-semibold leading-snug text-slate-900">{title}</p>
+              </div>
+            </div>
             <h2 ref={heading} tabIndex={-1} id="donation-heading" className="text-xl font-bold outline-none">
               {step === 1 ? 'Pilih nominal donasi' : step === 2 ? 'Pilih metode pembayaran' : 'Periksa donasi'}
             </h2>
@@ -600,7 +624,7 @@ function DonationFormFields({
               {PRESET_AMOUNTS.map(value => (
                 <button key={value} type="button" aria-pressed={cleanAmountNum === value}
                   className="flex min-h-14 items-center justify-between rounded-xl border border-[#d5e4dc] px-3 text-[15px] font-semibold hover:bg-emerald-50 aria-pressed:border-emerald-700 aria-pressed:bg-emerald-50"
-                  onClick={() => {setAmount(formatRupiah(value));setStep(2);}}>
+                  onClick={() => {setAmount(formatRupiah(value));nextAmount();}}>
                   Rp {formatRupiah(value)}<ChevronRight size={16} aria-hidden="true"/>
                 </button>
               ))}
@@ -610,21 +634,21 @@ function DonationFormFields({
               <div className="flex items-center gap-3 rounded-xl border border-[#b8cfc4] px-4 focus-within:border-emerald-700">
                 <span className="font-bold text-[#087b65]">Rp</span>
                 <input id="amount" inputMode="numeric" enterKeyHint="next" placeholder="0" value={amount}
-                  aria-invalid={!valid} aria-describedby="amount-note"
+                  aria-invalid={!!amount && !valid} aria-describedby="amount-note"
                   className="min-w-0 flex-1 py-4 font-bold text-slate-900 outline-none"
-                  onKeyDown={e=>{if (e.key==='Enter' && valid) {e.preventDefault();setStep(2);}}}
+                  onKeyDown={e=>{if (e.key==='Enter' && valid) {e.preventDefault();nextAmount();}}}
                   onChange={e => {
                     const raw = e.target.value.replace(/[^0-9]/g,'');
                     setAmount(raw ? raw.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g,'.') : '');
                   }}/>
               </div>
-              <p id="amount-note" className={'mt-2 text-[13px] '+(valid?'text-slate-600':'text-red-700')}>Minimal Rp 1.000 dan maksimal Rp 1.000.000.000.</p>
+              <p id="amount-note" className={'mt-2 text-[13px] '+(!amount||valid?'text-slate-600':'text-red-700')} aria-live="polite">{cleanAmountNum>1_000_000_000?'Maksimal Rp 1.000.000.000.':'Minimal Rp 1.000.'}</p>
             </div>
           </> : <>
             <div className="divide-y divide-[#dbe9e1] rounded-xl bg-[#eff7f2] px-4">
               <div className="flex items-center justify-between gap-2 py-3">
                 <div><p className="text-[13px] text-slate-600">Nominal donasi</p><strong className="break-words text-lg">Rp {formatRupiah(cleanAmountNum)}</strong></div>
-                <button aria-label="Ubah nominal" disabled={busy} onClick={()=>setStep(1)} className="py-2 text-[14px] font-semibold text-[#087b65]">Ubah</button>
+                <button aria-label="Ubah nominal" disabled={busy} onClick={()=>{savedAmount.current=amount;setEditing(step===3);setStep(1)}} className="py-2 text-[14px] font-semibold text-[#087b65]">Ubah</button>
               </div>
               {step === 3 && <div className="flex items-center justify-between gap-2 py-3">
                 <div><p className="text-[13px] text-slate-600">Metode pembayaran</p><strong>{selected==='qris'?'QRIS':'Transfer '+selected.toUpperCase()}</strong></div>
@@ -634,7 +658,9 @@ function DonationFormFields({
             {step === 2 ? <div>
               {methods.map(({id,label,note})=>{
                 const Icon = id==='qris' ? QrCode : Landmark;
-                return <button key={id} type="button" aria-label={label}
+                return <React.Fragment key={id}>
+                  {id!=='bsi' && <h3 className="bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700">{id==='qris'?'Pembayaran digital':'Transfer bank'}</h3>}
+                  <button type="button" aria-label={label}
                   className="flex w-full items-center gap-3 border-b border-stone-100 py-4 text-left hover:bg-emerald-50"
                   onClick={()=>{
                     if (id==='qris') setPaymentMethod('qris');
@@ -642,9 +668,9 @@ function DonationFormFields({
                     setStep(3);
                   }}>
                   <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#eff7f2] text-[#087b65]"><Icon size={22}/></span>
-                  <span className="min-w-0 flex-1"><strong className="block">{label}</strong><span className="block text-[13px] text-slate-600">{note}</span></span>
+                  <span className="min-w-0 flex-1"><strong className="block">{label}</strong><span className="block text-[13px] text-slate-600">{id==='qris'?note:'Salin rekening dan total pembayaran'}</span></span>
                   <ChevronRight size={18}/>
-                </button>;
+                </button></React.Fragment>;
               })}
             </div> : <>
               <h3 className="font-semibold">Data donatur</h3>
@@ -710,10 +736,10 @@ function DonationFormFields({
 
             <input
               type="text"
-              disabled={submitting}
+              disabled={submitting || anonymous} maxLength={120}
               aria-label="Nama donatur" autoComplete="name" placeholder="Kosongkan untuk Hamba Allah"
               className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-slate-800"
-              value={profile?.name || ''}
+              value={anonymous?'Hamba Allah':profile?.name || ''}
               onChange={(e) =>
                 setProfile((prev: any) => ({
                   ...prev,
@@ -746,6 +772,12 @@ function DonationFormFields({
         </div>
       )}
 
+              <label className="flex min-h-11 items-center gap-3 text-[15px]">
+                <input type="checkbox" checked={anonymous} disabled={busy} onChange={e=>setAnonymous(e.target.checked)}
+                  className="size-5 shrink-0 accent-emerald-700"/>
+                Gunakan nama Hamba Allah untuk donasi ini
+              </label>
+              {!phoneReady && <p role="status" className="text-sm text-slate-600">Isi nomor WhatsApp dengan 9–15 angka untuk melanjutkan.</p>}
               <div className="space-y-2 rounded-2xl bg-[#eff8f4] p-4">
                 <label htmlFor="donor-prayer" className="font-semibold">Doa Anda <span className="font-normal">(opsional)</span></label>
                 <textarea id="donor-prayer" rows={3} maxLength={prayerLimit} disabled={busy}
@@ -761,16 +793,17 @@ function DonationFormFields({
                 </label>}
                 {text && !publish && <p className="text-[14px]">Tanpa centang, doa tidak dikirim atau disimpan.</p>}
               </div>
-              {!phoneReady && <p role="status" className="text-[13px] text-slate-600">Masukkan nomor WhatsApp yang terdiri dari 9–15 angka untuk melanjutkan.</p>}
+
               <p className="text-[14px] leading-relaxed text-slate-600">Tagihan dibuat melalui Casaku. {selected === 'qris' ? 'Pindai kode QR di halaman pembayaran.' : 'Transfer sesuai total dan rekening yang tertera di halaman pembayaran.'}</p>
             </>}
           </>}
         </div>
         {step !== 2 && <div className="shrink-0 border-t border-stone-100 bg-white px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
+          {step===3 && <p className="mb-2 flex flex-wrap justify-between gap-1 text-sm text-slate-600">Nominal donasi <strong className="text-base text-slate-900">Rp {formatRupiah(cleanAmountNum)}</strong></p>}
           <button key={step} type="button" disabled={busy || !valid || (step===3 && (!phoneReady || (publish && !!warning)))}
-            onClick={step===1 ? ()=>setStep(2) : ()=>handleDonate(publish?text:'')}
+            onClick={step===1 ? nextAmount : ()=>handleDonate(publish?text:'',anonymous)}
             className="min-h-12 w-full rounded-xl bg-[#087b65] px-3 py-3 font-bold text-white disabled:bg-slate-200 disabled:text-slate-600">
-            {step===1 ? 'Lanjutkan' : submitting ? 'Memproses…' : 'Buat tagihan'}
+            {step===1 ? (editing?'Simpan nominal':'Pilih metode pembayaran') : submitting ? 'Memproses…' : 'Lanjut ke pembayaran'}
           </button>
         </div>}
       </div>
@@ -999,7 +1032,7 @@ export default function CampaignDetailClient({
   // DONASI - CASAKU QRIS / TRANSFER BANK
   // =================================================================
 
-  const handleDonate = async (prayer:string) => {
+  const handleDonate = async (prayer:string,anonymous:boolean) => {
     if (submitting) return;
 
     const cleanAmount = Number(
@@ -1048,7 +1081,7 @@ export default function CampaignDetailClient({
     try {
       const checkoutPayload: Record<string, any> = {
         slug: programSlug,
-        donorName:
+        donorName: anonymous ? 'Hamba Allah' :
           String(profile?.name || '').trim() || 'Hamba Allah',
         ...(prayer ? {prayerPublic:true,prayerText:prayer} : {}),
         donorPhone: cleanPhone,
@@ -1554,6 +1587,7 @@ export default function CampaignDetailClient({
       {/* MODAL DONASI */}
       {isMobileFormOpen && (
         <DonationFormFields
+              image={program.image}
               title={program.title || 'Program Donasi'}
               onClose={() => setIsMobileFormOpen(false)}
               profile={profile}
