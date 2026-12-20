@@ -112,3 +112,23 @@ body {
   .bma-public .bma-bottom-nav .bma-nav-label { font-size: 10px; }
   .bma-public .bma-header-inner { gap: 6px; padding-inline: 10px; }
 }
+
+@media screen {
+  .bma-public .bma-kinds h3 {font-size:17px; margin-bottom:14px; color:#183e32;}
+  .bma-kinds .grid > :is(a,button) > div {width: min(56px, 16vw); height:min(56px, 16vw); box-shadow:none; border-radius:16px;}
+  .bma-public .bma-kinds .grid > :is(a,button) > span {font-size:13px; line-height:1.3; color:#24493e;}
+  #service-list[data-expanded="false"] .bma-service-link:nth-child(n+5) {display:none;}
+  .bma-service-link:nth-child(4n+2) > div {color:#955213; background:#fff3dd;}
+  .bma-service-link:nth-child(4n+3) > div {color:#25588e; background:#eaf3ff;}
+  .bma-service-link:nth-child(4n) > div {color:#844c7a; background:#f9eef8;}
+  .bma-public .bma-program-filter a {font-size:14px; border-radius:999px;}
+  .bma-public .bma-program-card img {border-radius:10px;}
+  .bma-public .bma-home .bma-home-section {border:0;}
+  .bma-public .bma-home .bma-home-section h2 {font-size:17px;}
+  .bma-home .bma-home-section h2 + a {font-size:13px;}
+  .bma-public .bma-hero [aria-label="Banner program"] {border:0; border-radius:14px;}
+  .bma-public .bma-hero [aria-label="Banner program"] + div {gap:16px;}
+}
+@media (prefers-reduced-motion: reduce) {
+  .bma-hero * {transition:none!important;}
+}
