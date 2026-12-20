@@ -8,7 +8,6 @@ import Link from 'next/link';
 import {
   ArrowRight,
   Clock3,
-  HeartHandshake,
   Users,
 } from 'lucide-react';
 
@@ -139,92 +138,18 @@ function getImage(
 // SECTION HEADER
 // ============================================================
 
-function SectionHeader({
-  eyebrow,
-  title,
-  description,
-  href,
-}: {
-  eyebrow: string;
+function SectionHeader({ title, href }: {
   title: string;
-  description: string;
   href: string;
+  eyebrow: string;
+  description: string;
 }) {
   return (
-    <div>
-      <div
-        className="
-          flex
-          items-end
-          justify-between
-          gap-3
-        "
-      >
-        <div className="min-w-0">
-
-          <p
-            className="
-              text-[9px]
-              font-bold
-              uppercase
-              tracking-[0.17em]
-              text-[#858585]
-            "
-          >
-            {eyebrow}
-          </p>
-
-          <h2
-            className="
-              mt-1
-              text-[20px]
-              font-bold
-              leading-tight
-              tracking-tight
-              text-[#353535]
-            "
-          >
-            {title}
-          </h2>
-
-        </div>
-
-        <Link
-          href={href}
-          className="
-            flex
-            shrink-0
-            items-center
-            gap-1
-            pb-[2px]
-            text-[10px]
-            font-semibold
-            text-[#555555]
-            transition
-            hover:text-[#073f2e]
-          "
-        >
-          Lihat Semua
-
-          <ArrowRight
-            className="
-              h-3.5
-              w-3.5
-            "
-          />
-        </Link>
-      </div>
-
-      <p
-        className="
-          mt-2
-          text-[12px]
-          leading-relaxed
-          text-[#777777]
-        "
-      >
-        {description}
-      </p>
+    <div className="flex items-center justify-between gap-2">
+      <h2 className="bma-section-title min-w-0 font-bold text-[#183e32]">{title}</h2>
+      <Link href={href} className="flex shrink-0 items-center gap-1 text-sm font-semibold text-[#087b65]">
+        Lihat semua <ArrowRight className="size-4" aria-hidden="true" />
+      </Link>
     </div>
   );
 }
@@ -250,7 +175,7 @@ function ProgressBar({
       <div
         className="
           h-full
-          bg-[#d9232e]
+          bg-[#087b65]
           transition-all
           duration-500
         "
@@ -285,6 +210,7 @@ function GeneralCampaignCard({
     <Link
       href={`/campaign/${item.slug}`}
       className="
+        bma-program-card
         group
         flex
         items-center
@@ -300,7 +226,7 @@ function GeneralCampaignCard({
       <div
         className="
           aspect-[16/10]
-          w-28
+          w-[32%]
           shrink-0
           overflow-hidden
           bg-[#e2e2e2]
@@ -805,7 +731,7 @@ function CompactCampaignCard({
       <div
         className="
           aspect-[16/10]
-          w-28
+          w-[32%]
           shrink-0
           overflow-hidden
           bg-[#dedede]
@@ -961,68 +887,6 @@ export default function Campaign({
           text-left
         "
       >
-        <div
-          className="
-            border-b
-            border-[#d5d5d5]
-            pb-3
-          "
-        >
-          <div
-            className="
-              flex
-              items-center
-              gap-2.5
-            "
-          >
-            <div
-              className="
-                flex
-                h-9
-                w-9
-                items-center
-                justify-center
-                border
-                border-[#d0d0d0]
-                bg-[#e5e5e5]
-              "
-            >
-              <HeartHandshake
-                className="
-                  h-4
-                  w-4
-                  text-[#666666]
-                "
-              />
-            </div>
-
-            <div>
-              <p
-                className="
-                  text-[8px]
-                  font-bold
-                  uppercase
-                  tracking-[0.16em]
-                  text-[#888888]
-                "
-              >
-                Program Kebaikan
-              </p>
-
-              <h2
-                className="
-                  mt-0.5
-                  text-[18px]
-                  font-bold
-                  text-[#414141]
-                "
-              >
-                Daftar Program
-              </h2>
-            </div>
-          </div>
-        </div>
-
         <div className="space-y-3">
           {initialData.map(
             (item) => (
@@ -1063,7 +927,7 @@ export default function Campaign({
             border-[#d8d8d8]
             bg-white
             p-4
-            shadow-[0_3px_12px_rgba(0,0,0,0.025)]
+            bma-home-section
           "
         >
           <SectionHeader
@@ -1106,7 +970,7 @@ export default function Campaign({
             border-[#d8d8d8]
             bg-white
             p-4
-            shadow-[0_3px_12px_rgba(0,0,0,0.025)]
+            bma-home-section
           "
         >
           <SectionHeader
@@ -1151,7 +1015,7 @@ export default function Campaign({
             border-[#d8d8d8]
             bg-white
             p-4
-            shadow-[0_3px_12px_rgba(0,0,0,0.025)]
+            bma-home-section
           "
         >
           <SectionHeader

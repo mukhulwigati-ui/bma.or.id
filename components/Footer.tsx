@@ -6,12 +6,12 @@ import Link from 'next/link';
 export default function Footer() {
   return (
     <footer className="w-full max-w-md mx-auto pt-3 pb-3 text-center">
-      <div className="flex items-center justify-center gap-4 text-xs font-normal text-[#557089]">
+      <div className="flex items-center justify-center flex-wrap gap-x-4 gap-y-2 px-3 text-xs font-normal text-[#557089]">
         <Link href="/kebijakan-privasi" className="hover:text-sky-600 transition-colors">
-          Privacy Policy
+          Privasi
         </Link>
         <Link href="/syarat-ketentuan" className="hover:text-sky-600 transition-colors">
-          Terms of Service
+          Syarat layanan
         </Link>
         <Link href="/bantuan" className="hover:text-sky-600 transition-colors">
           Bantuan

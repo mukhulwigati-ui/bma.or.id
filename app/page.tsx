@@ -6,11 +6,12 @@ import type { Metadata } from 'next';
 import { createClient } from '@sanity/client';
 
 import {
-  ShieldCheck,
   Landmark,
   MapPin,
 } from 'lucide-react';
 
+import Link from 'next/link';
+import BmaServices from '@/components/BmaServices';
 import Hero, {
   HeroBanner,
 } from '@/components/Hero';
@@ -29,9 +30,6 @@ const SITE_NAME =
 
 const SITE_SHORT_NAME =
   'BMA';
-
-const SITE_DOMAIN =
-  'bma.or.id';
 
 const SITE_URL =
   'https://www.bma.or.id';
@@ -1058,7 +1056,7 @@ export default async function HomePage() {
         min-h-screen
         w-full
         overflow-x-hidden
-        bg-[#f3f3f3]
+        bma-home
         pb-24
         flex
         justify-center
@@ -1068,10 +1066,10 @@ export default async function HomePage() {
       <div
         className="
           w-full
-          max-w-[420px]
+          bma-shell-width
           space-y-4
           px-0
-          pt-2
+          pt-0
         "
       >
 
@@ -1088,6 +1086,8 @@ export default async function HomePage() {
         {/* ====================================================
             IDENTITAS BMA
         ===================================================== */}
+
+        <BmaServices />
 
         <section
           className="
@@ -1251,102 +1251,10 @@ export default async function HomePage() {
 
         <TotalAccumulationWidget />
 
-        {/* ====================================================
-            TRUST STRIP
-        ===================================================== */}
-
-        <section
-          className="
-            border-y
-            border-[#d4d4d4]
-            bg-[#eeeeee]
-            px-4
-            py-3.5
-            shadow-[0_2px_10px_rgba(0,0,0,0.03)]
-          "
-        >
-
-          <div
-            className="
-              flex
-              items-start
-              gap-3
-            "
-          >
-
-            <div
-              className="
-                flex
-                h-9
-                w-9
-                shrink-0
-                items-center
-                justify-center
-                border
-                border-[#d0d0d0]
-                bg-[#f7f7f7]
-              "
-            >
-
-              <ShieldCheck
-                className="
-                  h-4.5
-                  w-4.5
-                  text-[#555555]
-                "
-                strokeWidth={
-                  2
-                }
-              />
-
-            </div>
-
-            <div
-              className="
-                min-w-0
-                flex-1
-              "
-            >
-
-              <p
-                className="
-                  text-[13px]
-                  font-bold
-                  text-[#414141]
-                "
-              >
-                Gerakan Kebaikan Bersama
-              </p>
-
-              <p
-                className="
-                  mt-1
-                  text-[11px]
-                  leading-[1.6]
-                  text-[#666666]
-                "
-              >
-                Temukan program zakat,
-                infak, sedekah, wakaf,
-                pendidikan, dakwah, dan
-                kemanusiaan melalui{' '}
-
-                <span
-                  className="
-                    font-bold
-                    text-[#444444]
-                  "
-                >
-                  {SITE_DOMAIN}
-                </span>
-                .
-              </p>
-
-            </div>
-
-          </div>
-
-        </section>
+        <div className="bma-home-section flex items-center justify-between gap-3 px-4 py-3">
+          <h2 className="bma-section-title font-bold text-[#183e32]">Program kebaikan</h2>
+          <Link href="/program" className="text-sm font-semibold text-[#087b65]">Lihat semua</Link>
+        </div>
 
         {/* ====================================================
             CAMPAIGN BMA

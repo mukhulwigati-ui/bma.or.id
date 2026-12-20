@@ -487,7 +487,8 @@ export default function Hero({
     <div
       className="
         w-full
-        max-w-md
+        bma-shell-width
+        bma-hero
         mx-auto
         bg-white
         border
@@ -508,6 +509,7 @@ export default function Hero({
             relative
             w-full
             aspect-[16/9]
+            rounded-lg
             overflow-hidden
             border
             border-gray-200
@@ -651,6 +653,8 @@ export default function Hero({
                   `}
                 >
                   <Link
+                    tabIndex={active ? 0 : -1}
+                    aria-hidden={!active}
                     href={
                       banner.linkUrl ||
                       '#'
@@ -671,7 +675,7 @@ export default function Hero({
                         'Banner BMA'
                       }
                       fill
-                      sizes="(max-width: 448px) 100vw, 448px"
+                      sizes="(max-width: 480px) calc(100vw - 32px), 448px"
                       className="
                         object-cover
                         object-center
@@ -732,7 +736,7 @@ export default function Hero({
                       ${
                         index ===
                         currentIndex
-                          ? 'w-8 bg-[#555555]'
+                          ? 'w-8 bg-[#087b65]'
                           : 'w-2 bg-[#cccccc] hover:bg-[#999999]'
                       }
                     `}
@@ -758,7 +762,7 @@ export default function Hero({
             sm:text-base
           "
         >
-          Raih Keberkahan di Hari Ini!
+          Pilih jenis kebaikan
         </h3>
 
         <div
@@ -807,7 +811,7 @@ export default function Hero({
                         items-center
                         justify-center
                         overflow-hidden
-                        rounded-full
+                        rounded-xl
                         border
                         border-gray-200
                         bg-[#f3f3f3]
@@ -841,7 +845,7 @@ export default function Hero({
                       className="
                         mt-2
                         text-[11px]
-                        font-bold
+                        font-medium
                         leading-tight
                         tracking-tight
                         text-[#555555]
@@ -877,7 +881,7 @@ export default function Hero({
                       items-center
                       justify-center
                       overflow-hidden
-                      rounded-full
+                      rounded-xl
                       border
                       border-gray-200
                       bg-[#f3f3f3]
@@ -911,7 +915,7 @@ export default function Hero({
                     className="
                       mt-2
                       text-[11px]
-                      font-bold
+                      font-medium
                       leading-tight
                       tracking-tight
                       text-[#555555]

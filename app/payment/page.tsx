@@ -123,7 +123,7 @@ const buttonClass =
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <main className="min-h-screen w-full bg-[#F4F6F2] px-4 py-8">
-      <div className="mx-auto w-full max-w-sm">
+      <div className="mx-auto w-full bma-shell-width">
         <a
           href="/"
           className="mb-5 block text-center text-sm font-semibold tracking-tight text-[#0E3B2B] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0E3B2B]"

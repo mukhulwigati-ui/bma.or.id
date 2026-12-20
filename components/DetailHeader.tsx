@@ -32,8 +32,8 @@ export default function DetailHeader({ title = 'Program Donasi' }: DetailHeaderP
   };
 
   return (
-    <header className="sticky top-0 z-50 bg-[#0d5c91] text-white w-full">
-      <div className="w-full max-w-md mx-auto px-4 h-14 flex items-center justify-between">
+    <header className="sticky top-0 z-50 bg-[#073f2e] text-white w-full">
+      <div className="w-full bma-shell-width mx-auto px-4 h-14 flex items-center justify-between">
         {/* Tombol Back Kiri */}
         <button
           type="button"

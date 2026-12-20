@@ -188,7 +188,7 @@ export default function NotifikasiPage() {
   if (loadError) {
     return (
       <main className="min-h-screen bg-[#f8f8f6] flex items-center justify-center px-4">
-        <div className="w-full max-w-[420px] bg-white border border-slate-200 rounded-2xl p-6 text-center">
+        <div className="w-full bma-shell-width bg-white border border-slate-200 rounded-2xl p-6 text-center">
           <p role="alert" className="text-[12px] font-bold text-slate-800">{loadError}</p>
           <button
             type="button"

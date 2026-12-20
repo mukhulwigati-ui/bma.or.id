@@ -190,7 +190,7 @@ export default async function ThankYouPage({
   if (!transaction) {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center bg-[#f8f8f6] px-0 py-4">
-        <div className="w-full max-w-[420px] space-y-3">
+        <div className="w-full bma-shell-width space-y-3">
           <section className="border-y border-slate-200/70 bg-white p-6 text-center shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
             <div className="mx-auto flex h-12 w-12 items-center justify-center border border-slate-200 bg-slate-50">
               <SearchX className="h-6 w-6 text-slate-400" />
@@ -227,7 +227,7 @@ export default async function ThankYouPage({
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-[#f8f8f6] px-0 py-4">
-      <div className="w-full max-w-[420px] space-y-3">
+      <div className="w-full bma-shell-width space-y-3">
         {/* HEADER STATUS */}
         <section
           className={`relative overflow-hidden border-y border-black/10 text-center shadow-[0_4px_20px_rgba(0,0,0,0.12)] ${view.header}`}
