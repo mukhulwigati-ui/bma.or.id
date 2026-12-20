@@ -1,5 +1,7 @@
 'use client';
 
+import PrayerWall from './PrayerWall';
+import { cleanPrayer, prayerError, prayerLimit } from '@/lib/donor-prayer';
 import FavoriteButton from '@/components/FavoriteButton';
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
@@ -35,7 +37,7 @@ const PRESET_AMOUNTS = [
 
 type PaymentMethod = 'qris' | 'ewallet';
 type BankProvider = 'bri' | 'bsi';
-type DetailTab = 'cerita' | 'donatur' | 'fundraiser' | 'laporan';
+type DetailTab = 'doa' | 'cerita' | 'donatur' | 'fundraiser' | 'laporan';
 
 type FundraiserItem = {
   id: string;
@@ -436,7 +438,7 @@ interface DonationFormFieldsProps {
   bankProvider: BankProvider;
   setBankProvider: (value: BankProvider) => void;
 
-  handleDonate: () => void;
+  handleDonate: (prayer:string) => void;
   handleInlineSavePhone: () => void;
 
   submitting: boolean;
@@ -469,6 +471,10 @@ function DonationFormFields({
   const cleanAmountNum =
     Number(String(amount || '').replace(/[^0-9]/g, '')) || 0;
 
+  const [prayer,setPrayer]=useState('');
+  const [publish,setPublish]=useState(false);
+  const text=cleanPrayer(prayer);
+  const warning=text ? prayerError(text) : '';
   const [step,setStep] = useState<1|2|3>(1);
   const dialog = React.useRef<HTMLDialogElement>(null);
   const body = React.useRef<HTMLDivElement>(null);
@@ -673,14 +679,29 @@ function DonationFormFields({
         </div>
       )}
 
+              <div className="space-y-2 rounded-2xl bg-[#eff8f4] p-4">
+                <label htmlFor="donor-prayer" className="font-semibold">Doa Anda <span className="font-normal">(opsional)</span></label>
+                <textarea id="donor-prayer" rows={3} maxLength={prayerLimit} disabled={busy}
+                  value={prayer} onChange={e=>{setPrayer(e.target.value);if(!e.target.value.trim())setPublish(false)}}
+                  placeholder="Semoga Allah memudahkan urusan kita semua."
+                  className="block w-full rounded-xl border border-[#cdded6] bg-white p-3 text-base"/>
+                <p className="text-[14px] leading-relaxed text-slate-600">Hindari data pribadi. {prayer.length}/{prayerLimit}</p>
+                {warning && <p role="alert" className="text-[14px] text-red-800">{warning}</p>}
+                {text && <label className="flex items-start gap-2 text-[14px] leading-relaxed">
+                  <input type="checkbox" className="mt-1 size-5 shrink-0 accent-[#087b65]" disabled={busy}
+                    checked={publish} onChange={e=>setPublish(e.target.checked)}/>
+                  Saya setuju doa ini ditampilkan sebagai Hamba Allah di halaman program setelah pembayaran berhasil.
+                </label>}
+                {text && !publish && <p className="text-[14px]">Tanpa centang, doa tidak dikirim atau disimpan.</p>}
+              </div>
               {!phoneReady && <p role="status" className="text-[13px] text-slate-600">Masukkan nomor WhatsApp yang terdiri dari 9–15 angka untuk melanjutkan.</p>}
               <p className="text-[14px] leading-relaxed text-slate-600">Tagihan dibuat melalui Casaku. {selected === 'qris' ? 'Pindai kode QR di halaman pembayaran.' : 'Transfer sesuai total dan rekening yang tertera di halaman pembayaran.'}</p>
             </>}
           </>}
         </div>
         {step !== 2 && <div className="shrink-0 border-t border-stone-100 bg-white px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
-          <button key={step} type="button" disabled={busy || !valid || (step===3 && !phoneReady)}
-            onClick={step===1 ? ()=>setStep(2) : handleDonate}
+          <button key={step} type="button" disabled={busy || !valid || (step===3 && (!phoneReady || (publish && !!warning)))}
+            onClick={step===1 ? ()=>setStep(2) : ()=>handleDonate(publish?text:'')}
             className="min-h-12 w-full rounded-xl bg-[#087b65] px-3 py-3 font-bold text-white disabled:bg-slate-200 disabled:text-slate-600">
             {step===1 ? 'Lanjutkan' : submitting ? 'Memproses…' : 'Buat tagihan'}
           </button>
@@ -732,6 +753,12 @@ export default function CampaignDetailClient({
   // =================================================================
 
   const { views, loadingViews } = useContentView('campaign', slug);
+  useEffect(()=>{
+    if(!loading && window.location.hash==='#doa'){
+      setActiveTab('doa');
+      document.getElementById('doa')?.scrollIntoView({block:'start'});
+    }
+  },[loading,slug]);
 
   // =================================================================
   // URL SHARE
@@ -892,7 +919,7 @@ export default function CampaignDetailClient({
   // DONASI - CASAKU QRIS / TRANSFER BANK
   // =================================================================
 
-  const handleDonate = async () => {
+  const handleDonate = async (prayer:string) => {
     if (submitting) return;
 
     const cleanAmount = Number(
@@ -943,6 +970,7 @@ export default function CampaignDetailClient({
         slug: programSlug,
         donorName:
           String(profile?.name || '').trim() || 'Hamba Allah',
+        ...(prayer ? {prayerPublic:true,prayerText:prayer} : {}),
         donorPhone: cleanPhone,
         amount: cleanAmount,
         paymentMethod,
@@ -1303,6 +1331,7 @@ export default function CampaignDetailClient({
 
   const tabItems: ReadonlyArray<readonly [DetailTab, string]> = [
     ['cerita', 'Cerita'],
+    ['doa', 'Doa'],
     ['donatur', `Donatur (${donorCount})`],
     ['fundraiser', `Fundraiser (${fundraiserList.length})`],
     ['laporan', `Laporan (${reportList.length})`],
@@ -1385,7 +1414,7 @@ export default function CampaignDetailClient({
           </section>
 
           {/* TAB NAVIGATION */}
-          <div className="sticky top-[57px] scroll-mt-[57px] z-20 flex justify-between gap-1 overflow-x-auto border-b border-gray-200 bg-white text-slate-600">
+          <div id="doa" className="sticky top-[57px] scroll-mt-[57px] z-20 flex justify-between gap-1 overflow-x-auto border-b border-gray-200 bg-white text-slate-600">
             {tabItems.map(([key, label]) => (
               <button
                 key={key}
@@ -1402,7 +1431,7 @@ export default function CampaignDetailClient({
                     : 'border-transparent'
                 }`}
               >
-                <span className="block text-[13.5px]">{label.split(" (")[0]}</span>{key !== "cerita" && <span className="mt-1 block text-[13.5px] tabular-nums">{label.match(/\((\d+)\)/)?.[1]}</span>}
+                <span className="block text-[13.5px]">{label.split(" (")[0]}</span>{key !== "cerita" && key !== 'doa' && <span className="mt-1 block text-[13.5px] tabular-nums">{label.match(/\((\d+)\)/)?.[1]}</span>}
               </button>
             ))}
           </div>
@@ -1438,6 +1467,7 @@ export default function CampaignDetailClient({
               </div>
             )}
 
+            {activeTab==='doa' && <PrayerWall key={slug} slug={getSlugValue(program?.slug)||slug}/>}
             {/* DONATUR */}
             {activeTab === 'donatur' && (
               <div className="space-y-3 py-1">
