@@ -59,6 +59,8 @@ jobs:
               const page=await browser.newPage({viewport:{width:360,height:780}});
               page.setDefaultTimeout(10000);
               const errors=[];
+              page.on('framenavigated',f=>{if(f===page.mainFrame())console.log('navigation',f.url())});
+              page.on('pageerror',e=>console.log('page error',e.message));
               page.on('pageerror', e=>errors.push(e.message));
               const host='http://localhost:3000';
               const click=name=>page.getByRole('button',{name,exact:true}).click();
@@ -98,7 +100,10 @@ jobs:
               await visible('Menumbuhkan budaya gotong royong dan kepedulian.');
               await page.getByText('Tata kelola dan legalitas',{exact:true}).click();
               await link('Hubungi BMA','/kontak');await link('Pusat Bantuan','/bantuan');
-              await click('Kembali');await visible('Ada yang bisa kami bantu?');
+              console.log('before back',page.url(),await page.evaluate(()=>history.length));
+              await click('Kembali');
+              await page.waitForURL(/\/bantuan/,{timeout:16000}).catch(async e=>{console.log('after back',page.url(),(await page.locator('body').innerText()).slice(0,240));throw e});
+              await visible('Ada yang bisa kami bantu?');
               await goto('/search');await page.getByLabel('Cari program atau berita',{exact:true}).first().waitFor();
               assert.equal(errors.length,0,errors.join('; '));
               console.log('PASS about layout, mission, reports, policies, navigation and search header');
