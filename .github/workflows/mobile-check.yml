@@ -1,0 +1,119 @@
+name: BMA member pages QA
+on:
+  push:
+    branches: [qa/bma-member]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SANITY_API_WRITE_TOKEN: placeholder
+      SANITY_API_TOKEN: placeholder
+      CASAKU_API_KEY: placeholder
+      NEXT_TELEMETRY_DISABLED: '1'
+      NEXT_PUBLIC_SANITY_PROJECT_ID: test1234
+      NEXT_PUBLIC_SANITY_DATASET: production
+      NEXT_PUBLIC_SUPABASE_URL: https://example.invalid
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder
+      SUPABASE_SERVICE_ROLE_KEY: placeholder
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --legacy-peer-deps --no-audit --no-fund
+      - run: npm run build
+      - name: Start server and verify HTTP responses and mobile content
+        run: |
+          npm start > /tmp/bma-next.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for i in {1..30}; do
+            if grep -qi 'Ready in' /tmp/bma-next.log; then break; fi
+            sleep 1
+          done
+          grep -i 'Ready in' /tmp/bma-next.log
+          for page in / /program; do
+            status=$(curl -sS --max-time 30 -o /tmp/page.html -w '%{http_code}' "http://localhost:3000$page")
+            test "$status" = 200
+            grep -q 'bma-public-content' /tmp/page.html
+            if [ "$page" = / ]; then
+              grep -q 'Layanan BMA' /tmp/page.html
+              test "$(grep -o 'bma-service-link' /tmp/page.html | wc -l)" -ge 8
+            else
+              grep -q 'Jelajahi program' /tmp/page.html
+            fi
+            echo "PASS $page HTTP $status and mobile content"
+          done
+          npm install --prefix /tmp/check --no-audit --no-fund playwright-core@1.51.1
+          cat > /tmp/check/test.cjs <<'JS'
+          const {chromium}=require('playwright-core');
+          const assert=require('node:assert/strict');
+          (async()=>{
+            const browser=await chromium.launch({channel:'chrome',headless:true});
+            try {
+              const page=await browser.newPage({viewport:{width:360,height:780}});
+              page.setDefaultTimeout(10000);
+              const errors=[];
+              page.on('pageerror', e=>errors.push(e.message));
+              const host='http://localhost:3000';
+              const click=name=>page.getByRole('button',{name,exact:true}).click();
+              const rows=[
+                {id:'abc',program_name:'Sedekah QA',donor_name:'Private Donor',amount:75000,status:'pending',invoice_id:'QA123',created_at:'2026-12-04T02:00:00Z'},
+                {id:'def',program_name:'Zakat QA',amount:150000,status:'success',invoice_id:'QA456',created_at:'2026-11-30T18:00:00Z'},
+                {id:'ghi',program_name:'Infak QA',amount:50000,status:'paid',created_at:'2026-11-01T02:00:00Z'}];
+              for(const path of ['/akun','/donasi-saya']){
+                await page.goto(host+path,{waitUntil:'domcontentloaded'});
+                await page.getByText('Masuk sekarang',{exact:true}).waitFor();
+                assert.equal(await page.getByText('Masuk sekarang',{exact:true}).getAttribute('href'),'/login?redirect='+encodeURIComponent(path));
+                for(const width of [320,360,480,1024]){
+                  await page.setViewportSize({width,height:780});
+                  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+                }
+              }
+              await page.getByText('Daftar sekarang',{exact:true}).click();
+              await page.getByText('Pendaftaran Member',{exact:true}).waitFor();
+              console.log('PASS guests, registration and mobile widths');
+              const user={id:'00000000-0000-4000-8000-000000000123',email:'test@example.invalid',user_metadata:{name:'QA'},aud:'authenticated',role:'authenticated'};
+              const fixture={access_token:'qa-local-test',refresh_token:'example-only',expires_at:Math.floor(Date.now()/1000)+3600,token_type:'bearer',user};
+              await page.context().addCookies([{url:host,name:'sb-example-auth-token',value:'base64-'+Buffer.from(JSON.stringify(fixture)).toString('base64url')}]);
+              await page.route('https://example.invalid/**',r=>{
+                const path=new URL(r.request().url()).pathname;
+                let result=path.endsWith('/user')?user:path.endsWith('/donations')?rows:path.endsWith('/profiles')?[{name:'Donatur QA',id:user.id}]:{};
+                return r.fulfill({json:result,headers:{'Access-Control-Allow-Origin':'*'}});
+              });
+              await page.route('**/api/donation/status*',r=>r.fulfill({json:{}}));
+              await page.setViewportSize({width:320,height:780});
+              await page.goto(host+'/donasi-saya',{waitUntil:'domcontentloaded'});
+              await page.getByText('Sedekah QA',{exact:true}).waitFor();
+              assert.equal(await page.getByText('Rp 200.000',{exact:true}).count(),0);
+              await click('Tampilkan nominal');
+              await page.getByText('Rp 200.000',{exact:true}).waitFor();
+              await page.getByText('Sedekah QA',{exact:true}).click();
+              assert.equal(await page.getByText('Lanjutkan pembayaran',{exact:true}).getAttribute('href'),'/payment?order_id=QA123');
+              await click('Tutup');
+              await click('Berhasil');
+              await click('Filter');
+              await page.getByLabel('Bulan donasi').selectOption('2026-12');
+              await page.getByText('1 transaksi · Desember 2026',{exact:true}).waitFor();
+              const waiting=page.waitForEvent('download');
+              await click('Unduh CSV');
+              const download=await waiting;
+              const csv=require('fs').readFileSync(await download.path(),'utf8');
+              assert(csv.includes('Zakat QA') && csv.includes('150000') && !/QA456|Infak QA|Sedekah QA|Private Donor/.test(csv));
+              assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+              console.log('PASS history, masked total, payment link, WIB filter and CSV');
+              await page.goto(host+'/akun',{waitUntil:'domcontentloaded'});
+              await page.getByText('Fundraiser Center',{exact:true}).waitFor();
+              await click('Tampilkan nominal');
+              await page.getByText('Rp 200.000',{exact:true}).waitFor();
+              assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+              console.log('PASS account and fundraiser shortcut');
+            }finally{await browser.close()}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node /tmp/check/test.cjs
