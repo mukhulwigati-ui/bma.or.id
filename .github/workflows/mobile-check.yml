@@ -1,0 +1,148 @@
+name: BMA Payment and Prayer QA
+on:
+  push:
+    branches: [qa/bma-payment-prayers]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SANITY_API_WRITE_TOKEN: placeholder
+      SANITY_API_TOKEN: placeholder
+      CASAKU_API_KEY: placeholder
+      NEXT_TELEMETRY_DISABLED: '1'
+      NEXT_PUBLIC_SANITY_PROJECT_ID: test1234
+      NEXT_PUBLIC_SANITY_DATASET: production
+      NEXT_PUBLIC_SUPABASE_URL: http://localhost:3000
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder
+      SUPABASE_SERVICE_ROLE_KEY: placeholder
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --legacy-peer-deps --no-audit --no-fund
+      - name: Use isolated GROQ documents and simulate authenticated reactions on the runner only
+        run: |
+          mkdir -p app/qa-donor
+          cat > app/qa-donor/page.tsx <<'TS'
+          import CampaignDetailClient from '@/components/CampaignDetailClient';
+          export default function Test(){return <CampaignDetailClient slug="qa" referral={null}/>}
+          TS
+          test -d node_modules/groq-js || npm install --legacy-peer-deps --no-save --no-audit groq-js
+          cat > lib/qa-sanity.ts <<'TS'
+          import {parse,evaluate} from 'groq-js';
+          const key='a'.repeat(32);
+          const row={_type:'donationTransaction',_id:'qa',orderId:'paid',programSlug:'qa',donorName:'Test Donor',status:'success',amount:25000,totalAmount:25123,paymentMethod:'ewallet',bankName:'BRI',prayerPublic:true,prayerKey:key,prayerText:'Semoga sehat selalu.',expiresAt:'2099-01-01T00:00:00Z'};
+          const pending={...row,status:'pending',prayerKey:'b'.repeat(32),prayerText:'Nonpublic'};
+          const dataset:any[]=[row,{...row,prayerPublic:false,prayerKey:'c'.repeat(32)},{...row,prayerHidden:true,prayerKey:'d'.repeat(32)},{...row,programSlug:'other',prayerKey:'e'.repeat(32)},
+            {...pending,orderId:'bank'},{...pending,orderId:'qris',paymentMethod:'qris',qrString:'TEST-NOT-A-PAYMENT',casakuTransactionId:'mock'},
+            {...pending,orderId:'manual',paymentMethod:'qris',provider:'manual_fallback'},
+            {...pending,orderId:'expired',expiresAt:'2020-01-01T00:00:00Z'},{...pending,orderId:'cancelled',status:'cancelled'},
+            {...pending,orderId:'unknown',status:'unrecognized'}, {_type:'prayerAmin',prayerKey:key}];
+          export const readRealtime={async fetch<T>(q:string,params:any,_options:any):Promise<T>{return (await evaluate(parse(q),{params,dataset})).get()}};
+          export const clientInternal={withConfig:(_:unknown)=>({...readRealtime,async createIfNotExists(doc:any){if(!dataset.some(r=>r._id===doc._id))dataset.push(doc)}})};
+          TS
+          sed -i "s|@/lib/sanity-read|@/lib/qa-sanity|" lib/payment-view.ts app/api/prayers/route.ts
+          sed -i "s|from '@/lib/sanity';|from '@/lib/qa-sanity';|;s|await auth.auth.getUser()|{data:{user:request.headers.get('x-qa')?{id:'qa'}:null},error:null}|" app/api/prayers/route.ts
+      - run: npm run build
+      - name: Start server and verify HTTP responses and mobile content
+        run: |
+          npm start > /tmp/bma-next.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for i in {1..30}; do
+            if grep -qi 'Ready in' /tmp/bma-next.log; then break; fi
+            sleep 1
+          done
+          grep -i 'Ready in' /tmp/bma-next.log
+          for page in / /program; do
+            status=$(curl -sS --max-time 30 -o /tmp/page.html -w '%{http_code}' "http://localhost:3000$page")
+            test "$status" = 200
+            grep -q 'bma-public-content' /tmp/page.html
+            if [ "$page" = / ]; then
+              grep -q 'Layanan BMA' /tmp/page.html
+              test "$(grep -o 'bma-service-link' /tmp/page.html | wc -l)" -ge 8
+            else
+              grep -q 'Jelajahi program' /tmp/page.html
+            fi
+            echo "PASS $page HTTP $status and mobile content"
+          done
+          npm install --prefix /tmp/check --no-audit --no-fund playwright-core@1.51.1
+          cat > /tmp/check/test.cjs <<'JS'
+          const {chromium}=require('playwright-core');
+          const assert=require('node:assert/strict');
+          (async()=>{
+            const browser=await chromium.launch({channel:'chrome',headless:true});
+            try {
+              const page=await browser.newPage({viewport:{width:360,height:780}});
+              page.setDefaultTimeout(10000);
+              const errors=[];
+              page.on('framenavigated',f=>{if(f===page.mainFrame())console.log('navigation',f.url())});
+              page.on('pageerror',e=>console.log('page error',e.message));
+              page.on('pageerror', e=>errors.push(e.message));
+              const host='http://localhost:3000';
+              const click=name=>page.getByRole('button',{name,exact:true}).click();
+              const check=async()=>{for(const width of [320,360,480,1024]){
+                await page.setViewportSize({width,height:780});
+                assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&document.querySelector('main').clientWidth<=480));
+              }};
+              const goto=async path=>{assert.equal((await page.goto(host+path)).status(),200)};
+              const link=async(name,href)=>assert.equal(await page.getByRole('link',{name,exact:true}).getAttribute('href'),href);
+              const visible=text=>page.getByText(text,{exact:true}).waitFor({state:'visible'});
+              const key='a'.repeat(32);
+              const response=await page.request.get(host+'/api/prayers?slug=qa');
+              assert.equal(response.status(),200);
+              assert.deepEqual((await response.json()).prayers,[{key,text:'Semoga sehat selalu.',total:1}]);
+              const amin=(k,login)=>page.request.post(host+'/api/prayers',{data:{key:k},headers:login?{'x-qa':'yes'}:{}});
+              assert.equal((await amin(key,false)).status(),401);
+              assert.equal((await amin('b'.repeat(32),true)).status(),404);
+              for(let i=0;i<2;i++)assert.equal((await (await amin(key,true)).json()).total,2);
+              console.log('PASS GROQ visibility, anonymous projection, unpaid, hidden, guest and duplicate Aamiin');
+              await page.route('**/api/payments/casaku/status',r=>r.fulfill({json:{success:true,status:'pending'}}));
+              await page.route('**/api/payments/notify-admin',r=>r.abort());
+              const pay=id=>page.goto(host+'/payment?order_id='+id);
+              await pay('bank');await visible('Salin nomor rekening');await visible('Kode unik');await check();
+              await page.getByText('Cara membayar',{exact:true}).click();
+              await pay('manual');await visible('Konfirmasi lewat WhatsApp');
+              await pay('qris');await visible('Pindai QRIS');await check();
+              assert((await page.locator('img[alt^="QRIS"]').getAttribute('src')).startsWith('data:image/png'));
+              console.log('PASS bank and QRIS dynamic and manual');
+              for(const [id,title] of [['expired','Waktu pembayaran habis'],['cancelled','Transaksi dibatalkan'],['unknown','Status perlu diperiksa'],['absent','Transaksi tidak ditemukan']]){
+                await pay(id);await visible(title);assert.equal(await page.locator('img[alt^="QRIS"]').count(),0);
+              }
+              await goto('/thank-you?invoice=bank');await visible('Lanjutkan pembayaran');
+              await pay('paid');await visible('Donasi berhasil');await visible('Semoga sehat selalu.');await check();
+              await link('Lihat doa program','/campaign/qa#doa');
+              const share=await page.getByText('Bagikan program via WhatsApp').getAttribute('href');
+              assert(!/paid|order_id|Test.Donor|Semoga/.test(share));
+              console.log('PASS final, unknown, expired, missing and paid receipt, clean share URL');
+              await page.setViewportSize({width:360,height:780});
+              await page.route('**/api/programs*',r=>r.fulfill({json:{success:true,data:[{id:'qa',_id:'qa',slug:'qa',title:'Program QA',targetAmount:50000,collectedAmount:0}]}}));
+              await page.route('**/api/views**',r=>r.fulfill({json:{views:1}}));
+              let submission;
+              await page.route('**/api/checkout',r=>{submission=r.request().postDataJSON();return r.fulfill({json:{success:true,orderId:'bank',paymentUrl:host+'/payment?order_id=bank'}})});
+              await goto('/qa-donor#doa');await visible('Semoga sehat selalu.');
+              await page.getByRole('button',{name:/Aamiin/}).click();await visible('Masuk untuk mengamini');
+              for(const allow of [false,true]){
+                await goto('/qa-donor');await click('Donasi Sekarang');await click('Lanjutkan');await click('QRIS');
+                await page.getByLabel('Nomor WhatsApp',{exact:true}).fill('081234567890');
+                const input=page.locator('#donor-prayer');
+                await input.fill('https://example.invalid');await page.getByRole('checkbox',{name:/Saya setuju/}).check();
+                assert(await page.getByRole('button',{name:'Buat tagihan'}).isDisabled());
+                await input.fill('Semoga berkah.');
+                if(!allow)await page.getByRole('checkbox',{name:/Saya setuju/}).uncheck();
+                await click('Buat tagihan');await page.waitForURL(host+'/payment?order_id=bank');
+                assert.equal(submission.prayerText,allow?'Semoga berkah.':undefined);
+                assert.equal(submission.prayerPublic,allow?true:undefined);
+              }
+              assert.equal(errors.length,0,errors.join('; '));
+              console.log('PASS campaign prayer form, consent, filtering, guest Aamiin and checkout payload');
+            }finally{await browser.close()}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node /tmp/check/test.cjs
