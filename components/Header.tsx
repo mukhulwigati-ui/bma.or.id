@@ -37,6 +37,8 @@ const pageTitles: Record<string,string> = {
   '/tentang-kami': 'Tentang Kami',
   '/kontak': 'Kontak',
   '/kebijakan-privasi': 'Kebijakan Privasi',
+  '/syarat-ketentuan': 'Syarat dan Ketentuan',
+  '/refund-policy': 'Pengembalian Dana',
 };
 
 export default function Header() {
