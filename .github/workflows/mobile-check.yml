@@ -1,0 +1,118 @@
+name: BMA login and registration QA
+on:
+  push:
+    branches: [qa/bma-access]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SANITY_API_WRITE_TOKEN: placeholder
+      SANITY_API_TOKEN: placeholder
+      CASAKU_API_KEY: placeholder
+      NEXT_TELEMETRY_DISABLED: '1'
+      NEXT_PUBLIC_SANITY_PROJECT_ID: test1234
+      NEXT_PUBLIC_SANITY_DATASET: production
+      NEXT_PUBLIC_SUPABASE_URL: http://localhost:3000
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder
+      SUPABASE_SERVICE_ROLE_KEY: placeholder
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --legacy-peer-deps --no-audit --no-fund
+      - name: Add ephemeral localhost token fixture
+        run: |
+          mkdir -p app/auth/v1/token
+          cat > app/auth/v1/token/route.ts <<'TS'
+          export async function POST(){return Response.json({access_token:'qa-local-test',refresh_token:'example-only',expires_in:3600,token_type:'bearer',user:{id:'00000000-0000-4000-8000-000000000123',email:'test@example.invalid',user_metadata:{},aud:'authenticated',role:'authenticated'}})}
+          TS
+      - run: npm run build
+      - name: Start server and verify HTTP responses and mobile content
+        run: |
+          npm start > /tmp/bma-next.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for i in {1..30}; do
+            if grep -qi 'Ready in' /tmp/bma-next.log; then break; fi
+            sleep 1
+          done
+          grep -i 'Ready in' /tmp/bma-next.log
+          for page in / /program; do
+            status=$(curl -sS --max-time 30 -o /tmp/page.html -w '%{http_code}' "http://localhost:3000$page")
+            test "$status" = 200
+            grep -q 'bma-public-content' /tmp/page.html
+            if [ "$page" = / ]; then
+              grep -q 'Layanan BMA' /tmp/page.html
+              test "$(grep -o 'bma-service-link' /tmp/page.html | wc -l)" -ge 8
+            else
+              grep -q 'Jelajahi program' /tmp/page.html
+            fi
+            echo "PASS $page HTTP $status and mobile content"
+          done
+          npm install --prefix /tmp/check --no-audit --no-fund playwright-core@1.51.1
+          cat > /tmp/check/test.cjs <<'JS'
+          const {chromium}=require('playwright-core');
+          const assert=require('node:assert/strict');
+          (async()=>{
+            const browser=await chromium.launch({channel:'chrome',headless:true});
+            try {
+              const page=await browser.newPage({viewport:{width:360,height:780}});
+              page.setDefaultTimeout(10000);
+              const errors=[];
+              page.on('pageerror', e=>errors.push(e.message));
+              const host='http://localhost:3000';
+              const click=name=>page.getByRole('button',{name,exact:true}).click();
+              const session={access_token:'qa-local-test',refresh_token:'example-only',expires_in:3600,token_type:'bearer',user:{id:'00000000-0000-4000-8000-000000000123',email:'test@example.invalid',user_metadata:{},aud:'authenticated',role:'authenticated'}};
+              let signup, recovery, updated, valid=false;
+              await page.route('**/auth/v1/**',r=>{
+                const path=new URL(r.request().url()).pathname;
+                if(path.endsWith('/signup')) signup=r.request().postDataJSON();
+                if(path.endsWith('/recover')) recovery=r.request().postDataJSON();
+                if(path.endsWith('/user')&&r.request().method()==='PUT') updated=true;
+                if(path.endsWith('/token'))return valid?r.fulfill({json:session}):r.fulfill({status:400,json:{message:'Invalid login credentials'}});
+                return r.fulfill({json:path.endsWith('/recover')?{}:session.user});
+              });
+              const visible=text=>page.getByText(text,{exact:true}).waitFor({state:'visible'});
+              const fill=(id,value)=>page.locator('#'+id).fill(value);
+              const check=async()=>{for(const width of [320,360,480,1024]){
+                await page.setViewportSize({width,height:780});
+                assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&document.querySelector('main').clientWidth<=480));
+              }};
+              await page.goto(host+'/register?redirect=%2Fprogram');
+              await visible('Buat akun BMA');await check();
+              await fill('full-name','QA BMA');await fill('email',session.user.email);
+              await fill('password','exampleonly');await fill('confirm','wrong');
+              await click('Tampilkan kata sandi');assert.equal(await page.locator('#password').getAttribute('type'),'text');
+              await click('Daftar');await visible('Konfirmasi kata sandi belum cocok.');assert(!signup);
+              await fill('confirm','exampleonly');await click('Daftar');await visible('Periksa email Anda');
+              assert.equal(signup.data.full_name,'QA BMA');
+              await click('Kembali ke halaman masuk');await visible('Masuk ke akun BMA');await check();
+              assert.equal(await page.locator('#email').inputValue(),session.user.email);
+              console.log('PASS registration, validation, responsive layout');
+              await fill('password','exampleonly');await click('Masuk');await visible('Email atau kata sandi salah. Silakan coba lagi.');
+              await click('Lupa kata sandi?');await visible('Atur ulang kata sandi');await click('Kirim tautan pemulihan');
+              await visible('Periksa email Anda');assert(recovery.code_challenge);
+              console.log('PASS invalid login and recovery request');
+              await page.goto(host+'/auth/callback?code=fixture');
+              console.log('callback path',page.url());
+              await visible('Buat kata sandi baru');
+              await fill('password','otherexample');await fill('confirm','otherexample');await click('Simpan kata sandi');
+              await visible('Kata sandi diperbarui');assert(updated);
+              assert.equal(await page.getByText('Lanjutkan',{exact:true}).getAttribute('href'),'/program');
+              console.log('PASS recovery callback, password update and destination');
+              await page.context().clearCookies();
+              await page.goto(host+'/login?redirect=%2Fprogram');
+              await visible('Masuk ke akun BMA');valid=true;
+              await fill('email',session.user.email);await fill('password','otherexample');await click('Masuk');
+              await page.waitForURL(host+'/program');assert.equal(errors.length,0,errors.join('; '));
+              console.log('PASS login and redirect');
+            }finally{await browser.close()}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node /tmp/check/test.cjs
