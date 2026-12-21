@@ -1,11 +1,30 @@
 import { getAccount, resolveOwnership, sanity, json, errorResponse, ApiError } from "@/lib/fundraiser/server";
-import { hash } from "@/lib/fundraiser/push";
+import { hash, testSound } from "@/lib/fundraiser/push";
 import { normalizePhone } from "@/lib/fundraiser/core";
 export const runtime="nodejs";
 export async function POST(request:Request){
  try{
  if(request.headers.get("origin")!==new URL(request.url).origin)throw new ApiError(403,"Origin tidak valid");
  const account=await getAccount();
+ if(new URL(request.url).searchParams.get("action")==="test"){
+   if(!request.headers.get("content-type")?.startsWith("application/json"))return json({success:false},400);
+   const {user,phone}=account;
+   const owners=await sanity.fetch<{supabaseUserId:string;status:string;verifiedPhone?:string}[]>(
+     '*[_type=="fundraiser" && !(_id in path("drafts.**")) && phone in $phones][0...2]{supabaseUserId,status,verifiedPhone}',
+     {phones:phone.variants},{cache:"no-store"});
+   const o=owners[0];
+   const same=(v?:string)=>normalizePhone(v).international===phone.international;
+   if(owners.length!==1||o.status!=="active"||o.supabaseUserId!==user.id||
+     (!(user.phone_confirmed_at&&same(user.phone))&&!same(o.verifiedPhone)))return json({success:false},403);
+   const device=await sanity.fetch<{_id:string;_rev:string;token:string;lastTest?:string}|null>(
+     '*[_type=="fundraiserPushDevice" && _id in path("pushDevice.**") && userId==$uid && phone==$phone && automatic==true] | order(_createdAt desc)[0]{_id,_rev,token,lastTest}',
+     {uid:user.id,phone:phone.international},{cache:"no-store"});
+   if(!device)return json({success:false},404);
+   if(device.lastTest && Date.now()-Date.parse(device.lastTest)<60000)return json({success:false},429);
+   await sanity.patch(device._id).ifRevisionId(device._rev).set({lastTest:new Date().toISOString()}).commit();
+   try{await testSound(device.token);return json({success:true});}
+   catch{return json({success:false},502);}
+ }
  const {fundraiser,blocked}=await resolveOwnership(account);
  if(blocked || fundraiser?.supabaseUserId!==account.user.id || fundraiser.status!=="active")throw new ApiError(403,"Fundraiser tidak aktif");
  const same=(p?:string)=>normalizePhone(p).international===account.phone.international;
