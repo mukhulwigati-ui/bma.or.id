@@ -194,6 +194,26 @@ function stamp(value:string){
   const date=new Date(value);
   return Number.isFinite(date.getTime())?date.toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Jakarta'})+' WIB':'—';
 }
+function SoundTest(){
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState('');
+  async function test(){
+    setBusy(true);setMessage('Mengirim uji suara…');
+    try{
+      const res=await fetch('/api/fundraiser/push?action=test',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+      const ok=res.ok && (await res.json()).success;
+      setMessage(ok?'Firebase menerima permintaan. Periksa bunyi di HP Anda.':
+        res.status===429?'Tunggu satu menit sebelum mencoba lagi.':
+        res.status===502?'Firebase belum menerima uji suara. Periksa pendaftaran HP di Mitra.':'Periksa akun Mitra dan pendaftaran HP Anda.');
+    }catch{setMessage('Koneksi terganggu. Coba lagi.');}
+    finally{setBusy(false);}
+  }
+  return <div className="mt-4 border-t border-white/30 pt-3">
+    <p className="text-sm leading-relaxed">Buka halaman ini di komputer, lalu kunci HP yang terakhir didaftarkan. Tes ini memakai nada notifikasi tanpa membuat donasi.</p>
+    <button type="button" disabled={busy} onClick={test} className="mt-2 rounded-xl border border-white/70 px-4 py-3 font-semibold disabled:opacity-60">Uji suara di HP</button>
+    <p role="status" className="mt-2 text-sm">{message}</p>
+  </div>;
+}
 function Partner({owner}:{owner:string}){
   const [data,setData]=useState<PartnerData|null>(null);
   const [revision,setRevision]=useState(0);
@@ -228,6 +248,7 @@ function Partner({owner}:{owner:string}){
       </div>
       <p role="status" className="mt-2 text-[15px] leading-relaxed">{message}</p>
       {verified && !data?.automatic && dates.length>0 && <p className="mt-2 text-sm">Masa berlaku {dates.length>1?'terdekat ':''}sampai {stamp(dates[0])}.</p>}
+      {verified && data?.configured && (data.automatic||0)>0 && <SoundTest key={owner}/>}
       {verified && !data?.configured && <p className="mt-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Pengiriman notifikasi belum dikonfigurasi di server BMA. Hubungi admin.</p>}
       <Link className="mt-4 block rounded-xl bg-white px-2 py-3 text-center font-semibold text-emerald-800" prefetch={false}
         href={!owner?loginUrl('/notifikasi#mitra'):data?.state==='profile'?'/akun':'/referral'}>

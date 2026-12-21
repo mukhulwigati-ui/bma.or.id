@@ -1,7 +1,7 @@
 name: Campaign mobile check
 on:
   push:
-    branches: [ui/campaign-flow-480, ui/donation-payment-480, ui/thanks-history-480, ui/account-inbox-480, ui/mitra-auto35, ui/mitra-backup35]
+    branches: [ui/campaign-flow-480, ui/donation-payment-480, ui/thanks-history-480, ui/account-inbox-480, ui/mitra-auto35, ui/mitra-backup35, ui/mitra-fcm-check]
 permissions:
   contents: read
 jobs:
@@ -133,7 +133,7 @@ jobs:
              submitted++;payload=route.request().postDataJSON();
              return route.fulfill({json:{success:true,orderId:'test',paymentUrl:'/payment?order_id=test'}});
             }
-            if(path==='/api/fundraiser/push')return route.fulfill({json:{state:'verified',configured:true,expires:['2027-01-01T00:00:00Z'],events:[{title:'Paket bantuan',amount:12345,date:'2026-12-20T12:00:00Z'}]}});
+            if(path==='/api/fundraiser/push')return route.fulfill({json:{state:'verified',configured:true,automatic:1,success:true,expires:['2027-01-01T00:00:00Z'],events:[{title:'Paket bantuan',amount:12345,date:'2026-12-20T12:00:00Z'}]}});
             if(path==='/api/news')return route.fulfill({json:{success:true,data:[{title:'Berita contoh',slug:'contoh'}]}});
             return route.fulfill({json:path==='/api/programs'?{success:true,data:[fixture]}:{success:true,views:1,prayers:[]}});
            });
@@ -268,6 +268,7 @@ jobs:
            await click('Tandai semua dibaca');await by('0 belum dibaca').waitFor();
            await click('Mitra');await by('Paket bantuan').waitFor();await fit();
            assert(!(await page.locator('body').innerText()).includes('12.345'));
+           await button('Uji suara di HP').click();await by('Firebase menerima permintaan. Periksa bunyi di HP Anda.').waitFor();
            await button('Tampilkan nominal').click();await by('Rp 12.345').waitFor();
            await page.screenshot({path:'partner.png'});
            await click('Kabar BMA');await by('Berita contoh').waitFor();

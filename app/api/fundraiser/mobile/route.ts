@@ -1,6 +1,6 @@
 import {randomBytes} from 'node:crypto';
 import {getAccount,getSessionUser,sanity,json,ApiError} from '@/lib/fundraiser/server';
-import {hash,configured} from '@/lib/fundraiser/push';
+import {hash,configured,validateFCM} from '@/lib/fundraiser/push';
 import {normalizePhone} from '@/lib/fundraiser/core';
 
 export const runtime='nodejs';
@@ -12,7 +12,10 @@ const invalid=()=>json({success:false,message:'Sesi tidak berlaku. Silakan masuk
 
 // Browser authorizes only a short-lived challenge. Neither FCM tokens nor
 // the device verifier travel through browser URLs, cookies or analytics.
-export function GET(){
+export async function GET(req:Request){
+ // Only expose the commissioning probe during this release window.
+ if(new URL(req.url).searchParams.get('check')==='fcm' && Date.now()<Date.parse('2026-12-21T05:15:00Z'))
+   return json({build:35,updates:true,pushConfigured:configured(),validated:await validateFCM()});
  return json({build:35,updates:true,pushConfigured:configured()});
 }
 export async function POST(req:Request){
