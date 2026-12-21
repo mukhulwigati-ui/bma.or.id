@@ -51,7 +51,7 @@ export function errorResponse(error: unknown, fallback: string) {
 }
 
 /** Identitas SELALU dari session Supabase, tidak pernah dari request. */
-export async function getAccount() {
+export async function getSessionUser() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key || !SANITY_TOKEN) {
@@ -76,6 +76,11 @@ export async function getAccount() {
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) throw new ApiError(401, "Silakan login terlebih dahulu.");
 
+  return {user,supabase};
+}
+
+export async function getAccount() {
+  const {user,supabase}=await getSessionUser();
   const { data: profile, error } = await supabase
     .from("profiles").select("*").eq("id", user.id).maybeSingle();
   if (error) {
