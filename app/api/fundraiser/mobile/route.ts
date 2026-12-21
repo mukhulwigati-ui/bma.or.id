@@ -7,13 +7,13 @@ export const runtime='nodejs';
 export const dynamic='force-dynamic';
 const valid=(v:unknown):v is string=>typeof v==='string' && /^[a-f0-9]{64}$/.test(v);
 type Grant={_id:string;_rev:string;userId:string;phone:string;challenge:string;until:string};
-type Device={_id:string;_rev:string;userId:string;phone:string;binding:string;token:string;automatic:boolean};
+type Device={_createdAt:string;_id:string;_rev:string;userId:string;phone:string;binding:string;token:string;automatic:boolean};
 const invalid=()=>json({success:false,message:'Sesi tidak berlaku. Silakan masuk kembali.'},403);
 
 // Browser authorizes only a short-lived challenge. Neither FCM tokens nor
 // the device verifier travel through browser URLs, cookies or analytics.
 export function GET(){
- return json({build:35,pushConfigured:configured()});
+ return json({build:35,updates:true,pushConfigured:configured()});
 }
 export async function POST(req:Request){
  try{
@@ -50,6 +50,21 @@ export async function POST(req:Request){
   if(action==='disable'){
     if(device?.automatic && device.binding===binding)await sanity.delete(deviceId);
     return json({success:true});
+  }
+  if(action==='updates'){
+    if(!device?.automatic||device.binding!==binding)return invalid();
+    const phones=normalizePhone(device.phone).variants;
+    const since=new Date(Math.max(Date.parse(device._createdAt),Date.now()-86400000)).toISOString();
+    const data=await sanity.fetch<{owners:{status:string;supabaseUserId:string}[];events:{_id:string;amount:number}[]}>(
+      `{
+        "owners":*[_type=="fundraiser" && !(_id in path("drafts.**")) && phone in $phones][0...2]{status,supabaseUserId},
+        "events":*[_type=="donationTransaction" && !(_id in path("drafts.**")) &&
+          fundraiserPhone in $phones && paymentVerified==true && dateTime(fundraiserCreditedAt)>dateTime($since) &&
+          status in ["success","paid","settlement","settled","completed","capture"]] |
+          order(fundraiserCreditedAt desc)[0...60]{_id,amount}
+      }`,{phones,since},{cache:'no-store'});
+    if(data.owners.length!==1||data.owners[0].status!=='active'||data.owners[0].supabaseUserId!==device.userId)return invalid();
+    return json({success:true,configured:configured(),events:data.events.map(e=>({eventId:hash(e._id),amount:e.amount}))});
   }
   if(typeof token!=='string'||!/^[A-Za-z0-9_:-]{30,4096}$/.test(token))return invalid();
   if(action==='sync'){
