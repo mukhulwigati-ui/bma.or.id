@@ -1,0 +1,15 @@
+name: Mobile readiness
+on:
+  push:
+    branches: [qa/mitra35-status]
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          for i in {1..12}; do
+            if curl --max-time 10 -fsS https://www.bma.or.id/api/fundraiser/mobile | python -c 'import json,sys; d=json.load(sys.stdin); print("Mobile API",d.get("build"),"push configured",d.get("pushConfigured")); assert d.get("build")==35'; then exit 0; fi
+            sleep 15
+          done
+          exit 1
