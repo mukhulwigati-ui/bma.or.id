@@ -1,5 +1,5 @@
 import {randomBytes} from 'node:crypto';
-import {getAccount,sanity,json,ApiError} from '@/lib/fundraiser/server';
+import {getAccount,getSessionUser,sanity,json,ApiError} from '@/lib/fundraiser/server';
 import {hash,configured} from '@/lib/fundraiser/push';
 import {normalizePhone} from '@/lib/fundraiser/core';
 
@@ -12,18 +12,22 @@ const invalid=()=>json({success:false,message:'Sesi tidak berlaku. Silakan masuk
 
 // Browser authorizes only a short-lived challenge. Neither FCM tokens nor
 // the device verifier travel through browser URLs, cookies or analytics.
+export function GET(){
+ return json({build:35,pushConfigured:configured()});
+}
 export async function POST(req:Request){
  try{
   if(!req.headers.get('content-type')?.startsWith('application/json'))return invalid();
   const {action,challenge,code,verifier,token}=await req.json();
   if(action==='authorize'||action==='logout'){
     if(req.headers.get('origin')!==new URL(req.url).origin)return invalid();
-    const {user,phone}=await getAccount();
     if(action==='logout'){
+      const {user}=await getSessionUser();
       await sanity.delete({query:'*[_type in ["fundraiserPushDevice","bmaMobileGrant"] && userId==$uid]',params:{uid:user.id}});
       return json({success:true});
     }
     if(!valid(challenge))return invalid();
+    const {user,phone}=await getAccount();
     const owners=await sanity.fetch<{status:string;supabaseUserId:string;verifiedPhone?:string}[]>(
       '*[_type=="fundraiser" && !(_id in path("drafts.**")) && phone in $phones][0...2]{status,supabaseUserId,verifiedPhone}',
       {phones:phone.variants},{cache:'no-store'});
