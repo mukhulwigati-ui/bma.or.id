@@ -1,7 +1,7 @@
 name: Campaign mobile check
 on:
   push:
-    branches: [ui/campaign-flow-480, ui/donation-payment-480, ui/thanks-history-480, ui/account-inbox-480, ui/mitra-auto35]
+    branches: [ui/campaign-flow-480, ui/donation-payment-480, ui/thanks-history-480, ui/account-inbox-480, ui/mitra-auto35, ui/mitra-backup35]
 permissions:
   contents: read
 jobs:
@@ -65,7 +65,7 @@ jobs:
           const docs=new Map(),api={},hash=s=>require('crypto').createHash('sha256').update(s).digest('hex');
           const sanity={fetch:async()=>[{status:'active',supabaseUserId:'a',verifiedPhone:'verified'}],delete:async id=>docs.delete(id),
             create:async d=>docs.set(d._id,d),getDocument:async id=>docs.get(id),transaction:()=>({
-              patch(){return this},delete(id){docs.delete(id);return this},createOrReplace(d){docs.set(d._id,d);return this},async commit(){}
+              patch(){return this},delete(id){docs.delete(id);return this},createOrReplace(d){d._createdAt=new Date().toISOString();docs.set(d._id,d);return this},async commit(){}
             })};
           const server={sanity,ApiError:Error,hash,configured:()=>true,normalizePhone:international=>({international}),
             getAccount:async()=>({user:{id:'a'},phone:{international:'verified',variants:['verified']}}),
@@ -80,7 +80,14 @@ jobs:
            assert.equal((await post({...body,verifier:'c'.repeat(64)})).status,403);
            assert((await post(body)).success);assert.equal((await post(body)).status,403);
            assert((await post({...body,action:'sync'})).success);
+           const updates={action:'updates',verifier};
+           const owners=await sanity.fetch();
+           sanity.fetch=async()=>({owners,events:[{_id:'txn',amount:15000}]});
+           assert.deepEqual((await post(updates)).events,[{eventId:hash('txn'),amount:15000}]);
+           owners[0].supabaseUserId='other';
+           assert.equal((await post(updates)).status,403);
            assert((await post({...body,action:'disable'})).success);
+           assert.equal((await post(updates)).status,403);
            assert.equal((await post({...body,action:'sync'})).status,403);
            console.log('PASS challenge, single use, device sync and revoke');
           })().catch(e=>{console.error(e);process.exitCode=1})
