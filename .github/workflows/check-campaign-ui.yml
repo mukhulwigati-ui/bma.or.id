@@ -1,7 +1,7 @@
 name: Campaign mobile check
 on:
   push:
-    branches: [ui/campaign-flow-480, ui/donation-payment-480, ui/thanks-history-480, ui/account-inbox-480, ui/mitra-auto35, ui/mitra-backup35, ui/mitra-fcm-check]
+    branches: [ui/campaign-flow-480, ui/donation-payment-480, ui/thanks-history-480, ui/account-inbox-480, ui/mitra-auto35, ui/mitra-backup35, ui/mitra-fcm-check, ui/mitra-wa-admin]
 permissions:
   contents: read
 jobs:
@@ -63,7 +63,8 @@ jobs:
           const ts=require('typescript'),assert=require('node:assert/strict');
           const code=ts.transpileModule(require('fs').readFileSync('app/api/fundraiser/mobile/route.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
           const docs=new Map(),api={},hash=s=>require('crypto').createHash('sha256').update(s).digest('hex');
-          const sanity={fetch:async()=>[{status:'active',supabaseUserId:'a',verifiedPhone:'verified'}],delete:async id=>docs.delete(id),
+          const owner={status:'active',supabaseUserId:'a',verifiedPhone:'verified'};
+          const sanity={fetch:async()=>[owner],delete:async id=>docs.delete(id),
             create:async d=>docs.set(d._id,d),getDocument:async id=>docs.get(id),transaction:()=>({
               patch(){return this},delete(id){docs.delete(id);return this},createOrReplace(d){d._createdAt=new Date().toISOString();docs.set(d._id,d);return this},async commit(){}
             })};
@@ -78,13 +79,20 @@ jobs:
            const ticket=await post(begin);assert(ticket.success);
            const body={action:'exchange',code:ticket.code,verifier,token};
            assert.equal((await post({...body,verifier:'c'.repeat(64)})).status,403);
+           owner.waRevoked=true;
+           assert.equal((await post(begin)).status,403);assert.equal((await post(body)).status,403);
+           owner.waRevoked=false;
            assert((await post(body)).success);assert.equal((await post(body)).status,403);
            assert((await post({...body,action:'sync'})).success);
            const updates={action:'updates',verifier};
            const owners=await sanity.fetch();
            sanity.fetch=async()=>({owners,events:[{_id:'txn',amount:15000}]});
            assert.deepEqual((await post(updates)).events,[{eventId:hash('txn'),amount:15000}]);
-           owners[0].supabaseUserId='other';
+           owner.waRevoked=true;
+           assert.equal((await post(updates)).status,403);
+           owner.waRevoked=false;owner.waVersion='rotated';
+           assert.equal((await post(updates)).status,403);
+           owner.waVersion='';owners[0].supabaseUserId='other';
            assert.equal((await post(updates)).status,403);
            assert((await post({...body,action:'disable'})).success);
            assert.equal((await post(updates)).status,403);
@@ -268,6 +276,7 @@ jobs:
            await click('Tandai semua dibaca');await by('0 belum dibaca').waitFor();
            await click('Mitra');await by('Paket bantuan').waitFor();await fit();
            assert(!(await page.locator('body').innerText()).includes('12.345'));
+           await by('✓ WhatsApp terverifikasi').waitFor();
            await button('Uji suara di HP').click();await by('Firebase menerima permintaan. Periksa bunyi di HP Anda.').waitFor();
            await button('Tampilkan nominal').click();await by('Rp 12.345').waitFor();
            await page.screenshot({path:'partner.png'});

@@ -231,6 +231,13 @@ function Partner({owner}:{owner:string}){
     void check();
     return ()=>controller.abort();
   },[owner,revision]);
+  useEffect(()=>{
+    if(!owner)return;
+    const refresh=()=>{if(!document.hidden)setRevision(n=>n+1);};
+    document.addEventListener('visibilitychange',refresh);
+    const timer=window.setInterval(refresh,data?.state==='verify'?30000:180000);
+    return ()=>{window.clearInterval(timer);document.removeEventListener('visibilitychange',refresh);};
+  },[owner,data?.state]);
   const verified=data?.state==='verified';
   const dates=data?.expires||[];
   const events=data?.events||[];
@@ -247,6 +254,7 @@ function Partner({owner}:{owner:string}){
         {owner && <button type="button" className="p-2" aria-label="Perbarui status perangkat" disabled={!data} onClick={()=>{setData(null);setRevision(n=>n+1)}}><RefreshCw size={18}/></button>}
       </div>
       <p role="status" className="mt-2 text-[15px] leading-relaxed">{message}</p>
+      {verified && <span className="mt-2 inline-block rounded-full bg-emerald-100 px-3 py-1 text-sm font-semibold text-emerald-950">✓ WhatsApp terverifikasi</span>}
       {verified && !data?.automatic && dates.length>0 && <p className="mt-2 text-sm">Masa berlaku {dates.length>1?'terdekat ':''}sampai {stamp(dates[0])}.</p>}
       {verified && data?.configured && (data.automatic||0)>0 && <SoundTest key={owner}/>}
       {verified && !data?.configured && <p className="mt-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Pengiriman notifikasi belum dikonfigurasi di server BMA. Hubungi admin.</p>}
