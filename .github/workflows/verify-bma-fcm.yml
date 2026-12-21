@@ -1,4 +1,4 @@
-name: Check production FCM dry-run
+name: Verify BMA FCM production
 on:
   push:
     branches: [qa/verify-bma-fcm35]
@@ -7,23 +7,8 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 7
+    timeout-minutes: 2
     steps:
-      - name: Confirm server validation only
+      - name: Validate production
         run: |
-          python - <<'PY'
-          import time,urllib.request,json
-          for i in range(22):
-            try:
-              with urllib.request.urlopen("https://www.bma.or.id/api/fundraiser/mobile?check=fcm",timeout=18) as r:
-                data=json.load(r)
-            except Exception:
-              time.sleep(15)
-              continue
-            if "validated" in data:
-              print("FCM validation result", data.get("pushConfigured") is True, data.get("validated") is True)
-              assert data.get("validated") is True
-              break
-            time.sleep(15)
-          else: raise Exception("New endpoint missing")
-          PY
+          curl -fsSL --max-time 20 --retry 1 'https://www.bma.or.id/api/fundraiser/mobile?check=fcm' | python -c 'import json,sys; data=json.load(sys.stdin); print("FCM validation result",data.get("pushConfigured"),data.get("validated")); assert data.get("validated") is True'
