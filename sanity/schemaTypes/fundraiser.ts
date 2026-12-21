@@ -5,6 +5,9 @@ import {
   defineType,
 } from "sanity";
 
+import WhatsAppVerification from "../WhatsAppVerification";
+import {normalizePhone} from "../../lib/fundraiser/core";
+
 export default defineType({
   name: "fundraiser",
 
@@ -131,6 +134,16 @@ export default defineType({
     }),
 
     // =========================================================================
+    defineField({
+      name: "verifiedPhone", title: "Verifikasi WhatsApp", type: "string", group: "identity",
+      components: {input: WhatsAppVerification},
+      validation: rule => rule.custom((value,ctx) =>
+        !value || normalizePhone(value).international===normalizePhone(ctx.document?.phone).international ||
+        "Cabut verifikasi sebelum mengubah nomor WhatsApp.")
+    }),
+    defineField({name:"waRevoked",type:"boolean",hidden:true,readOnly:true}),
+    defineField({name:"waVersion",type:"string",hidden:true,readOnly:true}),
+
     // KODE REFERRAL
     // =========================================================================
 
@@ -480,7 +493,7 @@ export default defineType({
     select: {
       name: "name",
 
-      phone: "phone",
+      phone: "phone", verifiedPhone:"verifiedPhone", waRevoked:"waRevoked",
 
       status: "status",
 
@@ -499,7 +512,7 @@ export default defineType({
 
     prepare({
       name,
-      phone,
+      phone, verifiedPhone, waRevoked,
       status,
       commissionRate,
       totalDana,
@@ -539,6 +552,7 @@ export default defineType({
           "Fundraiser Tanpa Nama",
 
         subtitle: [
+          !waRevoked && verifiedPhone && normalizePhone(phone).international===normalizePhone(verifiedPhone).international ? "✅ WA Terverifikasi" : waRevoked ? "WA dicabut" : "WA belum diverifikasi admin",
           statusLabel,
 
           phone || "-",

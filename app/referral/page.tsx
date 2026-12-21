@@ -455,6 +455,14 @@ export default function ReferralPage() {
   const baseUrl =
     SITE_URL || (typeof window !== "undefined" ? window.location.origin : "");
 
+  useEffect(()=>{
+    if(!isLoggedIn || !hasPhone)return;
+    const refresh=()=>{if(!document.hidden)void loadStats();};
+    document.addEventListener('visibilitychange',refresh);
+    const timer=window.setInterval(refresh,stats?.verified===false?60000:180000);
+    return ()=>{window.clearInterval(timer);document.removeEventListener('visibilitychange',refresh);};
+  },[isLoggedIn,hasPhone,loadStats,stats?.verified]);
+
   const referralCode = stats?.referralCode ?? "";
   const defaultReferralLink = referralCode ? `${baseUrl}/?ref=${referralCode}` : "";
 
@@ -886,6 +894,9 @@ export default function ReferralPage() {
                           {rupiah(availableCommission)}
                         </p>
 
+                        {typeof stats?.verified==="boolean" && <span role="status" className={stats.verified?"mt-2 inline-block rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-900":"mt-2 inline-block rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-950"}>
+                          {stats.verified?"✓ WhatsApp terverifikasi":"WhatsApp belum terverifikasi"}
+                        </span>}
                         {pendingWithdrawal > 0 && (
                           <p className="mt-1.5 text-[10px] font-medium text-amber-700">
                             {rupiah(pendingWithdrawal)} sedang diproses

@@ -123,6 +123,8 @@ export type Fundraiser = {
   accountName?: string;
   accountNumber?: string;
   verifiedPhone?: string;
+  waRevoked?: boolean;
+  waVersion?: string;
   referralCode?: string;
 };
 
@@ -140,7 +142,7 @@ export async function resolveOwnership(account: Account) {
     `*[_type == "fundraiser" && !(_id in path("drafts.**")) &&
        (supabaseUserId == $userId || phone in $phones)] | order(_createdAt asc) {
       _id, supabaseUserId, name, phone, status, feePaid, commissionRate, fundraiserType,
-      bankName, accountName, accountNumber, verifiedPhone, referralCode
+      bankName, accountName, accountNumber, verifiedPhone, waRevoked, waVersion, referralCode
     }`,
     { userId: account.user.id, phones: account.phone.variants }
   );
@@ -180,10 +182,11 @@ export type Ownership = Awaited<ReturnType<typeof resolveOwnership>>;
  * OTP Supabase, atau admin mengisi field verifiedPhone di dokumen fundraiser.
  */
 export function isPhoneVerified(account: Account, fundraiser: Fundraiser | null) {
+  if (fundraiser?.waRevoked) return false;
   if (process.env.FUNDRAISER_REQUIRE_VERIFICATION === "false") return true;
   const same = (value?: string) => normalizePhone(value).international === account.phone.international;
   if (account.user.phone_confirmed_at && same(account.user.phone)) return true;
-  return fundraiser?.supabaseUserId === account.user.id && same(fundraiser?.verifiedPhone);
+  return fundraiser?.supabaseUserId === account.user.id && same(fundraiser.phone) && same(fundraiser.verifiedPhone);
 }
 
 /** Memesan kode unik: budi, budi2, budi3, ... ID bertitik: tidak terbaca publik. */
@@ -258,7 +261,11 @@ export async function syncFundraiser(account: Account) {
     await sanity.createIfNotExists({ _id: fundraiserId, _type: "fundraiser", ...defaults, ...data, referralCode });
   } else {
     // status tidak ditimpa: keputusan admin (suspended dll.) tetap berlaku.
-    await sanity.patch(fundraiserId).setIfMissing(defaults).set({ ...data, referralCode }).commit({ visibility: "sync" });
+    const patch=sanity.patch(fundraiserId).setIfMissing(defaults).set({ ...data, referralCode });
+    if(normalizePhone(fundraiser.phone).international!==account.phone.international || fundraiser.supabaseUserId!==account.user.id){
+      patch.unset(["verifiedPhone"]).set({waVersion:crypto.randomUUID()});
+    }
+    await patch.commit({ visibility: "sync" });
   }
 
   return {

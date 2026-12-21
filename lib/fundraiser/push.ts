@@ -10,9 +10,9 @@ export function configured(){
 }
 export async function notifyFundraiser(id:string, phone:string, amount:number) {
  if(!configured())return;
- const owner=await sanity.fetch<{supabaseUserId:string;status:string;verifiedPhone?:string}[]>(`*[_type=="fundraiser" && !(_id in path("drafts.**")) && phone in $phones]{supabaseUserId,status,verifiedPhone}`,{phones:normalizePhone(phone).variants});
- if(owner.length!==1 || owner[0].status!=="active" || !owner[0].supabaseUserId) return;
- const devices=await sanity.fetch<{_id:string;token:string;binding?:string}[]>(`*[_type=="fundraiserPushDevice" && _id in path("pushDevice.**") && userId==$uid && phone==$phone && (automatic==true || expiresAt > now())] | order(_updatedAt desc)[0...10]{_id,token,binding}`,{uid:owner[0].supabaseUserId,phone:normalizePhone(phone).international});
+ const owner=await sanity.fetch<{supabaseUserId:string;status:string;waRevoked?:boolean;waVersion?:string}[]>(`*[_type=="fundraiser" && !(_id in path("drafts.**")) && phone in $phones]{supabaseUserId,status,waRevoked,waVersion}`,{phones:normalizePhone(phone).variants},{cache:"no-store"});
+ if(owner.length!==1 || owner[0].waRevoked || owner[0].status!=="active" || !owner[0].supabaseUserId) return;
+ const devices=await sanity.fetch<{_id:string;token:string;binding?:string}[]>(`*[_type=="fundraiserPushDevice" && _id in path("pushDevice.**") && userId==$uid && phone==$phone && coalesce(waVersion,"")==$version && (automatic==true || expiresAt > now())] | order(_updatedAt desc)[0...10]{_id,token,binding}`,{version:owner[0].waVersion||"",uid:owner[0].supabaseUserId,phone:normalizePhone(phone).international},{cache:"no-store"});
  if(!devices.length)return;
  const access_token=await firebaseAccess();
  const results=await Promise.allSettled(devices.slice(0,10).map(async d=>{
