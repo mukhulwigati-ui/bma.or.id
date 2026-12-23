@@ -57,8 +57,9 @@ export async function GET(){
     const cfg=JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON||"{}");
     configured=cfg.project_id==="bma-mobile" && !!cfg.private_key && !!cfg.client_email;
   }catch{ /* Do not expose credentials or parsing errors. */ }
-  const data=await sanity.fetch<{automatic:number;expires:string[]; events:{title?:string;date:string;amount:number}[]}>(
+  const data=await sanity.fetch<{pending:boolean;automatic:number;expires:string[]; events:{title?:string;date:string;amount:number}[]}>(
     `{
+      "pending":count(*[_type=="bmaMobileGrant" && userId==$uid && phone==$phone && coalesce(waVersion,"")==$version && until > now()]) > 0,
       "automatic":count(*[_type=="fundraiserPushDevice" && _id in path("pushDevice.**") && userId==$uid && phone==$phone && coalesce(waVersion,"")==$version && automatic==true]),
       "expires": *[_type=="fundraiserPushDevice" && _id in path("pushDevice.**") &&
         userId==$uid && phone==$phone && coalesce(waVersion,"")==$version && expiresAt > now()] | order(expiresAt asc)[0...10].expiresAt,
@@ -69,6 +70,6 @@ export async function GET(){
           "title":coalesce(programName->title,programTitle),"date":fundraiserCreditedAt,amount
         }
     }`,{version:owner.waVersion||"",uid:user.id,phone:phone.international,phones:phone.variants},{cache:"no-store"});
-  return json({state:"verified",configured,automatic:data.automatic,expires:data.expires,events:data.events});
+  return json({state:"verified",configured,pending:data.pending,automatic:data.automatic,expires:data.expires,events:data.events});
  }catch(e){return errorResponse(e,"Status perangkat belum dapat dimuat.");}
 }
