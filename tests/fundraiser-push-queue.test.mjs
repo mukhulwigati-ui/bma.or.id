@@ -132,3 +132,37 @@ test("partial delivery retries only failed device; rejected token is terminal", 
   assert.equal(recorded.get("temporary"), "sent");
   assert.deepEqual(calls, ["first", "temporary", "unregistered", "temporary"]);
 });
+
+import { deviceLinked, deliveryReport } from "../lib/fundraiser/push-queue.ts";
+import { isAuthorized } from "../lib/cron/auth.ts";
+
+test("automatic links do not require expiry and temporary links do", () => {
+  assert.equal(deviceLinked({automatic:true}, start), true);
+  assert.equal(deviceLinked({expiresAt:input.creditedAt}, start), false);
+  assert.equal(deviceLinked({expiresAt:input.creditedAt}, start-1), true);
+  assert.equal(deviceLinked(undefined), false);
+});
+
+test("only header credentials grant cron access", () => {
+  const request = headers => new Request("https://example.org/?secret=test", {headers});
+  assert.equal(isAuthorized(request({}), "test"), false);
+  assert.equal(isAuthorized(request({Authorization:"Bearer test"}), "test"), true);
+  assert.equal(isAuthorized(request({"x-cron-secret":"test"}), "test"), true);
+  assert.equal(isAuthorized(request({Authorization:"Bearer nope"}), "test"), false);
+  assert.equal(isAuthorized(request({}), ""), false);
+});
+
+test("no accepted receipt cannot mark delivery completed", async () => {
+  const f = fixture();
+  assert.equal(await runPushJob(f.job,f.store,async()=>deliveryReport(["skipped","skipped"]),f.clock),"skipped");
+  assert.equal(f.job.invalid,2);
+  assert.equal(f.job.accepted,0);
+  assert.equal(deliveryReport([undefined]).unknown,1);
+});
+
+test("mixed device receipts keep both counts on the job", async () => {
+  const f = fixture();
+  assert.equal(await runPushJob(f.job,f.store,async()=>deliveryReport(["sent","skipped"]),f.clock),"completed");
+  assert.equal(f.job.accepted,1);
+  assert.equal(f.job.invalid,1);
+});

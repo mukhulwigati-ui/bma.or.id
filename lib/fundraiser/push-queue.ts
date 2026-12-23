@@ -9,6 +9,17 @@ export const pushDeliveryId = (donationId: string, deviceId: string) =>
   "pushDelivery." + hash(donationId + ":" + deviceId);
 
 type JobState = "pending" | "sending" | "completed" | "skipped" | "expired";
+export function deviceLinked(doc?: {automatic?: boolean; expiresAt?: string}, now = Date.now()) {
+  return doc?.automatic === true || (!!doc?.expiresAt && Date.parse(doc.expiresAt) > now);
+}
+
+export function deliveryReport(states: unknown[]) {
+  const accepted = states.filter(x => x === "sent").length;
+  const invalid = states.filter(x => x === "skipped").length;
+  return {state: accepted ? "completed" as const : "skipped" as const, accepted, invalid,
+    unknown: states.length - accepted - invalid};
+}
+
 export type PushJob = {
   _id: string;
   _type: "fundraiserPushJob";
@@ -25,9 +36,10 @@ export type PushJob = {
   nextAt: string;
   expiresAt: string;
   finishedAt?: string;
+  accepted?: number; invalid?: number; unknown?: number;
 };
 type JobInput = Pick<PushJob, "donationId" | "fundraiserId" | "userId" | "phone" | "waVersion" | "amount" | "creditedAt">;
-type JobPatch = Partial<Pick<PushJob, "state" | "attempts" | "nextAt" | "finishedAt">>;
+type JobPatch = Partial<Pick<PushJob, "state" | "attempts" | "nextAt" | "finishedAt" | "accepted" | "invalid" | "unknown">>;
 export type PushResult = "completed" | "skipped" | "expired" | "retry" | "ignored";
 
 export function buildPushJob(input: JobInput): PushJob {
@@ -82,7 +94,7 @@ export interface PushJobStore {
 export async function runPushJob(
   job: PushJob | undefined,
   store: PushJobStore,
-  deliver: (claimed: PushJob) => Promise<"completed" | "skipped">,
+  deliver: (claimed: PushJob) => Promise<"completed" | "skipped" | ReturnType<typeof deliveryReport>>,
   clock: () => number = Date.now,
 ): Promise<PushResult> {
   const now = clock();
@@ -100,7 +112,7 @@ export async function runPushJob(
     await finish("expired");
     return "expired";
   }
-  let result: "completed" | "skipped";
+  let result: Awaited<ReturnType<typeof deliver>>;
   try {
     result = await deliver(claimed);
   } catch {
@@ -115,6 +127,10 @@ export async function runPushJob(
       nextAt: new Date(next).toISOString(),
     });
     return "retry";
+  }
+  if (typeof result !== "string") {
+    await store.finish(claimed, {...result, finishedAt: new Date(clock()).toISOString()});
+    return result.state;
   }
   await finish(result);
   return result;
