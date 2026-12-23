@@ -1,5 +1,5 @@
 import { createSign } from "node:crypto";
-import { hash, pushJobId, pushDeliveryId, runPushJob, matchesPushOwner, deliverDevices, type PushOwner, type PushJob, type PushJobStore, type PushResult } from "./push-queue";
+import { deliveryReport, hash, pushJobId, pushDeliveryId, runPushJob, matchesPushOwner, deliverDevices, type PushOwner, type PushJob, type PushJobStore, type PushResult } from "./push-queue";
 export { hash } from "./push-queue";
 import { sanity } from "./server";
 import { normalizePhone } from "./core";
@@ -29,7 +29,7 @@ type Device = {_id: string; token: string; binding?: string};
 type SettledDonation = {status?: string; paymentVerified?: boolean; fundraiserCreditedAt?: string; fundraiserId?: string; fundraiserPhone?: string; amount?: number};
 class UnregisteredDevice extends Error {}
 
-async function deliverJob(job: PushJob): Promise<"completed" | "skipped"> {
+async function deliverJob(job: PushJob): Promise<ReturnType<typeof deliveryReport> | "skipped"> {
  // Recheck every attempt. Never send to a new owner of a recycled phone or
  // a device belonging to a revoked WhatsApp verification.
  const payment = await queueClient.getDocument<SettledDonation>(job.donationId);
@@ -49,9 +49,10 @@ async function deliverJob(job: PushJob): Promise<"completed" | "skipped"> {
  // respected too; the app always gets the same eventId for this donation.
  const keys = devices.map(device => pushDeliveryId(job.donationId, device._id));
  const receipts = await queueClient.getDocuments(keys);
+ const states: unknown[] = receipts.flatMap(r => r ? [r.state] : []);
  const recordedKeys = new Set(receipts.flatMap(receipt => receipt ? [receipt._id] : []));
  const recordedDevices = new Set(devices.filter(device => recordedKeys.has(pushDeliveryId(job.donationId, device._id))).map(device => device._id));
- if (recordedDevices.size === devices.length) return "completed";
+ if (recordedDevices.size === devices.length) return deliveryReport(states);
  const access = await firebaseAccess();
  await deliverDevices(devices, recordedDevices, async device => {
    try {
@@ -64,10 +65,11 @@ async function deliverJob(job: PushJob): Promise<"completed" | "skipped"> {
      return "skipped";
    }
  }, async (device, state) => {
-   await queueClient.createIfNotExists({_id: pushDeliveryId(job.donationId, device._id),
+   const saved = await queueClient.createIfNotExists({_id: pushDeliveryId(job.donationId, device._id),
      _type:"fundraiserPushDelivery", state, createdAt: new Date().toISOString()});
+   states.push(saved.state);
  });
- return "completed";
+ return deliveryReport(states);
 }
 
 export async function notifyFundraiser(donationId: string): Promise<PushResult> {

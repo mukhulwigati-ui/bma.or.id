@@ -1,5 +1,6 @@
 // sanity.config.ts
 
+import PushMonitor from './sanity/components/PushMonitor';
 import React from 'react';
 import {auditPhoneClaim} from './sanity/actions/auditPhoneClaim';
 
@@ -104,6 +105,8 @@ export default defineConfig([
               // ==============================================
 
               ...defaultItems,
+              S.listItem().id('fundraiser-notifications').title('Notifikasi Fundraiser')
+                .child(S.component(PushMonitor).id('push-monitor').title('Notifikasi Fundraiser')),
 
               // ==============================================
               // PEMBATAS

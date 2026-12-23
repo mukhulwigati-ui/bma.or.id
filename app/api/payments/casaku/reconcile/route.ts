@@ -1,7 +1,7 @@
 // app/api/payments/casaku/reconcile/route.ts
 
 import { NextResponse } from "next/server";
-import { timingSafeEqual } from "node:crypto";
+import { isAuthorized } from "@/lib/cron/auth";
 import { retryFundraiserNotifications } from "@/lib/fundraiser/push";
 
 import {
@@ -74,75 +74,6 @@ const DONATION_PROJECTION = `
 // ============================================================================
 // SECURITY
 // ============================================================================
-
-function safeCompare(
-  received: string,
-  expected: string
-): boolean {
-  const receivedBuffer = Buffer.from(
-    received,
-    "utf8"
-  );
-
-  const expectedBuffer = Buffer.from(
-    expected,
-    "utf8"
-  );
-
-  if (
-    receivedBuffer.length !== expectedBuffer.length
-  ) {
-    return false;
-  }
-
-  return timingSafeEqual(
-    receivedBuffer,
-    expectedBuffer
-  );
-}
-
-function isAuthorized(
-  request: Request
-): boolean {
-  const secret =
-    process.env.CRON_SECRET?.trim();
-
-  // Production wajib memiliki CRON_SECRET.
-  if (!secret) {
-    return process.env.NODE_ENV !== "production";
-  }
-
-  const authorization =
-    request.headers.get("authorization")?.trim() ?? "";
-
-  const customSecret =
-    request.headers.get("x-cron-secret")?.trim() ?? "";
-
-  // Mendukung query parameter ?secret=... untuk cron-job.org
-  const url = new URL(request.url);
-  const querySecret = url.searchParams.get("secret")?.trim() ?? "";
-
-  const bearerMatch = authorization.match(
-    /^Bearer\s+(.+)$/i
-  );
-
-  const bearerToken =
-    bearerMatch?.[1]?.trim() ?? "";
-
-  const bearerValid =
-    bearerToken !== "" &&
-    safeCompare(bearerToken, secret);
-
-  const customValid =
-    customSecret !== "" &&
-    safeCompare(customSecret, secret);
-
-  const queryValid =
-    querySecret !== "" &&
-    safeCompare(querySecret, secret);
-
-  return bearerValid || customValid || queryValid;
-}
 
 // ============================================================================
 // RESPONSE
