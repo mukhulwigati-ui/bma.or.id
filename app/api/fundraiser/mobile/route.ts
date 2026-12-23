@@ -25,8 +25,8 @@ const invalid=()=>json({success:false,message:'Sesi tidak berlaku. Silakan masuk
 export async function GET(req:Request){
  // Only expose the commissioning probe during this release window.
  if(new URL(req.url).searchParams.get('check')==='fcm' && Date.now()<Date.parse('2026-12-21T05:15:00Z'))
-   return json({build:35,waVerification:true,updates:true,pushConfigured:configured(),validated:await validateFCM()});
- return json({build:35,waVerification:true,updates:true,pushConfigured:configured()});
+   return json({build:35,waVerification:true,updates:true,pushRetry:true,pushConfigured:configured(),validated:await validateFCM()});
+ return json({build:35,waVerification:true,updates:true,pushRetry:true,pushConfigured:configured()});
 }
 export async function POST(req:Request){
  try{
@@ -102,3 +102,4 @@ export async function POST(req:Request){
    return json({success:false,message:'Pendaftaran belum berhasil. Coba lagi.'},503);
  }
 }
+

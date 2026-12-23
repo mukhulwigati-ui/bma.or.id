@@ -1,28 +1,96 @@
-import { createSign, createHash } from "node:crypto";
+import { createSign } from "node:crypto";
+import { hash, pushJobId, pushDeliveryId, runPushJob, matchesPushOwner, deliverDevices, type PushOwner, type PushJob, type PushJobStore, type PushResult } from "./push-queue";
+export { hash } from "./push-queue";
 import { sanity } from "./server";
 import { normalizePhone } from "./core";
-export const hash = (s:string) => createHash("sha256").update(s).digest("hex");
 export function configured(){
  try{
   const cfg=JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON||'{}');
   return cfg.project_id==='bma-mobile' && !!cfg.private_key && !!cfg.client_email;
  }catch{return false;}
 }
-export async function notifyFundraiser(id:string, phone:string, amount:number) {
- if(!configured())return;
- const owner=await sanity.fetch<{supabaseUserId:string;status:string;waRevoked?:boolean;waVersion?:string}[]>(`*[_type=="fundraiser" && !(_id in path("drafts.**")) && phone in $phones]{supabaseUserId,status,waRevoked,waVersion}`,{phones:normalizePhone(phone).variants},{cache:"no-store"});
- if(owner.length!==1 || owner[0].waRevoked || owner[0].status!=="active" || !owner[0].supabaseUserId) return;
- const devices=await sanity.fetch<{_id:string;token:string;binding?:string}[]>(`*[_type=="fundraiserPushDevice" && _id in path("pushDevice.**") && userId==$uid && phone==$phone && coalesce(waVersion,"")==$version && (automatic==true || expiresAt > now())] | order(_updatedAt desc)[0...10]{_id,token,binding}`,{version:owner[0].waVersion||"",uid:owner[0].supabaseUserId,phone:normalizePhone(phone).international},{cache:"no-store"});
- if(!devices.length)return;
- const access_token=await firebaseAccess();
- const results=await Promise.allSettled(devices.slice(0,10).map(async d=>{
- const key="pushDelivery."+hash(id+":"+d._id);
- try{await sanity.create({_id:key,_type:"fundraiserPushDelivery",createdAt:new Date().toISOString()});}catch(err){if((err as {statusCode?:number})?.statusCode===409)return;throw err;}
- try{
- await send(access_token,{token:d.token,...donation(id,amount,d.binding)});
- }catch(e){await sanity.delete(key);throw e;}
- }));
- if(results.some(r=>r.status==="rejected"))throw new Error("FCM delivery incomplete");
+// All retry metadata lives in separate Sanity documents, not balances.
+const queueClient = sanity.withConfig({ timeout: 5000, maxRetries: 0 });
+const store: PushJobStore = {
+ async claim(job, patch) {
+   try {
+     return await queueClient.patch(job._id).ifRevisionId(job._rev!).set(patch).commit<PushJob>();
+   } catch (error) {
+     if ((error as {statusCode?: number}).statusCode === 409) return null;
+     throw error;
+   }
+ },
+ async finish(job, patch) {
+   await queueClient.patch(job._id).ifRevisionId(job._rev!).set(patch).commit();
+ },
+};
+
+type Device = {_id: string; token: string; binding?: string};
+type SettledDonation = {status?: string; paymentVerified?: boolean; fundraiserCreditedAt?: string; fundraiserId?: string; fundraiserPhone?: string; amount?: number};
+class UnregisteredDevice extends Error {}
+
+async function deliverJob(job: PushJob): Promise<"completed" | "skipped"> {
+ // Recheck every attempt. Never send to a new owner of a recycled phone or
+ // a device belonging to a revoked WhatsApp verification.
+ const payment = await queueClient.getDocument<SettledDonation>(job.donationId);
+ if (!payment || payment.status !== "success" || payment.paymentVerified !== true ||
+     payment.fundraiserCreditedAt !== job.creditedAt || payment.fundraiserId !== job.fundraiserId ||
+     normalizePhone(payment.fundraiserPhone).international !== job.phone || Number(payment.amount) !== job.amount) return "skipped";
+ const owners = await queueClient.fetch<PushOwner[]>(`*[_type=="fundraiser" && !(_id in path("drafts.**")) && phone in $phones][0...2]{_id,supabaseUserId,status,waRevoked,waVersion}`, {phones: normalizePhone(job.phone).variants}, {cache:"no-store"});
+ if (!matchesPushOwner(job, owners)) return "skipped";
+ const devices = await queueClient.fetch<Device[]>(`*[_type=="fundraiserPushDevice" && _id in path("pushDevice.**") &&
+   userId==$uid && phone==$phone && coalesce(waVersion,"")==$version &&
+   dateTime(_createdAt)<=dateTime($creditedAt) && (automatic==true || expiresAt > now())] |
+   order(_updatedAt desc)[0...10]{_id,token,binding}`, {
+     uid: job.userId, phone: job.phone, version: job.waVersion, creditedAt: job.creditedAt,
+   }, {cache:"no-store"});
+ if (!devices.length) return "skipped";
+ // A per-device receipt survives a partial failure. Legacy receipts are
+ // respected too; the app always gets the same eventId for this donation.
+ const keys = devices.map(device => pushDeliveryId(job.donationId, device._id));
+ const receipts = await queueClient.getDocuments(keys);
+ const recordedKeys = new Set(receipts.flatMap(receipt => receipt ? [receipt._id] : []));
+ const recordedDevices = new Set(devices.filter(device => recordedKeys.has(pushDeliveryId(job.donationId, device._id))).map(device => device._id));
+ if (recordedDevices.size === devices.length) return "completed";
+ const access = await firebaseAccess();
+ await deliverDevices(devices, recordedDevices, async device => {
+   try {
+     await send(access, {token: device.token, ...donation(job.donationId, job.amount, device.binding)});
+     return "sent";
+   } catch (error) {
+     if (!(error instanceof UnregisteredDevice)) throw error;
+     // An unregistered FCM token is terminal for this event. Do not delete
+     // the device record: its token may have been refreshed concurrently.
+     return "skipped";
+   }
+ }, async (device, state) => {
+   await queueClient.createIfNotExists({_id: pushDeliveryId(job.donationId, device._id),
+     _type:"fundraiserPushDelivery", state, createdAt: new Date().toISOString()});
+ });
+ return "completed";
+}
+
+export async function notifyFundraiser(donationId: string): Promise<PushResult> {
+ const job = await queueClient.getDocument<PushJob>(pushJobId(donationId));
+ return runPushJob(job, store, deliverJob);
+}
+
+export async function retryFundraiserNotifications(limit = 4) {
+ const summary = {checked: 0, completed: 0, skipped: 0, expired: 0, retry: 0, ignored: 0, errors: 0};
+ try {
+   const jobs = await queueClient.fetch<PushJob[]>(`*[_type=="fundraiserPushJob" &&
+     _id in path("fundraiserPushJob.**") && state in ["pending","sending"] && dateTime(nextAt)<=dateTime($now)] |
+     order(nextAt asc)[0...$limit]`, {now: new Date().toISOString(), limit}, {cache:"no-store"});
+   summary.checked = jobs.length;
+   await Promise.all(jobs.map(async job => {
+     try { summary[await runPushJob(job, store, deliverJob)]++; }
+     catch { summary.errors++; }
+   }));
+ } catch {
+   summary.errors++;
+ }
+ if (summary.errors || summary.retry) console.warn("[FCM] Push retry summary", summary);
+ return summary;
 }
 
 async function firebaseAccess(){
@@ -47,7 +115,11 @@ async function send(access:string,message:object,validateOnly=false){
    method:"POST",headers:{Authorization:"Bearer "+access,"Content-Type":"application/json"},
    body:JSON.stringify({validate_only:validateOnly,message}),signal:AbortSignal.timeout(7000)
  });
- if(!res.ok)throw new Error("FCM delivery failed");
+ if(!res.ok){
+   const body = await res.json().catch(() => null) as {error?: {details?: {errorCode?: string}[]}} | null;
+   if (body?.error?.details?.some(detail => detail.errorCode === "UNREGISTERED")) throw new UnregisteredDevice("FCM token unregistered");
+   throw new Error("FCM delivery failed");
+ }
 }
 
 export async function testSound(token:string){
@@ -70,3 +142,4 @@ export async function validateFCM(){
  }catch{ /* No provider details or secrets in the response. */ }
  return ready;
 }
+
