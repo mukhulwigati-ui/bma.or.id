@@ -2,6 +2,7 @@
  * Native Cloudflare Cron Trigger for BMA's Casaku reconciliation and fundraiser push retries.
  * Standalone Worker name: bma-fundraiser-cron (same account as bma-or-id).
  * Deploy as a JavaScript module, compatibility date 2026-12-17.
+ * Required compatibility flag: fetch_redirect_error (fail closed on redirects).
  * Bind service BMA -> bma-or-id and secret_text CRON_SECRET -> same secure value
  * as CRON_SECRET on bma-or-id. Never commit or log either secret.
  * Schedule: * * * * * (UTC). Disable workers.dev and preview URLs; no routes.
