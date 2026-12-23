@@ -185,6 +185,7 @@ export default function NotifikasiPage() {
 
 type PartnerData={
   state:'verified'|'inactive'|'verify'|'profile'|'error';
+  pending?:boolean;
   automatic?:number;
   configured?:boolean;
   expires?:string[];
@@ -235,9 +236,9 @@ function Partner({owner}:{owner:string}){
     if(!owner)return;
     const refresh=()=>{if(!document.hidden)setRevision(n=>n+1);};
     document.addEventListener('visibilitychange',refresh);
-    const timer=window.setInterval(refresh,data?.state==='verify'?30000:180000);
+    const timer=window.setInterval(refresh,data?.pending?10000:data?.state==='verify'?30000:180000);
     return ()=>{window.clearInterval(timer);document.removeEventListener('visibilitychange',refresh);};
-  },[owner,data?.state]);
+  },[owner,data?.state,data?.pending]);
   const verified=data?.state==='verified';
   const dates=data?.expires||[];
   const events=data?.events||[];
@@ -247,7 +248,8 @@ function Partner({owner}:{owner:string}){
     data.state==='inactive'?'Periksa status akun di Fundraiser Center. Akun harus aktif dan terhubung ke nomor Anda.':
     data.state==='verify'?'Verifikasi nomor WhatsApp fundraiser melalui admin BMA.':
     data.automatic?data.automatic+' perangkat terdaftar otomatis tanpa perpanjangan mingguan.':
-    dates.length?dates.length+' pendaftaran perangkat belum kedaluwarsa.':'Belum ada pendaftaran perangkat yang aktif.';
+    data.pending?'Login diterima. Pendaftaran HP belum selesai. Kembali ke layar login dan ketuk “Kembali ke aplikasi BMA” sebelum sesi tiga menit berakhir.':
+    dates.length?dates.length+' pendaftaran perangkat belum kedaluwarsa.':'HP belum terdaftar. Mulai dari menu Mitra di aplikasi BMA Android.';
   return <section className="space-y-4 py-4">
     <div className="rounded-2xl bg-gradient-to-br from-[#074533] to-[#087763] p-4 text-white">
       <div className="flex items-center gap-2"><Smartphone size={20}/><h2 className="flex-1 font-bold">Notifikasi fundraiser</h2>
@@ -265,9 +267,10 @@ function Partner({owner}:{owner:string}){
     <details open={!verified||!data?.automatic} className="group rounded-2xl border border-slate-200 px-4">
       <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between text-[15px] font-bold">Cara mengaktifkan di Android<ChevronRight className="group-open:rotate-90" size={18}/></summary>
       <ol className="list-decimal space-y-2 pl-5 text-[15px] leading-relaxed text-slate-700">
-        <li>Di BMA Android build 35 atau lebih baru, buka <strong>Mitra</strong> lalu masuk dengan akun fundraiser terverifikasi.</li>
+        <li>Halaman web ini hanya menampilkan status. Tutup tab dengan tombol X jika ada, lalu buka aplikasi BMA Android versi 0.12.0 (build 35) atau lebih baru.</li>
+        <li>Di baris bawah aplikasi, ketuk <strong>Mitra</strong> di antara Ibadah dan Akun. Jika muncul pilihan, ketuk <strong>Aktifkan notifikasi</strong> atau <strong>Masuk sebagai mitra</strong>. Masuk dengan akun fundraiser yang sama.</li>
         <li>Izinkan notifikasi Android. Jika browser tidak kembali otomatis, ketuk <strong>Kembali ke aplikasi BMA</strong>.</li>
-        <li>Suara donasi aktif otomatis. Anda dapat mematikannya di menu Mitra. Periksa volume notifikasi dan mode Jangan Ganggu.</li>
+        <li>Setelah terdaftar, kembali ke halaman ini dan ketuk <strong>Uji suara di HP</strong>. Suara donasi aktif otomatis. Anda dapat mematikannya di menu Mitra. Periksa volume notifikasi dan mode Jangan Ganggu.</li>
       </ol>
       <p className="my-4 text-sm leading-relaxed text-slate-600">Status perangkat tidak menunjukkan izin suara di HP. Versi lama masih menggunakan kode sementara. Perbarui aplikasi untuk beralih ke login otomatis.</p>
     </details>
