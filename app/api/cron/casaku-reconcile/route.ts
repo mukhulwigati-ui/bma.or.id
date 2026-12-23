@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { reconcilePendingCasakuDonations } from "@/lib/payments/casaku-settlement";
+import { retryFundraiserNotifications } from "@/lib/fundraiser/push";
 
 // ============================================================================
 // NEXT.JS CONFIG
@@ -74,6 +75,8 @@ export async function GET(request: NextRequest) {
     // 2. Periksa transaksi pending Casaku
     // --------------------------------------------------------
 
+    // Process existing notification jobs first so pending payments cannot starve them.
+    const pushRetry = await retryFundraiserNotifications();
     const result = await reconcilePendingCasakuDonations(
       BATCH_LIMIT
     );
@@ -107,6 +110,7 @@ export async function GET(request: NextRequest) {
           errors: result.errors,
         },
         results: result.results || [],
+        pushRetry,
       },
       {
         status: 200,

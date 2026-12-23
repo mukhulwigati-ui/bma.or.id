@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { buildPushJob } from "../fundraiser/push-queue";
+import { normalizePhone as normalizeFundraiserPhone } from "../fundraiser/core";
 import { createClient } from "@sanity/client";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 
@@ -120,6 +122,9 @@ interface FundraiserDocument {
 
   phone?: string;
   status?: string;
+  supabaseUserId?: string;
+  waVersion?: string;
+  waRevoked?: boolean;
 
   fundraiserType?: string;
   commissionRate?: number;
@@ -1443,6 +1448,9 @@ async function creditFundraiser(
 
         phone,
         status,
+        supabaseUserId,
+        waVersion,
+        waRevoked,
 
         fundraiserType,
         commissionRate,
@@ -1535,10 +1543,22 @@ async function creditFundraiser(
   );
 
   const creditedAt = new Date().toISOString();
+  const phone = normalizeFundraiserPhone(current.fundraiserPhone);
+  const creditTransaction = paymentSanityClient.transaction();
+  // Record the job atomically with the credit. A failed notification cannot
+  // roll back a payment, nor can a restart lose a successfully committed job.
+  if (current.paymentVerified === true && phone.valid &&
+      fundraiser.supabaseUserId && fundraiser.status === "active" &&
+      !fundraiser.waRevoked && !fundraiser._id.startsWith("drafts.")) {
+    creditTransaction.createIfNotExists(buildPushJob({
+      donationId: current._id, fundraiserId: fundraiser._id,
+      userId: fundraiser.supabaseUserId, phone: phone.international,
+      waVersion: fundraiser.waVersion || "", amount: donationAmount, creditedAt,
+    }));
+  }
 
   try {
-    await paymentSanityClient
-      .transaction()
+    await creditTransaction
       .patch(fundraiser._id, (patch) =>
         patch
           .setIfMissing({
@@ -1637,7 +1657,12 @@ export async function ensureDonationCredits(
 
   const fundraiserResult = await creditFundraiser(current);
   if (fundraiserResult.credited && current.paymentVerified && current.fundraiserPhone) {
-    try { const { notifyFundraiser } = await import("../fundraiser/push"); await notifyFundraiser(current._id,current.fundraiserPhone,getDonationAmount(current)); } catch { console.warn("[FCM] Notification failed"); }
+    try {
+      const { notifyFundraiser } = await import("../fundraiser/push");
+      await notifyFundraiser(current._id);
+    } catch {
+      console.warn("[FCM] Immediate notification failed; queue will retry");
+    }
   }
 
 
@@ -1916,3 +1941,4 @@ export async function reconcilePendingCasakuDonations(
     results,
   };
 }
+

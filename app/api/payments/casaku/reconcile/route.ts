@@ -2,6 +2,7 @@
 
 import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
+import { retryFundraiserNotifications } from "@/lib/fundraiser/push";
 
 import {
   paymentSanityClient,
@@ -522,6 +523,7 @@ async function handleReconciliation(
     };
 
     let skippedDueToTime = 0;
+    const pushRetry = await retryFundraiserNotifications();
 
     // ======================================================================
     // 4. PENDING TRANSACTIONS
@@ -603,6 +605,7 @@ async function handleReconciliation(
       errors: stats.errorDetails.slice(0, 10),
 
       skippedDueToTime,
+      pushRetry,
 
       durationMs,
 
