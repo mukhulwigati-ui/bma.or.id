@@ -70,12 +70,14 @@ export function normalizeCommissionRate(input?: unknown): number {
  *   lainnya                -> commissionRate di dokumen (default 10%)
  */
 export function resolveCommissionRate(
-  fundraiser?: { fundraiserType?: string; commissionRate?: unknown } | null
+  fundraiser?: { fundraiserType?: string; commissionRate?: unknown; feePercentage?: unknown } | null
 ): number {
+  const rate = fundraiser?.commissionRate ?? fundraiser?.feePercentage;
+  if (rate === 0 || (typeof rate === "string" && /^0+(\.0+)?$/.test(rate.trim()))) return 0;
   if (String(fundraiser?.fundraiserType ?? "").trim().toLowerCase() === "bma") {
     return BMA_COMMISSION_PERCENT / 100;
   }
-  return normalizeCommissionRate(fundraiser?.commissionRate);
+  return normalizeCommissionRate(rate);
 }
 
 export function parseAmount(input: unknown): number | null {
@@ -130,8 +132,32 @@ export function uniqueDonations<T extends { key?: string; _id?: string }>(rows: 
  * feePaid = pembayaran LAMA yang tidak punya dokumen penarikan.
  * Karena itu dijumlahkan dengan penarikan berstatus paid/completed.
  */
+export type CommissionRow = {
+  _id?: string; key?: string; amount?: number | string; status?: string;
+  fundraiserId?: string; paymentVerified?: boolean; fundraiserCreditedAt?: string;
+  fundraiserFeeAmount?: number; fundraiserFeePercentage?: number;
+};
+
+// Only the saved fee or the percentage recorded at credit time may fund a payout.
+export function recordedFee(row: CommissionRow, owner?: string): number | null {
+  const amount = Number(row.amount);
+  if (!owner || row.fundraiserId !== owner || !SUCCESS_STATUSES.includes(row.status ?? "") ||
+      row.paymentVerified !== true || !row.fundraiserCreditedAt ||
+      !Number.isFinite(Date.parse(row.fundraiserCreditedAt)) ||
+      !Number.isSafeInteger(amount) || amount <= 0) return null;
+  const rate = row.fundraiserFeePercentage;
+  const fee = row.fundraiserFeeAmount ?? (typeof rate === "number" && rate >= 0 && rate <= 100
+    ? Math.round(amount * (rate / 100)) : NaN);
+  return Number.isSafeInteger(fee) && fee >= 0 && fee <= amount ? fee : null;
+}
+
+export function creditedDonations<T extends CommissionRow>(rows: T[], owner?: string) {
+  return uniqueDonations(rows.filter(row => recordedFee(row, owner) !== null));
+}
+
 export function computeBalances(input: {
-  donations: { amount?: number | string }[];
+  fundraiserId?: string;
+  donations: CommissionRow[];
   withdrawals: WithdrawalRow[];
   commissionRate: number;
   feePaid?: number;
@@ -141,8 +167,9 @@ export function computeBalances(input: {
     return Number.isFinite(n) && n > 0 ? n : 0;
   };
 
-  const totalEarnings = input.donations.reduce((s, d) => s + positive(d.amount), 0);
-  const totalCommission = Math.round(totalEarnings * input.commissionRate);
+  const credits = creditedDonations(input.donations, input.fundraiserId);
+  const totalEarnings = credits.reduce((s, d) => s + positive(d.amount), 0);
+  const totalCommission = credits.reduce((sum, row) => sum + recordedFee(row, input.fundraiserId)!, 0);
 
   let paid = 0;
   let pendingWithdrawal = 0;
@@ -162,7 +189,7 @@ export function computeBalances(input: {
 
   return {
     totalEarnings,
-    donationCount: input.donations.length,
+    donationCount: credits.length,
     commissionRate: input.commissionRate,
     totalCommission,
     totalWithdrawn,

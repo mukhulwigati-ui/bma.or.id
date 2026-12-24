@@ -156,17 +156,17 @@ async function getPendingTransactions(): Promise<
   >(
     `*[
       _type == "donationTransaction" &&
-      status == "pending" &&
+      status == "pending" && !(_id in path("drafts.**")) &&
       (
         lower(paymentProvider) == "casaku" ||
         lower(gateway) == "casaku"
       ) &&
       (
-        defined(casakuTransactionId) ||
-        defined(transactionId)
+        length(casakuTransactionId)>0 ||
+        length(transactionId)>0
       )
     ]
-    | order(_createdAt asc)
+    | order(coalesce(lastCasakuCheckAt, _createdAt) asc, _id asc)
     [0...$limit] {
       ${DONATION_PROJECTION}
     }`,

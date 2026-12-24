@@ -1,3 +1,4 @@
+import CommissionAudit from './sanity/components/CommissionAudit';
 // sanity.config.ts
 
 import PushMonitor from './sanity/components/PushMonitor';
@@ -105,6 +106,8 @@ export default defineConfig([
               // ==============================================
 
               ...defaultItems,
+              S.listItem().id('commission-audit').title('Audit komisi')
+                .child(S.component(CommissionAudit).id('commission-audit-panel').title('Audit komisi')),
               S.listItem().id('fundraiser-notifications').title('Notifikasi Fundraiser')
                 .child(S.component(PushMonitor).id('push-monitor').title('Notifikasi Fundraiser')),
 

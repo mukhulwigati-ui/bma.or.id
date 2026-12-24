@@ -507,7 +507,7 @@ export default function ReferralPage() {
 
   // Mendukung API baru; fallback ke 10% bila API lama.
   const totalCommission = Number(
-    stats?.totalCommission ?? Math.round(totalEarnings * commissionRate)
+    stats?.totalCommission ?? 0
   );
 
   // Mendukung feePaid lama.
@@ -1387,8 +1387,7 @@ export default function ReferralPage() {
               <p className="text-[10px] leading-relaxed text-slate-400">
                 Komisi
                 {hasRate ? ` ${Math.round(commissionRate * 100)}%` : ""}{" "}
-                dihitung dari donasi sukses yang masuk melalui tautan
-                fundraiser Anda.
+                berlaku untuk kredit baru. Saldo mengikuti komisi yang tercatat saat setiap donasi dikreditkan.
               </p>
             </div>
           </>

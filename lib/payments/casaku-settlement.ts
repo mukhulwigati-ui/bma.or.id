@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { buildPushJob } from "../fundraiser/push-queue";
-import { normalizePhone as normalizeFundraiserPhone } from "../fundraiser/core";
+import { resolveCommissionRate, normalizePhone as normalizeFundraiserPhone } from "../fundraiser/core";
 import { createClient } from "@sanity/client";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 
@@ -159,8 +159,6 @@ export interface CreditResult {
 // ============================================================================
 
 // Tim BMA mendapat 20%, fundraiser non-BMA (freelancer) 10%.
-const FEE_PERCENTAGE_BMA = 20;
-const FEE_PERCENTAGE_FREELANCE = 10;
 
 // ============================================================================
 // HELPERS
@@ -1402,6 +1400,7 @@ async function creditFundraiser(
     );
   }
 
+  if (current.paymentVerified !== true) return {credited:false, reason:"payment_not_verified"};
   if (current.fundraiserCreditedAt) {
     return {
       credited: false,
@@ -1436,7 +1435,7 @@ async function creditFundraiser(
   const fundraiser =
     await paymentSanityClient.fetch<FundraiserDocument | null>(
       `*[
-        _type == "fundraiser" &&
+        _type == "fundraiser" && !(_id in path("drafts.**")) &&
         (
           phone == $phone0 ||
           phone == $phone62 ||
@@ -1522,22 +1521,7 @@ async function creditFundraiser(
     30
   ).toLowerCase();
 
-  let feePercentage = FEE_PERCENTAGE_FREELANCE;
-
-  if (fundraiserType === "bma") {
-    feePercentage = FEE_PERCENTAGE_BMA;
-  } else {
-    const rawRate = Number(
-      fundraiser.commissionRate ?? fundraiser.feePercentage
-    );
-
-    if (Number.isFinite(rawRate) && rawRate > 0) {
-      // Mendukung persen (10) maupun desimal lama (0.1).
-      feePercentage =
-        rawRate >= 1 ? Math.min(100, rawRate) : rawRate * 100;
-    }
-  }
-
+  const feePercentage = Number((resolveCommissionRate(fundraiser) * 100).toFixed(8));
   const feeAmount = Math.round(
     donationAmount * (feePercentage / 100)
   );
@@ -1712,6 +1696,19 @@ export async function verifyAndSyncCasakuTransaction(
     };
   }
 
+  // Rotate even if the gateway fails or times out. Never touch historical success rows.
+  try {
+    await paymentSanityClient
+      .patch(transaction._id)
+      .ifRevisionId(requireRevision(transaction))
+      .set({
+        lastCasakuCheckAt: new Date().toISOString(),
+      })
+      .commit();
+  } catch {
+    // Abaikan error patch timestamp
+  }
+
   const checkResult = await checkCasakuTransaction(
     casakuTransactionId
   );
@@ -1724,18 +1721,6 @@ export async function verifyAndSyncCasakuTransaction(
     storedAmounts: getAcceptablePaymentAmounts(transaction),
     bmaStatus: currentStatus,
   });
-
-  try {
-    await paymentSanityClient
-      .patch(transaction._id)
-      .ifRevisionId(requireRevision(transaction))
-      .set({
-        lastCasakuCheckAt: new Date().toISOString(),
-      })
-      .commit();
-  } catch {
-    // Abaikan error patch timestamp
-  }
 
   if (checkResult.status === "paid" || checkResult.status === "success") {
     await markTransactionSuccess(transaction, checkResult);
@@ -1857,13 +1842,13 @@ export async function reconcilePendingCasakuDonations(
       `*[
         _type == "donationTransaction" &&
         (
-          paymentProvider == "casaku" ||
-          gateway == "casaku"
+          lower(paymentProvider) == "casaku" ||
+          lower(gateway) == "casaku"
         ) &&
         status == "pending" &&
-        defined(casakuTransactionId) &&
-        casakuTransactionId != ""
-      ][0...$limit]{
+        (length(casakuTransactionId)>0 || length(transactionId)>0) &&
+        !(_id in path("drafts.**"))
+      ] | order(coalesce(lastCasakuCheckAt, _createdAt) asc, _id asc)[0...$limit]{
         ${DONATION_PROJECTION}
       }`,
       { limit }
@@ -1882,7 +1867,9 @@ export async function reconcilePendingCasakuDonations(
   let failed = 0;
   let errors = 0;
 
+  const deadline = Date.now() + 43_000;
   for (const tx of pendingTransactions) {
+    if (Date.now() >= deadline) break;
     checked++;
     const txnId = getCasakuTransactionId(tx);
 
