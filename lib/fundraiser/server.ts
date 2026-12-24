@@ -8,7 +8,7 @@ import {
   ACCOUNT_NAME_KEYS, ACCOUNT_NUMBER_KEYS, BANK_KEYS, DEFAULT_COMMISSION_PERCENT,
   DONATION_TYPES, NAME_KEYS, PHONE_KEYS, SUCCESS_STATUSES,
   computeBalances, normalizeCommissionRate, resolveCommissionRate, normalizePhone, pickNumber, pickString,
-  uniqueDonations, isBlockedStatus,
+  creditedDonations, type CommissionRow, isBlockedStatus,
 } from "./core";
 import { isReferralCode, readReferral, referralBase } from "../referral";
 
@@ -118,6 +118,7 @@ export type Fundraiser = {
   status?: string;
   feePaid?: number;
   commissionRate?: number;
+  feePercentage?: number;
   fundraiserType?: string;
   bankName?: string;
   accountName?: string;
@@ -141,7 +142,7 @@ export async function resolveOwnership(account: Account) {
   const docs = await sanity.fetch<Fundraiser[]>(
     `*[_type == "fundraiser" && !(_id in path("drafts.**")) &&
        (supabaseUserId == $userId || phone in $phones)] | order(_createdAt asc) {
-      _id, supabaseUserId, name, phone, status, feePaid, commissionRate, fundraiserType,
+      _id, supabaseUserId, name, phone, status, feePaid, commissionRate, feePercentage, fundraiserType,
       bankName, accountName, accountNumber, verifiedPhone, waRevoked, waVersion, referralCode
     }`,
     { userId: account.user.id, phones: account.phone.variants }
@@ -276,7 +277,7 @@ export async function syncFundraiser(account: Account) {
   };
 }
 
-type Donation = { _id: string; key?: string; amount?: number };
+type Donation = CommissionRow & { _id: string; key?: string; amount?: number };
 type Withdrawal = {
   _id: string; amount?: number; status?: string; requestedAt?: string; processedAt?: string;
   paidAt?: string; bankName?: string; accountName?: string; accountNumber?: string;
@@ -288,8 +289,9 @@ export async function getFinance(account: Account, ownership: Ownership) {
   const data = await sanity.fetch<{ donations: Donation[]; withdrawals: Withdrawal[] }>(
     `{
       "donations": *[_type in $types && !(_id in path("drafts.**")) &&
-        status in $success && fundraiserPhone in $phones] | order(_createdAt desc) {
-        _id, amount, "key": coalesce(orderId, order_id, _id)
+        status in $success && fundraiserId == $fundraiserId && paymentVerified == true && defined(fundraiserCreditedAt)] | order(_createdAt desc) {
+        _id, amount, status, fundraiserId, paymentVerified, fundraiserCreditedAt,
+        fundraiserFeeAmount, fundraiserFeePercentage, "key": coalesce(orderId, order_id, _id)
       },
       "withdrawals": *[_type == "fundraiserWithdrawal" && !(_id in path("drafts.**")) && (
         userId == $userId || fundraiserPhone in $phones || phone in $phones ||
@@ -309,7 +311,7 @@ export async function getFinance(account: Account, ownership: Ownership) {
     }
   );
 
-  const donations = uniqueDonations(data.donations ?? []);
+  const donations = creditedDonations(data.donations ?? [], ownership.fundraiser?._id);
   const withdrawals = data.withdrawals ?? [];
 
   // Tarif hanya dari dokumen yang dikelola admin, bukan dari profil pengguna.
@@ -318,6 +320,6 @@ export async function getFinance(account: Account, ownership: Ownership) {
   return {
     donations,
     withdrawals,
-    balances: computeBalances({ donations, withdrawals, commissionRate, feePaid: ownership.feePaid }),
+    balances: computeBalances({ fundraiserId: ownership.fundraiser?._id, donations, withdrawals, commissionRate, feePaid: ownership.feePaid }),
   };
 }
