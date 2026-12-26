@@ -19,12 +19,13 @@ export default function BantuanPage() {
         className="mt-4 flex items-center justify-center gap-2 rounded-xl bg-[#087b65] px-2 py-3 font-bold text-white hover:bg-[#05624f]">
         <MessageCircle size={20}/> Chat via WhatsApp
       </a>
-      <a href="mailto:support@bma.or.id" className="mt-2 flex min-h-11 items-center justify-center gap-2 text-[15px] font-semibold text-[#076852]">
-        <Mail size={18}/> support@bma.or.id
+      <a href="mailto:arissuharyanto0@gmail.com" className="mt-2 flex min-h-11 items-center justify-center gap-2 text-[15px] font-semibold text-[#076852]">
+        <Mail size={18}/> arissuharyanto0@gmail.com
       </a>
     </section>
     <nav aria-label="Informasi BMA" className="mt-3 divide-y divide-stone-100 px-5">
       <Link href="/tentang-kami" className="flex items-center justify-between py-3">Tentang BMA <ChevronRight size={18}/></Link>
+      <Link href="/hapus-akun" className="flex items-center justify-between py-3">Hapus akun BMA <ChevronRight size={18}/></Link>
       <Link href="/akun" className="flex items-center justify-between py-3">Kembali ke Akun <ChevronRight size={18}/></Link>
     </nav>
   </main>;

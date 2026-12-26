@@ -29,7 +29,9 @@ const sections = [
     <dl className="space-y-3">
       <div><dt className="font-semibold text-[#183e32]">Identitas Pengguna</dt><dd>Nama lengkap, nama tampilan, atau pilihan identitas anonim seperti Hamba Allah.</dd></div>
       <div><dt className="font-semibold text-[#183e32]">Informasi Kontak</dt><dd>Nomor WhatsApp, alamat email, atau data kontak lain yang digunakan untuk komunikasi dan kebutuhan layanan.</dd></div>
-      <div><dt className="font-semibold text-[#183e32]">Data Aktivitas & Transaksi</dt><dd>Detail transaksi, waktu transaksi, status pembayaran, program yang didukung, serta aktivitas terkait layanan digital.</dd></div>
+      <div><dt className="font-semibold text-[#183e32]">Data Aktivitas & Transaksi</dt><dd>Detail transaksi, waktu transaksi, status pembayaran, program yang didukung, serta aktivitas terkait layanan digital. Bagi mitra yang mengisi data pencairan, informasi rekening yang dimasukkan juga diproses untuk pelayanan pencairan.</dd></div>
+      <div><dt className="font-semibold text-[#183e32]">Perangkat dan Preferensi BMA Mobile</dt><dd>Firebase Cloud Messaging menggunakan pengenal instalasi aplikasi dan token notifikasi untuk layanan pemberitahuan. Saat mitra menghubungkan perangkat, data perangkat dikaitkan dengan akun mitra untuk pemberitahuan donasi. Pengaturan adzan, tasbih, dan preferensi penggunaan native tersimpan di perangkat; kota dan tanggal yang dipilih dikirim saat meminta jadwal sholat.</dd></div>
+      <div><dt className="font-semibold text-[#183e32]">Analitik layanan web</dt><dd>Data kunjungan halaman dan aktivitas rujukan dapat dicatat untuk statistik penggunaan dan pengelolaan layanan BMA.</dd></div>
     </dl>
   </> },
   { id: 'penggunaan', title: 'Penggunaan Informasi', content: <>
@@ -53,7 +55,7 @@ const sections = [
     <p>Dalam menjalankan layanan, data tertentu dapat diproses oleh penyedia layanan teknologi yang diperlukan, seperti sistem pembayaran, penyimpanan data, autentikasi, atau layanan infrastruktur digital, sepanjang diperlukan untuk penyelenggaraan layanan.</p>
   </> },
   { id: 'hak-pengguna', title: 'Hak Pengguna', content: <>
-    <p>Pengguna dapat menghubungi kami untuk meminta informasi, memperbarui data, memperbaiki informasi yang tidak tepat, atau mengajukan permintaan penghapusan data sesuai ketentuan dan kebutuhan administratif yang berlaku.</p>
+    <p>Pengguna dapat menghubungi kami untuk meminta informasi, memperbarui data, atau memperbaiki informasi yang tidak tepat. Pemilik akun dapat mengajukan penutupan akun BMA Mobile dan penghapusan data pribadi terkait melalui <Link href="/hapus-akun" className="font-semibold text-[#076852] underline">halaman Hapus Akun BMA</Link>. Admin memproses permintaan terverifikasi paling lambat 30 hari kalender setelah verifikasi dan mengirim konfirmasi. Catatan transaksi yang wajib disimpan menurut hukum dipertahankan hanya selama diwajibkan oleh hukum.</p>
   </> },
 ];
 
@@ -63,7 +65,7 @@ export default function KebijakanPrivasiPage() {
       <div className="bg-gradient-to-b from-[#e2f6ee] to-white px-5 pt-6">
         <ShieldCheck size={34} className="mb-3 text-[#087b65]" aria-hidden="true"/>
         <h1 className="text-[25px] font-bold tracking-tight">Kebijakan Privasi</h1>
-        <p className="mt-1 text-[15px] text-slate-600">Diperbarui <time dateTime="2026-08">Agustus 2026</time></p>
+        <p className="mt-1 text-[15px] text-slate-600">Diperbarui <time dateTime="2026-12">Desember 2026</time></p>
         <PrintPolicy/>
       </div>
       <nav id="daftar-isi" aria-label="Daftar isi" className="mx-5 mt-4 scroll-mt-20 rounded-2xl border border-[#d8e9df] px-4 py-3 print:hidden">
@@ -78,7 +80,7 @@ export default function KebijakanPrivasiPage() {
       </nav>
       <div className="divide-y divide-stone-100 px-5 text-[16px] leading-7 text-slate-700">
         <div className="space-y-3 py-6">
-          <p>Baitul Maal Al Muttaqin melalui bma.or.id berkomitmen menjaga setiap informasi pribadi yang dipercayakan kepada kami. Kebijakan ini menjelaskan cara kami mengumpulkan, menggunakan, menyimpan, dan melindungi data saat Anda menggunakan layanan digital kami.</p>
+          <p>Baitul Maal Al Muttaqin melalui aplikasi BMA Mobile dan bma.or.id berkomitmen menjaga setiap informasi pribadi yang dipercayakan kepada kami. Kebijakan ini menjelaskan cara kami mengumpulkan, menggunakan, menyimpan, dan melindungi data saat Anda menggunakan layanan digital kami.</p>
           <p>Pengelolaan data dilakukan untuk menunjang pelayanan, pencatatan transaksi, komunikasi, keamanan sistem, dan peningkatan kualitas layanan kepada para donatur serta pengguna.</p>
         </div>
         {sections.map(({id,title,content},i)=>
@@ -95,8 +97,8 @@ export default function KebijakanPrivasiPage() {
       <section className="mx-5 rounded-2xl bg-[#edf8f3] p-4 print:break-inside-avoid">
         <h2 className="text-lg font-bold">Pertanyaan tentang privasi?</h2>
         <p className="mt-2 text-[15px] leading-relaxed text-slate-700">Jika Anda memiliki pertanyaan mengenai pengelolaan data pribadi atau layanan digital Baitul Maal Al Muttaqin, silakan hubungi tim kami.</p>
-        <a href="mailto:support@bma.or.id?subject=Privasi%20data%20BMA" className="mt-2 flex min-h-11 items-center gap-2 font-semibold text-[#076852]">
-          <Mail size={18}/> support@bma.or.id
+        <a href="mailto:arissuharyanto0@gmail.com?subject=Privasi%20data%20BMA" className="mt-2 flex min-h-11 items-center gap-2 font-semibold text-[#076852]">
+          <Mail size={18}/> arissuharyanto0@gmail.com
         </a>
         <Link href="/kontak" className="mt-2 flex justify-center rounded-xl bg-[#087b65] py-3 font-bold text-white print:hidden">Hubungi tim BMA</Link>
       </section>

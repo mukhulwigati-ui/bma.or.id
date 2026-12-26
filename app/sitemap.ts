@@ -140,6 +140,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     },
 
     {
+      url: `${BASE_URL}/hapus-akun`,
+      changeFrequency: 'yearly',
+      priority: 0.4,
+    },
+
+    {
       url: `${BASE_URL}/syarat-ketentuan`,
       changeFrequency: 'yearly',
       priority: 0.4,
