@@ -7,6 +7,7 @@ const links = [
   {icon:Mail,label:'Kontak kami',href:'/kontak'},
   {icon:FileText,label:'Syarat dan ketentuan',href:'/syarat-ketentuan'},
   {icon:ShieldCheck,label:'Kebijakan privasi',href:'/kebijakan-privasi'},
+  {icon:ShieldCheck,label:'Hapus akun BMA',href:'/hapus-akun'},
   {icon:CircleHelp,label:'Bantuan dan tanya jawab',href:'/bantuan'},
 ];
 
