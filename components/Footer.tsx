@@ -13,6 +13,9 @@ export default function Footer() {
         <Link href="/syarat-ketentuan" className="hover:text-sky-600 transition-colors">
           Syarat layanan
         </Link>
+        <Link href="/hapus-akun" className="hover:text-sky-600 transition-colors">
+          Hapus akun
+        </Link>
         <Link href="/bantuan" className="hover:text-sky-600 transition-colors">
           Bantuan
         </Link>
