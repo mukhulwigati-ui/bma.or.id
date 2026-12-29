@@ -4,6 +4,7 @@ import CommissionAudit from './sanity/components/CommissionAudit';
 import PushMonitor from './sanity/components/PushMonitor';
 import React from 'react';
 import {auditPhoneClaim} from './sanity/actions/auditPhoneClaim';
+import {guardSensitiveStudioActions} from './lib/sanity-studio-publish-guard';
 
 import {
   defineConfig,
@@ -332,8 +333,7 @@ export default defineConfig([
 
     document: {
       actions: (actions, context) => context.schemaType === 'fundraiserPhoneClaim' ? [auditPhoneClaim] :
-        ['donationTransaction','fundraiser','fundraiserWithdrawal'].includes(context.schemaType)
-          ? actions.filter(action=>action.action!=='duplicate') : actions,
+        guardSensitiveStudioActions(actions,context),
       // Sensitive records must originate from controlled server paths, not
       // Studio's root-ID generator or duplicate action.
       newDocumentOptions: options => options.filter(option=>!['fundraiserPhoneClaim','donationTransaction','fundraiser','fundraiserWithdrawal'].includes(option.templateId)),
