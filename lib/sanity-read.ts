@@ -1,11 +1,12 @@
 import 'server-only';
 import { clientPublik, clientServer } from './sanity';
 export { urlFor } from './sanity';
-const token = process.env.SANITY_API_READ_TOKEN?.trim();
-export const readPublished = clientPublik.withConfig({token, useCdn: false});
-export const readRealtime = clientServer.withConfig({token, useCdn: false});
+// These are intentionally anonymous public/legacy readers, even when the
+// dedicated server Viewer credential is provisioned. Migrate the private
+// payment/aggregate consumers to privatePublishedReader before moving data.
+export const readPublished = clientPublik.withConfig({token:undefined, useCdn:false});
+export const readRealtime = clientServer.withConfig({token:undefined, useCdn:false});
 
-// The existing reader exports retain public-dataset compatibility during staging.
 // Private canonical access must be explicit and fail closed; never fall back to
 // an anonymous or write/admin token when a private record is required.
 import { canonicalIdentityQuery, requireViewerToken, selectCanonicalIdentity, validateIdentityLookup, type CanonicalIdentity } from './sanity-storage-compat';

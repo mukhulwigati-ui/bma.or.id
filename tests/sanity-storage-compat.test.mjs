@@ -47,3 +47,15 @@ test('public API exposes aggregates and editorial data but not ledger rows or un
   assert.deepEqual(publicProgramsPayload({success:true,data:[source],extraSecret:'synthetic'}),{success:true,source:'Baitul Maal Al Muttaqin',count:1,data:[out]});
   assert.throws(()=>publicProgramsPayload({success:false,data:[source]}));
 });
+
+test('nested editorial DTO does not serialize arbitrary objects, reference payloads or donor fields',()=>{
+  const content=[{_type:'block',_key:'one',children:[{_type:'span',text:'Public editorial',marks:[],donorEmail:'synthetic-private'}],markDefs:[{_type:'link',href:'https://example.invalid',_key:'link',extraPrivate:'synthetic-private'},{_type:'reference',_ref:'synthetic-private'}],extraPrivate:'synthetic-private'},
+    {_type:'image',asset:{_ref:'not-an-image-id',donorName:'synthetic-private'}},
+    {_type:'image',asset:{_ref:'image-example-1200x800-jpg',donorName:'synthetic-private'}}];
+  const out=publicProgramDTO({slug:'sample',image:{phone:'synthetic-private'},description:content,reports:[{title:'Public report',content,donorName:'synthetic-private'}]});
+  assert(!JSON.stringify(out).includes('synthetic-private'));
+  assert(JSON.stringify(out).includes('Public editorial'));
+  assert(JSON.stringify(out).includes('image-example-1200x800-jpg'));
+  assert.equal(out.image,undefined);
+  assert(JSON.stringify(out).includes('Public report'));
+});

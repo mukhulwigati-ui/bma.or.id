@@ -5,7 +5,8 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@sanity/client';
 
 const sanityClient = createClient({
-  token: process.env.SANITY_API_READ_TOKEN,
+  // Published content only; never attach the private Viewer credential.
+  token: undefined,
   projectId: 'im4qx3kd',
   dataset: 'production',
   apiVersion: '2026-08-01',

@@ -8,7 +8,8 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@sanity/client';
 
 const sanityClient = createClient({
-  token: process.env.SANITY_API_READ_TOKEN,
+  // Published content only; never attach the private Viewer credential.
+  token: undefined,
   projectId: process.env.NEXT_PUBLIC_SANITY_PROJECT_ID || '', // 🚀 AMAN: Fallback string kosong jika env belum terbaca saat build
   dataset: process.env.NEXT_PUBLIC_SANITY_DATASET || 'production',
   apiVersion: '2026-06-20',
