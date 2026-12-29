@@ -92,7 +92,6 @@ const nextConfig: NextConfig = {
                 'self'
                 'unsafe-inline'
                 'unsafe-eval'
-                https://www.googletagmanager.com
                 https://*.sanity.io;
 
               style-src
@@ -109,7 +108,6 @@ const nextConfig: NextConfig = {
                 data:
                 blob:
                 https://cdn.sanity.io
-                https://www.google-analytics.com
                 https://*.googleusercontent.com
                 https://*.gstatic.com
                 https://*.sanity.io;
@@ -120,8 +118,6 @@ const nextConfig: NextConfig = {
                 'self'
                 https://hpzirilbnkrzcsryzdqn.supabase.co
                 https://vnneqinjvfxqkukvcyzm.supabase.co
-                https://www.google-analytics.com
-                https://stats.g.doubleclick.net
                 https://*.sanity.io
                 wss://*.sanity.io;
             `
