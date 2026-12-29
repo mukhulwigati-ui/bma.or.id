@@ -9,6 +9,7 @@ import { cookies } from "next/headers";
 import { randomUUID } from "node:crypto";
 import { newDonationStorageFields } from "@/lib/private-storage-stage2";
 import {issuePaymentCapability} from "@/lib/payment-authority";
+import {isCanonicalPaymentRequest} from "@/lib/payment-host";
 
 // ============================================================================
 // NEXT CONFIG
@@ -620,6 +621,7 @@ export async function POST(request: Request) {
 
   try {
     const storageFields=newDonationStorageFields();
+    if(storageFields._id&&!isCanonicalPaymentRequest(request.url,process.env.NEXT_PUBLIC_SITE_URL)) return jsonResponse({success:false,message:"Silakan buka halaman program di www.bma.or.id sebelum membuat transaksi."},409);
     const {
       licenseKey,
       qrisId,

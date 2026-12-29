@@ -125,7 +125,7 @@ test('canonical push owner retains old event/job identity and rejects recycled o
  assert.equal(job._id,push.pushJobId('old-payment'));
 });
 test('actual checkout/donate and both settlement paths wired to staged writer/ledger, no silent new root after flag',()=>{
- const checkout=read('app/api/checkout/route.ts'),donate=read('app/api/donate/route.ts'),modern=read('lib/payments/casaku-settlement.ts'),legacy=read('app/api/callback/route.ts');
+ const checkout=read('lib/internal/payment-checkout.ts'),donate=read('app/api/donate/route.ts'),modern=read('lib/payments/casaku-settlement.ts'),legacy=read('app/api/callback/route.ts');
  assert(checkout.indexOf('readPrayerSubmission(body)')<checkout.indexOf('saveDonationWithPrivatePrayer(sanityClient,'));
  assert.match(donate,/newDonationStorageFields\(\)/);assert.match(donate,/sanityClient\.create\(\{\s*\.\.\.storageFields/);
  assert.match(modern,/appendPrivateProgramCredit\(creditTx/);assert.match(modern,/logicalRecordId\(current\)/);
