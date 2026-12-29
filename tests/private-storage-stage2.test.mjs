@@ -165,3 +165,28 @@ test('migration plan merges existing private ledger without deleting original hi
  store.docs.set(existing._id,{...existing,donors:[{...donor,_key:old.donors[0]._key}]});
  const conflict=await ledger.loadProgramCreditState(store,old._id);assert.throws(()=>ledger.planExistingProgramLedgerMerge(conflict),/key conflict/);
 });
+
+test('notify-admin public wrapper gates active stage before unchanged internal handler; legacy path preserved',async()=>{
+ let enabled=false,allow=false,calls=0,authCalls=0;
+ const downstream=async req=>{calls++;const parsed=await req.json();return Response.json({received:parsed.orderId})};
+ const route=compile('app/api/payments/notify-admin/route.ts',{
+  'server-only':{},'next/server':{NextResponse:Response},
+  '@/lib/private-storage-stage2':{privateStorageEnabled:()=>enabled},
+  '@/lib/payment-authority':{authorizePaymentMutation:async id=>{authCalls++;return allow&&id==='synthetic'}},
+  '@/lib/internal/payment-notify-admin':{POST:downstream},
+ });
+ const req=(origin='https://example.invalid',order='synthetic')=>new Request('https://example.invalid/api/payments/notify-admin',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({orderId:order})});
+ const legacy=await route.POST(req());assert.equal(legacy.status,200);assert.equal(calls,1);assert.equal(authCalls,0);
+ enabled=true;
+ assert.equal((await route.POST(req('https://evil.invalid'))).status,403);assert.equal(calls,1);assert.equal(authCalls,0);
+ assert.equal((await route.POST(req())).status,403);assert.equal(calls,1);assert.equal(authCalls,1);
+ assert.equal((await route.POST(req('https://example.invalid',''))).status,400);assert.equal(calls,1);
+ allow=true;const permitted=await route.POST(req());assert.equal(permitted.status,200);assert.deepEqual(await permitted.json(),{received:'synthetic'});assert.equal(calls,2);
+ assert.equal((await route.POST(req('https://example.invalid','other'))).status,403);assert.equal(calls,2);
+ const original=read('lib/internal/payment-notify-admin.ts');
+ assert.match(original,/origin !== new URL\(request.url\).origin/);
+ assert.match(original,/ifRevisionId/);
+ assert.match(original,/adminConfirmationSentAt/);
+ // No second route exists; original handler lives under lib, not app/api.
+ assert.match(read('app/api/payments/notify-admin/route.ts'),/internalPost\(request\)/);
+});

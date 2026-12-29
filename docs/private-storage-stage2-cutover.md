@@ -12,17 +12,7 @@
 
 ## Mandatory remaining blockers (no activation until resolved)
 
-1. **Existing notify-admin direct endpoint:** its source contains a pre-existing contact literal, so no full-file republishing of that file was attempted. Owner-assisted narrow patch to the existing app/api/payments/notify-admin/route.ts is required. At imports, add:
-   ```ts
-   import { authorizePaymentMutation } from '@/lib/payment-authority';
-   ```
-   Immediately AFTER order ID validation and BEFORE reading the messaging token, fetching the transaction, or sending anything, add:
-   ```ts
-   if (!(await authorizePaymentMutation(orderId))) {
-     return reply('Verifikasi pemilik transaksi diperlukan.', 403);
-   }
-   ```
-   Browser Origin is not authentication. Test invalid/missing/mismatched capability, cross-account session and direct POST with forged Origin. Test a synthetic authorized guest/owner request against a mocked messaging service only. Keep existing contact, configuration and idempotency markers unchanged. Do not send real admin messages.
+1. **Notify-admin direct endpoint authority proof:** the original handler is moved byte-for-byte by already-existing blob reference into non-routable lib/internal/payment-notify-admin.ts; the only public route at its original URL is guarded. With the stage off the original path behaves unchanged. With stage on it checks same-origin and verified order owner/capability before internal handler runs; internal handler repeats original origin, pending status and revision/idempotency checks. Browser Origin is not authentication. Test missing/mismatched capability, cross-account session, forged Origin, malformed body, direct POST and legitimately authorized mock. Verify no alternate route or direct module serving; do not contact real admin messaging or copy any contact configuration.
 2. **Cookie/browser continuity:** prove the checkout helper cookie can be set in a route handler, survive provider top-level GET return and same canonical host, and be carried by BMA Android's actual controlled WebView/Custom Tab transition. If the webview and Chrome jars differ, the new guest may have only status access: resolve with an approved secure handoff mechanism before enabling. Never put the capability in a referrer-prone URL, log, notification or analytics.
 3. **Supabase owner RLS:** server and client both query explicitly scoped ownership, including verified orphan historical email fallback; verify actual donations/profiles policies and own-vs-other receipt tests using synthetic accounts/rows in the approved environment. No broad service-role fallback. Do not modify historical user_id/ownership. BMA production Supabase connector is not available for this exercise.
 4. **Dedicated Viewer binding:** add only runtime SANITY_API_READ_TOKEN, distinct least privilege credential; test auth on a synthetic dotted record in a controlled staging workspace and anonymous direct query/lookup/CDN denied. Never expose the credential as NEXT_PUBLIC, in GitHub, build logs, or browser. Keep both BMA_PRIVATE_STORAGE_V1 and BMA_PRIVATE_STORAGE_AUTHORITY_READY absent until all other gates pass. Only set to enabled and verified after independent proof; missing readiness marker aborts. A missing/expired Viewer causes a safe failure, not false zero financial data.
