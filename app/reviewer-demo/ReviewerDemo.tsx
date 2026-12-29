@@ -110,7 +110,10 @@ export default function ReviewerDemo(){
       <label className="block text-sm font-semibold">Program contoh<select className={field} value={refProgram} onChange={e=>{setRefProgram(e.target.value);setQr(null);}}><option value="">Tautan umum</option>{PROGRAMS.map(p=><option value={p.id} key={p.id}>{p.title}</option>)}</select></label>
       <pre className="whitespace-pre-wrap break-all rounded-lg bg-slate-100 p-3 text-xs">{address}</pre>
       <div className="flex flex-wrap gap-2"><button type="button" onClick={copyExample} className={secondary}><Copy size={15} className="inline"/> Salin tautan contoh</button><button type="button" onClick={()=>makeQr()} disabled={qrBusy} className={secondary}>Buat QR contoh</button><button type="button" onClick={()=>makeQr(true)} disabled={qrBusy} className={secondary}>Unduh poster demo</button></div>
-      {qr?.url===address&&<div className="space-y-2"><p className="text-sm font-bold text-red-800">DEMO — bukan QR pembayaran</p>{/* eslint-disable-next-line @next/next/no-img-element */}<img src={qr.image} width={160} height={160} alt="QR alamat contoh tidak aktif"/><a className="text-sm underline" href={qr.image} download="DEMO-bma-referral.png">Unduh QR contoh</a></div>}
+      {qr?.url===address&&<div className="space-y-2"><p className="text-sm font-bold text-red-800">DEMO — bukan QR pembayaran</p>
+        {/* eslint-disable-next-line @next/next/no-img-element -- locally generated QR data URI, no remote image */}
+        <img src={qr.image} width={160} height={160} alt="QR alamat contoh tidak aktif"/>
+        <a className="text-sm underline" href={qr.image} download="DEMO-bma-referral.png">Unduh QR contoh</a></div>}
     </section>}
     {tab==="Pencairan"&&<section className={box}><h2 className="flex items-center gap-2 text-xl font-bold"><Wallet size={22}/> Pencairan komisi — Demo</h2>
       <div className="grid grid-cols-2 gap-2"><Metric label="Saldo contoh tersedia" value={rupiah(totals.available)}/><Metric label="Pengajuan menunggu" value={rupiah(totals.pending)}/></div>
