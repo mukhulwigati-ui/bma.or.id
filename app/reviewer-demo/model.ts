@@ -91,7 +91,12 @@ export function requestDemoPayout(s: DemoState, amount: number):Result {
   const id="DEMO-W-"+s.sequence;
   return {state:{...s,sequence:s.sequence+1,payouts:[{id,amount,status:"pending",date:EXAMPLE_DATE},...s.payouts]},error:""};
 }
+export function toggleDemoDevice(s: DemoState):Result {
+  if(!s.device&&!s.verified) return {state:s,error:"Verifikasi Mitra contoh diperlukan sebelum menghubungkan perangkat."};
+  return {state:{...s,device:!s.device},error:""};
+}
 export function simulateDonationAlert(s: DemoState):Result {
+  if(!s.verified) return {state:s,error:"Verifikasi Mitra contoh belum aktif."};
   if(!s.device) return {state:s,error:"Hubungkan perangkat contoh dahulu."};
   const id="DEMO-M-"+s.sequence;
   return {state:{...s,sequence:s.sequence+1,
