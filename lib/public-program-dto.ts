@@ -18,7 +18,7 @@ function strings(source:Record<string,unknown>,keys:readonly string[]) {
 function publicContent(value:unknown):unknown {
   if(typeof value==='string') return value; // authored public editorial text
   if(!Array.isArray(value)) return null;
-  return value.flatMap(item=>{
+  return value.flatMap<Record<string,unknown>>(item=>{
     const block=obj(item);
     if(!block) return [];
     if(block._type==='block') {
