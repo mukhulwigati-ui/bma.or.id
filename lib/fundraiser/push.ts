@@ -145,3 +145,9 @@ export async function validateFCM(){
  return ready;
 }
 
+
+// Reviewer-only one-shot data message; never invokes a real donation or device queue.
+export async function sendReviewerDemoPush(token:string,binding:string,eventId:string){
+ if(!/^[A-Za-z0-9_:-]{30,4096}$/.test(token)||!/^[a-f0-9]{64}$/.test(binding)||!/^[a-f0-9]{64}$/.test(eventId))throw new Error('Invalid reviewer push');
+ await send(await firebaseAccess(),{token,data:{type:'bma_reviewer_demo',eventId,binding,amount:'1000'},android:{priority:'HIGH',ttl:'60s'}});
+}
