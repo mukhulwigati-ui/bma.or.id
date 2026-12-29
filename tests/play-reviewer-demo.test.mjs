@@ -47,11 +47,11 @@ test("actual route/session entry points run against isolated mocked auth and den
   function moduleFrom(path, mocks) {
     const src=fs.readFileSync(new URL("../"+path,import.meta.url),"utf8");
     const js=ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;
-    const module={exports:{}};
+    const compiled={exports:{}};
     new Function("require","module","exports",js)(key=>{
       assert.ok(Object.hasOwn(mocks,key),"Unexpected dependency: "+key);return mocks[key];
-    },module,module.exports);
-    return module.exports;
+    },compiled,compiled.exports);
+    return compiled.exports;
   }
   const settings={
     BMA_PLAY_REVIEWER_EMAIL:config.email,
