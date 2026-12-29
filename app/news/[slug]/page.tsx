@@ -42,7 +42,8 @@ const DATASET = 'production';
 // ============================================================
 
 const serverClient = createClient({
-  token: process.env.SANITY_API_READ_TOKEN,
+  // Published content only; never attach the private Viewer credential.
+  token: undefined,
   projectId: PROJECT_ID,
   dataset: DATASET,
   apiVersion: '2026-08-01',

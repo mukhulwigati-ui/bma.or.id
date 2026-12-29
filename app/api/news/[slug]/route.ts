@@ -14,7 +14,8 @@ const PROJECT_ID = 'im4qx3kd';
 const DATASET = 'production';
 
 const client = createClient({
-  token: process.env.SANITY_API_READ_TOKEN,
+  // Published content only; never attach the private Viewer credential.
+  token: undefined,
   projectId: PROJECT_ID,
   dataset: DATASET,
   apiVersion: '2026-08-01',
@@ -213,10 +214,7 @@ export async function GET(
           content[] {
             ...,
 
-            asset-> {
-              ...,
-              url
-            },
+            "asset": select(asset->_type in ["sanity.imageAsset", "sanity.fileAsset"] => asset->{_id,_type,url}),
 
             markDefs[] {
               ...,

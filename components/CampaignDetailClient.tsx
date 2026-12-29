@@ -709,7 +709,7 @@ function DonationFormFields({
                 type="tel" aria-label="Nomor WhatsApp" autoComplete="tel"
                 inputMode="tel"
                 disabled={savingPhone || submitting}
-                placeholder="Contoh: 081234567890"
+                placeholder="Nomor WhatsApp"
                 className="min-w-0 flex-1 rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-emerald-900"
                 value={inlinePhone}
                 onChange={(e) => setInlinePhone(e.target.value)}
@@ -757,7 +757,7 @@ function DonationFormFields({
               type="tel" aria-label="Nomor WhatsApp" autoComplete="tel"
               inputMode="tel"
               disabled={submitting}
-              placeholder="Contoh: 081234567890"
+              placeholder="Nomor WhatsApp"
               className="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-slate-800"
               value={profile?.phone || ''}
               onChange={(e) =>
@@ -1528,7 +1528,7 @@ export default function CampaignDetailClient({
             <EmbeddedZakatCalculator onApplyAmount={value=>{setAmount(value);setIsMobileFormOpen(true);}}/>
           )}
         </section>
-        <CampaignList title="Fundraiser" preview={3} rows={fundraiserList} empty="Belum ada fundraiser untuk program ini.">
+        <CampaignList title="Fundraiser" preview={3} rows={fundraiserList} empty={Number(program.fundraisersCount)>0?`${formatRupiah(Number(program.fundraisersCount))} fundraiser berpartisipasi. Rincian pribadi dilindungi.`:"Belum ada fundraiser untuk program ini."}>
           {(person,index)=><article key={person.id} className="flex items-center gap-3 py-3">
             <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#f6efdd] text-sm font-bold text-[#77541c]">{index+1}</span>
             <div className="min-w-0 flex-1">
@@ -1552,7 +1552,7 @@ export default function CampaignDetailClient({
           </CampaignList>
         </div>
         <div id="donatur" className="scroll-mt-16">
-          <CampaignList title="Donatur" preview={5} rows={donorList} empty="Belum ada donatur.">
+          <CampaignList title="Donatur" preview={5} rows={donorList} empty={Number(program.donorsCount)>0?`${formatRupiah(Number(program.donorsCount))} donatur. Rincian donasi dilindungi.`:"Belum ada donatur."}>
             {(donor:any,index)=><article key={donor.id||index} className="flex items-center gap-3 py-3">
               <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-full bg-emerald-50 text-sm font-bold text-emerald-800">
                 {String(donor.name||'Hamba Allah').trim().split(/\s+/).slice(0,2).map(word=>word.charAt(0)).join('').toUpperCase()}

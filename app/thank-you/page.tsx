@@ -39,7 +39,7 @@ export default async function ThankYouPage({searchParams}:{searchParams:Promise<
         <Icon size={40} strokeWidth={1.8} aria-hidden/>
       </div>
       <h1 className="text-[22px] font-bold leading-tight">{title}</h1>
-      {paid && <p className="mt-2 break-words font-semibold text-emerald-800">Terima kasih, {tx.donorName?.trim()||'Hamba Allah'}!</p>}
+      {paid && <p className="mt-2 break-words font-semibold text-emerald-800">Terima kasih, Hamba Allah!</p>}
       <p className="mx-auto mt-2 max-w-sm text-[15px] leading-relaxed text-slate-600">{description}</p>
     </section>
     <div className="px-4">
