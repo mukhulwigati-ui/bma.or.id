@@ -7,7 +7,8 @@
 const CACHE_PREFIX = 'bma-pwa-cache';
 
 // WAJIB dinaikkan setiap ada perubahan penting PWA
-const CACHE_VERSION = 'v7';
+// Invalidate cached HTML from before the Google Analytics removal.
+const CACHE_VERSION = 'v8';
 
 const CACHE_NAME = `${CACHE_PREFIX}-${CACHE_VERSION}`;
 

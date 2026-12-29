@@ -31,7 +31,7 @@ const sections = [
       <div><dt className="font-semibold text-[#183e32]">Informasi Kontak</dt><dd>Nomor WhatsApp, alamat email, atau data kontak lain yang digunakan untuk komunikasi dan kebutuhan layanan.</dd></div>
       <div><dt className="font-semibold text-[#183e32]">Data Aktivitas & Transaksi</dt><dd>Detail transaksi, waktu transaksi, status pembayaran, program yang didukung, serta aktivitas terkait layanan digital. Bagi mitra yang mengisi data pencairan, informasi rekening yang dimasukkan juga diproses untuk pelayanan pencairan.</dd></div>
       <div><dt className="font-semibold text-[#183e32]">Perangkat dan Preferensi BMA Mobile</dt><dd>Firebase Cloud Messaging menggunakan pengenal instalasi aplikasi dan token notifikasi untuk layanan pemberitahuan. Saat mitra menghubungkan perangkat, data perangkat dikaitkan dengan akun mitra untuk pemberitahuan donasi. Pengaturan adzan, tasbih, dan preferensi penggunaan native tersimpan di perangkat; kota dan tanggal yang dipilih dikirim saat meminta jadwal sholat.</dd></div>
-      <div><dt className="font-semibold text-[#183e32]">Analitik layanan web</dt><dd>Data kunjungan halaman dan aktivitas rujukan dapat dicatat untuk statistik penggunaan dan pengelolaan layanan BMA.</dd></div>
+      <div><dt className="font-semibold text-[#183e32]">Analitik layanan web</dt><dd>BMA tidak memuat tag Google Analytics pada layanan web. Penghitungan kunjungan halaman dan tautan rujukan secara operasional tetap dapat dicatat oleh sistem BMA untuk statistik penggunaan dan pengelolaan layanan, bukan untuk pelacakan iklan melalui Google Analytics.</dd></div>
     </dl>
   </> },
   { id: 'penggunaan', title: 'Penggunaan Informasi', content: <>
