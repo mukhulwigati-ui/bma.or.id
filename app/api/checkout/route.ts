@@ -1,4 +1,4 @@
-import { cleanPrayer, prayerError } from '@/lib/donor-prayer';
+import { readPrayerSubmission, saveDonationWithPrivatePrayer } from '@/lib/private-donor-prayer';
 import { NextResponse } from 'next/server';
 import { createClient } from '@sanity/client';
 import { createClient as createSupabaseAdminClient } from '@supabase/supabase-js';
@@ -848,9 +848,9 @@ export async function POST(request: Request) {
     // 3. DATA DONATUR
     // --------------------------------------------------------
 
-    const prayer = body.prayerPublic === true ? cleanPrayer(body.prayerText) : '';
-    if (body.prayerPublic === true && prayerError(prayer)) {
-      return jsonResponse({success:false,error:prayerError(prayer)},400);
+    const {text: prayer, error: prayerWarning} = readPrayerSubmission(body);
+    if (prayerWarning) {
+      return jsonResponse({success:false,error:prayerWarning},400);
     }
     const slug = cleanString(body.slug);
 
@@ -1100,9 +1100,8 @@ export async function POST(request: Request) {
     let transactionDocument: { _id: string };
 
     try {
-      transactionDocument = await sanityClient.create({
+      transactionDocument = await saveDonationWithPrivatePrayer(sanityClient, {
         _type: 'donationTransaction',
-        ...(prayer ? {prayerText:prayer,prayerPublic:true,prayerKey:randomBytes(16).toString('hex')} : {}),
 
         orderId,
         casakuTransactionId: finalTransactionId,
@@ -1159,10 +1158,11 @@ export async function POST(request: Request) {
 
         createdAt,
         updatedAt,
-      });
+      }, prayer);
     } catch (error) {
       console.error('[BMA Checkout] Gagal menyimpan Sanity:', {
-        message: getErrorMessage(error),
+        // Mutation error details may contain the private prayer body.
+        message: prayer ? 'Private prayer / transaction write failed' : getErrorMessage(error),
         orderId,
         programId: program._id,
       });

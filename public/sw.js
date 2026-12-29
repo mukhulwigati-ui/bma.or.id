@@ -7,8 +7,8 @@
 const CACHE_PREFIX = 'bma-pwa-cache';
 
 // WAJIB dinaikkan setiap ada perubahan penting PWA
-// Invalidate cached HTML from before the Google Analytics removal.
-const CACHE_VERSION = 'v8';
+// Invalidate cached HTML from before the public prayer pause and GA removal.
+const CACHE_VERSION = 'v9';
 
 const CACHE_NAME = `${CACHE_PREFIX}-${CACHE_VERSION}`;
 
@@ -50,7 +50,7 @@ function shouldBypassRequest(url) {
     url.pathname.startsWith('/api/') ||
     url.pathname === '/auth' ||
     url.pathname.startsWith('/auth/') ||
-    ['/payment', '/pay-qris', '/donation', '/donasi-saya', '/akun', '/kuitansi', '/fundraiser', '/login', '/register'].some(
+    ['/payment', '/pay-qris', '/thank-you', '/donation', '/donasi-saya', '/akun', '/kuitansi', '/fundraiser', '/login', '/register'].some(
       (path) => url.pathname === path || url.pathname.startsWith(`${path}/`)
     )
   ) {

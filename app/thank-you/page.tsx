@@ -1,8 +1,8 @@
 import Link from 'next/link';
-import { CheckCircle2, Clock3, Heart, MessageCircle, XCircle, Share2, ReceiptText, ChevronDown, ChevronRight, History } from 'lucide-react';
+import { CheckCircle2, Clock3, XCircle, Share2, ReceiptText, ChevronDown, ChevronRight, History } from 'lucide-react';
 import { action, MissingPayment, PaymentSummary } from '@/components/PaymentSummary';
-import { ADMIN_WHATSAPP, formatRupiah, loadPayment, paymentDate, paymentState } from '@/lib/payment-view';
-import { cleanPrayer, prayerError } from '@/lib/donor-prayer';
+import { ADMIN_WHATSAPP, formatRupiah, paymentDate, paymentState } from '@/lib/payment-view';
+import { loadPublicPayment } from '@/lib/payment-public-view';
 
 export const dynamic='force-dynamic';
 export const metadata={title:'Status donasi | BMA',robots:{index:false,follow:false},referrer:'no-referrer' as const};
@@ -18,7 +18,7 @@ const views = {
 
 export default async function ThankYouPage({searchParams}:{searchParams:Promise<{order_id?:string;invoice?:string;id?:string}>}){
   const params=await searchParams;
-  const tx=await loadPayment(params.order_id||params.invoice||params.id);
+  const tx=await loadPublicPayment(params.order_id||params.invoice||params.id);
   if(!tx?.orderId) return <MissingPayment/>;
   const total=tx.totalAmount||tx.amount||0;
   const status=paymentState(tx);
@@ -28,7 +28,6 @@ export default async function ThankYouPage({searchParams}:{searchParams:Promise<
   const [title,description]=views[state];
   const campaign=tx.programSlug && !['.','..'].includes(tx.programSlug)?'/campaign/'+encodeURIComponent(tx.programSlug):'';
   const program=campaign||'/program';
-  const prayer=cleanPrayer(tx.prayer);
   const contact='https://wa.me/'+ADMIN_WHATSAPP+'?text='+encodeURIComponent('Halo Admin BMA, mohon bantu cek transaksi '+tx.orderId+'.');
   const deadline=paymentDate(tx.expiresAt||tx.expiredAt);
   const confirmed=paymentDate(tx.paidAt);
@@ -63,14 +62,6 @@ export default async function ThankYouPage({searchParams}:{searchParams:Promise<
       </> : pending ? <a href={'/payment?order_id='+id} className={action}>Lanjutkan pembayaran</a>
         : <a href={contact} rel="noopener noreferrer" target="_blank" className={action}>Hubungi admin</a>}
       <Link className="mt-3 flex min-h-12 items-center justify-center gap-2 rounded-xl border border-emerald-700 font-semibold text-emerald-800" href="/donasi-saya" prefetch={false}><History size={18}/>Donasi Saya</Link>
-      {paid && campaign && <section className="mt-5 rounded-2xl bg-emerald-50 p-4">
-        <h2 className="flex items-center gap-2 font-bold text-emerald-900"><Heart size={18}/> Doa donatur</h2>
-        {prayer&&!prayerError(prayer)?<>
-          <blockquote className="mt-2 break-words leading-relaxed">{prayer}</blockquote>
-          <p className="mt-2 text-sm text-slate-600">Dibagikan sebagai Hamba Allah.</p>
-        </>:<p className="mt-2 text-[15px]">Mari amini doa para donatur di halaman program.</p>}
-        <a href={campaign+'#doa'} className="mt-2 inline-flex min-h-11 items-center gap-2 font-semibold text-emerald-800"><MessageCircle size={18}/> Lihat doa program</a>
-      </section>}
       <nav className="mt-4 divide-y divide-slate-100 text-[15px] font-semibold text-emerald-800">
         {paid && campaign && <a target="_blank" rel="noopener noreferrer" href={share} className="flex min-h-13 items-center gap-2"><Share2 size={17}/>Bagikan program via WhatsApp</a>}
         <Link className="flex min-h-13 items-center justify-between" href={program}>{campaign?'Kembali ke program':'Jelajahi program'}<ChevronRight size={18}/></Link>

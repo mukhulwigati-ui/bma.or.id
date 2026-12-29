@@ -1,7 +1,6 @@
 'use client';
 
 import GivingReminder from './GivingReminder';
-import PrayerWall from './PrayerWall';
 import { cleanPrayer, prayerError, prayerLimit } from '@/lib/donor-prayer';
 import FavoriteButton from '@/components/FavoriteButton';
 import React, { useState, useEffect } from 'react';
@@ -540,7 +539,7 @@ function DonationFormFields({
     Number(String(amount || '').replace(/[^0-9]/g, '')) || 0;
 
   const [prayer,setPrayer]=useState('');
-  const [publish,setPublish]=useState(false);
+  const [sendPrayer,setSendPrayer]=useState(false);
   const text=cleanPrayer(prayer);
   const warning=text ? prayerError(text) : '';
   const [step,setStep] = useState<1|2|3>(1);
@@ -781,17 +780,17 @@ function DonationFormFields({
               <div className="space-y-2 rounded-2xl bg-[#eff8f4] p-4">
                 <label htmlFor="donor-prayer" className="font-semibold">Doa Anda <span className="font-normal">(opsional)</span></label>
                 <textarea id="donor-prayer" rows={3} maxLength={prayerLimit} disabled={busy}
-                  value={prayer} onChange={e=>{setPrayer(e.target.value);if(!e.target.value.trim())setPublish(false)}}
+                  value={prayer} onChange={e=>{setPrayer(e.target.value);if(!e.target.value.trim())setSendPrayer(false)}}
                   placeholder="Semoga Allah memudahkan urusan kita semua."
                   className="block w-full rounded-xl border border-[#cdded6] bg-white p-3 text-base"/>
                 <p className="text-[14px] leading-relaxed text-slate-600">Hindari data pribadi. {prayer.length}/{prayerLimit}</p>
                 {warning && <p role="alert" className="text-[14px] text-red-800">{warning}</p>}
                 {text && <label className="flex items-start gap-2 text-[14px] leading-relaxed">
                   <input type="checkbox" className="mt-1 size-5 shrink-0 accent-[#087b65]" disabled={busy}
-                    checked={publish} onChange={e=>setPublish(e.target.checked)}/>
-                  Saya setuju doa ini ditampilkan sebagai Hamba Allah di halaman program setelah pembayaran berhasil.
+                    checked={sendPrayer} onChange={e=>setSendPrayer(e.target.checked)}/>
+                  Saya ingin menitipkan doa ini secara pribadi kepada BMA. Doa tidak ditampilkan di halaman publik.
                 </label>}
-                {text && !publish && <p className="text-[14px]">Tanpa centang, doa tidak dikirim atau disimpan.</p>}
+                {text && !sendPrayer && <p className="text-[14px]">Tanpa centang, doa tidak dikirim atau disimpan.</p>}
               </div>
 
               <p className="text-[14px] leading-relaxed text-slate-600">Tagihan dibuat melalui Casaku. {selected === 'qris' ? 'Pindai kode QR di halaman pembayaran.' : 'Transfer sesuai total dan rekening yang tertera di halaman pembayaran.'}</p>
@@ -800,8 +799,8 @@ function DonationFormFields({
         </div>
         {step !== 2 && <div className="shrink-0 border-t border-stone-100 bg-white px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
           {step===3 && <p className="mb-2 flex flex-wrap justify-between gap-1 text-sm text-slate-600">Nominal donasi <strong className="text-base text-slate-900">Rp {formatRupiah(cleanAmountNum)}</strong></p>}
-          <button key={step} type="button" disabled={busy || !valid || (step===3 && (!phoneReady || (publish && !!warning)))}
-            onClick={step===1 ? nextAmount : ()=>handleDonate(publish?text:'',anonymous)}
+          <button key={step} type="button" disabled={busy || !valid || (step===3 && (!phoneReady || (sendPrayer && !!warning)))}
+            onClick={step===1 ? nextAmount : ()=>handleDonate(sendPrayer?text:'',anonymous)}
             className="min-h-12 w-full rounded-xl bg-[#087b65] px-3 py-3 font-bold text-white disabled:bg-slate-200 disabled:text-slate-600">
             {step===1 ? (editing?'Simpan nominal':'Pilih metode pembayaran') : submitting ? 'Memproses…' : 'Lanjut ke pembayaran'}
           </button>
@@ -867,11 +866,6 @@ export default function CampaignDetailClient({
   // =================================================================
 
   const { views, loadingViews } = useContentView('campaign', slug);
-  useEffect(()=>{
-    if(!loading && window.location.hash==='#doa'){
-      document.getElementById('doa')?.scrollIntoView({block:'start'});
-    }
-  },[loading,slug]);
 
   // =================================================================
   // URL SHARE
@@ -1083,7 +1077,7 @@ export default function CampaignDetailClient({
         slug: programSlug,
         donorName: anonymous ? 'Hamba Allah' :
           String(profile?.name || '').trim() || 'Hamba Allah',
-        ...(prayer ? {prayerPublic:true,prayerText:prayer} : {}),
+        ...(prayer ? {prayerPrivate:true,prayerText:prayer} : {}),
         donorPhone: cleanPhone,
         amount: cleanAmount,
         paymentMethod,
@@ -1507,7 +1501,6 @@ export default function CampaignDetailClient({
             </div>}
             <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-slate-600">
               <a href="#donatur" className="flex items-center gap-1 font-semibold text-emerald-800"><Users size={16}/>{formatRupiah(donorCount)} donatur</a>
-              <a href="#doa" className="flex items-center gap-1 font-semibold text-emerald-800"><MessageCircle size={15}/>Doa</a>
               {rawTarget > 0 && <span>{percentage.toLocaleString('id-ID',{maximumFractionDigits:2})}% tercapai</span>}
               {Number(program.daysLeft)>0 && <span className="flex items-center gap-1"><CalendarDays size={15}/>{program.daysLeft} hari lagi</span>}
             </div>
@@ -1571,9 +1564,6 @@ export default function CampaignDetailClient({
               <strong className="max-w-[46%] break-words text-sm text-emerald-800">Rp {formatRupiah(donor.amount)}</strong>
             </article>}
           </CampaignList>
-        </div>
-        <div id="doa" className="scroll-mt-16 border-t-[7px] border-[#f3f5f6] px-4">
-          <PrayerWall key={slug} slug={getSlugValue(program?.slug)||slug}/>
         </div>
       </div>
       {routine && <RoutineDialog url={canonicalUrl} title={program.title} onClose={()=>setRoutine(false)}/>}
