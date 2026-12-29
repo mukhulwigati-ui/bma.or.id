@@ -3,7 +3,6 @@
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { Geist, Geist_Mono } from 'next/font/google';
-import Script from 'next/script';
 
 import LayoutClientWrapper from '@/components/LayoutClientWrapper';
 import ReferralTracker from '@/components/ReferralTracker';
@@ -243,39 +242,6 @@ export default function RootLayout({
         className="min-h-screen bg-slate-100 text-slate-800"
         suppressHydrationWarning
       >
-        {/* ===================================================
-            GOOGLE ANALYTICS
-        ==================================================== */}
-
-        <Script
-          strategy="afterInteractive"
-          src="https://www.googletagmanager.com/gtag/js?id=G-FG813S8GLF"
-        />
-
-        <Script
-          id="google-analytics"
-          strategy="afterInteractive"
-          dangerouslySetInnerHTML={{
-            __html: `
-              window.dataLayer = window.dataLayer || [];
-
-              function gtag() {
-                dataLayer.push(arguments);
-              }
-
-              gtag('js', new Date());
-
-              gtag(
-                'config',
-                'G-FG813S8GLF',
-                {
-                  page_path: window.location.pathname
-                }
-              );
-            `,
-          }}
-        />
-
         {/* ===================================================
             REFERRAL TRACKER
 
