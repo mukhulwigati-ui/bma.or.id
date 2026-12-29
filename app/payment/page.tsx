@@ -6,13 +6,14 @@ import AdminConfirmation from './AdminConfirmation';
 import PaymentStatusPoller from './PaymentStatusPoller';
 import PaymentCountdown from './PaymentCountdown';
 import { action, MissingPayment, PaymentSummary } from '@/components/PaymentSummary';
-import { ADMIN_WHATSAPP, formatRupiah, getBank, loadPayment, paymentDate, paymentState } from '@/lib/payment-view';
+import { ADMIN_WHATSAPP, formatRupiah, getBank, paymentDate, paymentState } from '@/lib/payment-view';
+import { loadPublicPayment } from '@/lib/payment-public-view';
 
 export const dynamic='force-dynamic';
 export const metadata={title:'Pembayaran | BMA',robots:{index:false,follow:false},referrer:'no-referrer' as const};
 
 export default async function PaymentPage({searchParams}:{searchParams:Promise<{order_id?:string}>}){
-  const tx=await loadPayment((await searchParams).order_id);
+  const tx=await loadPublicPayment((await searchParams).order_id);
   if(!tx?.orderId) return <MissingPayment/>;
   const now=Date.now();
   const id=encodeURIComponent(tx.orderId);

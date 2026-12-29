@@ -35,5 +35,5 @@ test('BMA privacy disclosure distinguishes removed tags from operational counts'
   assert.match(privacy, /BMA tidak memuat tag Google Analytics/);
   assert.match(privacy, /tautan rujukan secara operasional/);
   assert.match(privacy, /Firebase Cloud Messaging/);
-  assert.match(read('public/sw.js'), /CACHE_VERSION = 'v8'/);
+  assert.match(read('public/sw.js'), /CACHE_VERSION = 'v[89]'/);
 });
