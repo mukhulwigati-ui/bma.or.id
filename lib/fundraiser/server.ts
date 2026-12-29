@@ -115,6 +115,7 @@ export type Account = Awaited<ReturnType<typeof getAccount>>;
 
 export type Fundraiser = {
   _id: string;
+  _rev?: string;
   bmaLegacyId?: string;
   supabaseUserId?: string;
   name?: string;
@@ -146,7 +147,7 @@ export async function resolveOwnership(account: Account) {
   const docs = await sanity.fetch<Fundraiser[]>(
     `*[_type == "fundraiser" && (${canonicalFilter}) &&
        (supabaseUserId == $userId || phone in $phones)] | order(${canonicalCreatedAt} asc) {
-      _id, bmaLegacyId, supabaseUserId, name, phone, status, feePaid, commissionRate, feePercentage, fundraiserType,
+      _id, _rev, bmaLegacyId, supabaseUserId, name, phone, status, feePaid, commissionRate, feePercentage, fundraiserType,
       bankName, accountName, accountNumber, verifiedPhone, waRevoked, waVersion, referralCode
     }`,
     { userId: account.user.id, phones: account.phone.variants }
@@ -266,7 +267,8 @@ export async function syncFundraiser(account: Account) {
     await sanity.createIfNotExists({ _id: fundraiserId, _type: "fundraiser", ...defaults, ...data, referralCode });
   } else {
     // status tidak ditimpa: keputusan admin (suspended dll.) tetap berlaku.
-    const patch=sanity.patch(fundraiserId).setIfMissing(defaults).set({ ...data, referralCode });
+    if(!fundraiser._rev) throw new ApiError(409,"Data fundraiser berubah. Muat ulang dan coba lagi.");
+    const patch=sanity.patch(fundraiserId).ifRevisionId(fundraiser._rev).setIfMissing(defaults).set({ ...data, referralCode });
     if(normalizePhone(fundraiser.phone).international!==account.phone.international || fundraiser.supabaseUserId!==account.user.id){
       patch.unset(["verifiedPhone"]).set({waVersion:crypto.randomUUID()});
     }
@@ -298,7 +300,7 @@ export async function getFinance(account: Account, ownership: Ownership) {
       "donations": *[_type in $types && (${canonicalFilter}) &&
         status in $success && fundraiserId in $fundraiserIds && paymentVerified == true && defined(fundraiserCreditedAt)] | order(${canonicalCreatedAt} desc) {
         _id, amount, status, "fundraiserId": $logicalId, paymentVerified, fundraiserCreditedAt,
-        fundraiserFeeAmount, fundraiserFeePercentage, "key": coalesce(orderId, order_id, _id)
+        fundraiserFeeAmount, fundraiserFeePercentage, "key": coalesce(orderId, order_id, bmaLegacyId, _id)
       },
       "withdrawals": *[_type == "fundraiserWithdrawal" && (${canonicalFilter}) && (
         userId == $userId || fundraiserPhone in $phones || phone in $phones ||

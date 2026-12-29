@@ -190,3 +190,11 @@ test('notify-admin public wrapper gates active stage before unchanged internal h
  // No second route exists; original handler lives under lib, not app/api.
  assert.match(read('app/api/payments/notify-admin/route.ts'),/internalPost\(request\)/);
 });
+
+test('fundraiser writers cannot restore old root during revision-guarded archive race',()=>{
+ const server=read('lib/fundraiser/server.ts'),modern=read('lib/payments/casaku-settlement.ts'),legacy=read('app/api/callback/route.ts');
+ assert.match(server,/patch\(fundraiserId\)\.ifRevisionId\(fundraiser\._rev\)/);
+ assert.match(modern,/patch\(fundraiser\._id, \(patch\) =>\s*patch\s*\.ifRevisionId\(fundraiser\._rev!\)/);
+ assert.match(legacy,/fundraiser\._id,\s*\(patch\) =>\s*patch\s*\.ifRevisionId\(fundraiser!\._rev\)/);
+ assert.match(server,/coalesce\(orderId, order_id, bmaLegacyId, _id\)/);
+});

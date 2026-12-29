@@ -1465,6 +1465,7 @@ async function creditFundraiser(
   );
 
   const creditedAt = new Date().toISOString();
+  if(!fundraiser._rev) throw new Error("Fundraiser revision missing");
   const phone = normalizeFundraiserPhone(current.fundraiserPhone);
   const creditTransaction = paymentSanityClient.transaction();
   // Record the job atomically with the credit. A failed notification cannot
@@ -1483,6 +1484,7 @@ async function creditFundraiser(
     await creditTransaction
       .patch(fundraiser._id, (patch) =>
         patch
+          .ifRevisionId(fundraiser._rev!)
           .setIfMissing({
             totalDanaDihimpun: 0,
             totalTransaksiSukses: 0,

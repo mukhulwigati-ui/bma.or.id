@@ -87,6 +87,7 @@ interface DonationProgram {
 
 interface Fundraiser {
   _id: string;
+  _rev: string;
   name?: string;
 }
 
@@ -806,6 +807,7 @@ export async function POST(request: Request) {
             )
           ][0] {
             _id,
+            _rev,
             name
           }
         `,
@@ -868,6 +870,7 @@ export async function POST(request: Request) {
 
       // C. Update saldo fundraiser jika referral ditemukan.
       if (fundraiser) {
+        if(!fundraiser._rev) return jsonResponse({success:false,message:"Fundraiser revision missing."},409);
         const ujrah =
           Math.floor(
             donationAmount * UJRAH_PERCENTAGE
@@ -877,6 +880,7 @@ export async function POST(request: Request) {
           fundraiser._id,
           (patch) =>
             patch
+              .ifRevisionId(fundraiser!._rev)
               .setIfMissing({
                 totalDanaDihimpun: 0,
                 sisaSaldoFee: 0,
