@@ -27,8 +27,33 @@ test('canonical campaign destination fixed exact www; GET only and path/query in
  const trap=new URL(host.canonicalCampaignNavigation('https://bma.or.id/campaign/a?redirect=https%3A%2F%2Fevil.invalid','GET',''));
  assert.equal(trap.origin,'https://www.bma.or.id');assert.equal(trap.pathname,'/campaign/a');
 });
+test('exact Supabase SSR cookie name is a re-login hint only; no PKCE or token forwarding',()=>{
+ const project='https://fixture-project.supabase.co';
+ const key='sb-fixture-project-auth-token';
+ for(const cookie of [key+'=synthetic',key+'.0=synthetic; '+key+'.1=synthetic','other=value; '+key+'=synthetic']){
+  assert.equal(host.hasSupabaseSessionHint(cookie,project),true);
+ }
+ for(const cookie of ['other=synthetic',key+'-code-verifier=synthetic',key+'.x=synthetic','sb-other-auth-token=synthetic','other='+key+'=synthetic']){
+  assert.equal(host.hasSupabaseSessionHint(cookie,project),false);
+ }
+ assert.equal(host.hasSupabaseSessionHint(key+'=synthetic','not URL'),false);
+ const destination=host.canonicalCampaignNavigation('https://bma.or.id/campaign/a?utm=test&ref=old','GET','valid123',true);
+ const url=new URL(destination);
+ assert.equal(url.origin,'https://www.bma.or.id');assert.equal(url.pathname,'/login');
+ assert.equal(url.searchParams.get('reason'),'canonical-payment');
+ assert.equal(url.searchParams.get('redirect'),'/campaign/a?utm=test&ref=valid123');
+ const auth=compile('lib/auth-destination.ts',{});
+ assert.equal(auth.authDestination(url.searchParams.get('redirect')), '/campaign/a?utm=test&ref=valid123');
+ assert(!destination.includes('synthetic'));
+ const long=new URL(host.canonicalCampaignNavigation('https://bma.or.id/campaign/a?utm='+('x'.repeat(1500)),'GET','valid123',true));
+ assert.equal(long.searchParams.get('redirect'),'/campaign/a?ref=valid123');
+ assert.equal(host.canonicalCampaignNavigation('https://bma.or.id/auth/callback?code=synthetic','GET','',true),null);
+ assert.equal(host.canonicalCampaignNavigation('https://bma.or.id/payment?order_id=synthetic','GET','',true),null);
+ assert.equal(host.canonicalCampaignNavigation('https://bma.or.id/campaign/a','POST','',true),null);
+ assert.equal(host.canonicalCampaignNavigation('https://www.bma.or.id/campaign/a','GET','',true),null);
+});
 test('actual middleware stage-off unchanged; enabled exact GET validates new referral or existing apex attribution',()=>{
- const original=process.env.BMA_PRIVATE_STORAGE_V1;
+ const original=process.env.BMA_PRIVATE_STORAGE_V1, project=process.env.NEXT_PUBLIC_SUPABASE_URL;
  const referrals=compile('lib/referral.ts',{'./fundraiser/core':core});
  const redirects=[],writes=[];
  const mw=compile('middleware.ts',{'next/server':{NextResponse:{
@@ -36,8 +61,10 @@ test('actual middleware stage-off unchanged; enabled exact GET validates new ref
   next:()=>({kind:'next',cookies:{set:(...args)=>writes.push(args)}}),
  }},'./lib/referral':referrals,'./lib/payment-host':host});
  try{
+  process.env.NEXT_PUBLIC_SUPABASE_URL='https://fixture-project.supabase.co';
   delete process.env.BMA_PRIVATE_STORAGE_V1;
   assert.equal(mw.middleware(request('https://bma.or.id/campaign/a?ref=Valid123')).kind,'next');
+  assert.equal(mw.middleware(request('https://bma.or.id/campaign/a?ref=Valid123','GET','sb-fixture-project-auth-token.0=synthetic')).kind,'next');
   assert.equal(writes.at(-1)[1],'valid123');assert.equal(redirects.length,0);
   process.env.BMA_PRIVATE_STORAGE_V1='enabled';
   let out=mw.middleware(request('https://bma.or.id/campaign/a?ref=New123&utm_source=one','GET','bma_ref=old123'));
@@ -45,6 +72,11 @@ test('actual middleware stage-off unchanged; enabled exact GET validates new ref
   assert.equal(new URL(out.url).searchParams.get('ref'),'new123');assert.equal(new URL(out.url).searchParams.get('utm_source'),'one');
   out=mw.middleware(request('https://bma.or.id/campaign/a?utm_source=one','GET','bma_ref=old123'));
   assert.equal(new URL(out.url).searchParams.get('ref'),'old123');
+  out=mw.middleware(request('https://bma.or.id/campaign/a','GET','sb-fixture-project-auth-token.0=synthetic; bma_ref=old123'));
+  assert.equal(new URL(out.url).pathname,'/login');
+  assert.equal(new URL(out.url).searchParams.get('redirect'),'/campaign/a?ref=old123');
+  assert.equal(out.init.headers['Cache-Control'],'private, no-store');
+  assert(!out.url.includes('synthetic'));
   out=mw.middleware(request('https://bma.or.id/campaign/a?ref=https%3A%2F%2Fevil.invalid','GET','bma_ref=old123'));
   assert.equal(new URL(out.url).searchParams.get('ref'),'old123');
   out=mw.middleware(request('https://bma.or.id/campaign/a?ref=https%3A%2F%2Fevil.invalid'));
@@ -54,7 +86,7 @@ test('actual middleware stage-off unchanged; enabled exact GET validates new ref
   assert.equal(mw.middleware(request('https://bma.or.id/campaign/a','POST')).kind,'next');
   assert.equal(mw.middleware(request('https://evil.invalid/campaign/a','GET')).kind,'next');
   assert(mw.config.matcher.includes('/campaign/:path*'));
- }finally{if(original===undefined)delete process.env.BMA_PRIVATE_STORAGE_V1;else process.env.BMA_PRIVATE_STORAGE_V1=original}
+ }finally{if(original===undefined)delete process.env.BMA_PRIVATE_STORAGE_V1;else process.env.BMA_PRIVATE_STORAGE_V1=original;if(project===undefined)delete process.env.NEXT_PUBLIC_SUPABASE_URL;else process.env.NEXT_PUBLIC_SUPABASE_URL=project}
 });
 test('canonical payment requests demand exact HTTPS www and matching configured site',()=>{
  for(const invalid of ['https://bma.or.id/api/checkout','http://www.bma.or.id/api/checkout','https://www.bma.or.id:8443/api/checkout','https://external.invalid/api/checkout','https://a@www.bma.or.id/api/checkout']){
