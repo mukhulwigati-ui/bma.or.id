@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { BellRing, ShieldCheck, HandCoins, Wallet, Users, Copy, QrCode, Receipt, Heart, Settings } from "lucide-react";
 import { createDemoState, summary, rupiah, referralExample, filterHistory, payoutError, requestDemoPayout,
-  simulateDonationAlert, simulatePersonalDonation, toggleDemoFavorite, markDemoAlert, demoReceipt,
+  simulateDonationAlert, simulatePersonalDonation, toggleDemoDevice, toggleDemoFavorite, markDemoAlert, demoReceipt,
   PROGRAMS, DEMO_RATE, DEMO_MIN, DEMO_MAX, type DemoState, type DemoDonation, type DemoStatus } from "./model";
 
 const tabs = ["Mitra","Referral","Pencairan","Notifikasi","Akun","Donasi Saya","Kuitansi","Favorit","Pengaturan","Pembayaran contoh"] as const;
@@ -127,7 +127,7 @@ export default function ReviewerDemo(){
     </section>}
     {tab==="Notifikasi"&&<>
       <section className={box}><h2 className="flex items-center gap-2 text-xl font-bold"><BellRing size={22}/> Perangkat & notifikasi Mitra — Demo</h2><p className="text-sm">Status perangkat contoh: <strong>{state.device?"Terhubung (simulasi)":"Belum terhubung"}</strong>. Tidak ada token perangkat, OTP, atau registrasi Firebase.</p>
-        <button type="button" className={primary} onClick={()=>{update({device:!state.device});setMessage(state.device?"Perangkat contoh dilepas.":"Perangkat contoh terhubung secara lokal.");}}>{state.device?"Lepas perangkat contoh":"Hubungkan perangkat contoh"}</button>
+        <button type="button" className={primary} onClick={()=>result(toggleDemoDevice(state),state.device?"Perangkat contoh dilepas.":"Perangkat contoh terhubung secara lokal.")}>{state.device?"Lepas perangkat contoh":"Hubungkan perangkat contoh"}</button>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={state.voice} onChange={e=>update({voice:e.target.checked,...(!e.target.checked?{speakLocked:false}:{})})}/> Suara donasi (simulasi pengaturan)</label>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={state.speakLocked} disabled={!state.voice} onChange={e=>update({speakLocked:e.target.checked})}/> Bacakan nominal saat layar terkunci (contoh)</label>
         <p className="text-xs text-slate-600">Contoh web tidak menghasilkan suara, notifikasi Android atau pesan FCM. Pada versi Android yang memiliki fitur Uji notifikasi lokal, buka Beranda → Akun dan privasi → Uji notifikasi lokal untuk contoh OS tanpa transaksi. Suara nominal/FCM aktual memerlukan perangkat Mitra asli yang sah.</p>
@@ -159,7 +159,7 @@ export default function ReviewerDemo(){
       <p className="text-sm">Gunakan contoh fiktif saja; tidak ada perubahan profil Supabase, nomor, rekening, email, atau sandi akun login.</p>
       <label className="block text-sm font-semibold">Nama contoh<input className={field} value={name} maxLength={40} onChange={e=>setName(e.target.value)}/></label>
       <label className="block text-sm font-semibold">Nama panggilan contoh<input className={field} value={nickname} maxLength={16} onChange={e=>setNickname(e.target.value)}/></label>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={state.verified} onChange={e=>update({verified:e.target.checked})}/> Simulasi verifikasi WhatsApp (tanpa pesan/nomor)</label>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={state.verified} onChange={e=>update({verified:e.target.checked,...(!e.target.checked?{device:false}:{})})}/> Simulasi verifikasi WhatsApp (tanpa pesan/nomor)</label>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={state.bank} onChange={e=>update({bank:e.target.checked})}/> Gunakan rekening contoh Bank Demo ••••0000</label>
       <label className="block text-sm font-semibold">Target sedekah bulanan contoh<input className={field} inputMode="numeric" value={goal} onChange={e=>setGoal(e.target.value.replace(/[^0-9]/g,"").slice(0,9))}/></label>
       <button type="button" className={primary} onClick={()=>{const n=Number(goal);if(!name.trim()||!nickname.trim()||!Number.isSafeInteger(n)||n<1000||n>100000000){setError("Nama, nama panggilan, dan target contoh Rp1.000–Rp100.000.000 harus valid.");setMessage("");return;}update({name:name.trim(),nickname:nickname.trim(),goal:n});setError("");setMessage("Pengaturan contoh disimpan hanya dalam sesi ini.");}}>Simpan pengaturan contoh</button>
