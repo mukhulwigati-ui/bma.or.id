@@ -87,7 +87,9 @@ test("actual reviewer UI navigates every restricted synthetic flow without any e
    assert.match(body(),/Fundraiser Center — Demo/);
    await click("Referral");assert.match(body(),/example\.invalid/);
    await click("Salin tautan contoh");assert.equal(new URL(copied[0]).hostname,"example.invalid");
-   await click("Buat QR contoh");assert.ok(dom.window.document.querySelector('img[alt="QR alamat contoh tidak aktif"]'));
+   await click("Buat QR contoh");
+   for(let i=0;i<30&&!dom.window.document.querySelector('img[alt="QR alamat contoh tidak aktif"]');i++)await React.act(async()=>{await new Promise(resolve=>setTimeout(resolve,100))});
+   assert.ok(dom.window.document.querySelector('img[alt="QR alamat contoh tidak aktif"]'),body());
    await click("Pencairan");await click("Ajukan simulasi pencairan");assert.match(body(),/Pengajuan pencairan DEMO tersimpan/);
    await click("Ajukan simulasi pencairan");assert.match(body(),/pengajuan demo yang masih menunggu/i);
    await click("Notifikasi");await click("Hubungkan perangkat contoh");await click("Simulasi notifikasi Rp1.000");assert.match(body(),/DEMO — Donasi simulasi Rp1\.000/);
