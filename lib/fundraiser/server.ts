@@ -1,6 +1,7 @@
 // lib/fundraiser/server.ts  (HANYA untuk server / route handler)
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
+import { isRestrictedReviewIdentity, reviewConfig } from "@/lib/play-reviewer-identity";
 import { createServerClient } from "@supabase/ssr";
 import { createClient } from "@sanity/client";
 
@@ -75,6 +76,7 @@ export async function getSessionUser() {
 
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) throw new ApiError(401, "Silakan login terlebih dahulu.");
+  if (isRestrictedReviewIdentity(user, reviewConfig())) throw new ApiError(403, "Akun demo peninjau tidak dapat menggunakan operasi Mitra asli.");
 
   return {user,supabase};
 }
