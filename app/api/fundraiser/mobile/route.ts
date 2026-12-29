@@ -74,7 +74,7 @@ export async function POST(req:Request){
         "events":*[_type=="donationTransaction" && !(_id in path("drafts.**")) &&
           fundraiserPhone in $phones && paymentVerified==true && dateTime(fundraiserCreditedAt)>dateTime($since) &&
           status in ["success","paid","settlement","settled","completed","capture"]] |
-          order(fundraiserCreditedAt desc)[0...60]{_id,amount}
+          order(fundraiserCreditedAt desc)[0...60]{"_id":coalesce(bmaLegacyId,_id),amount}
       }`,{phones,since},{cache:'no-store'});
     if(!allowed(data.owners,device))return invalid();
     return json({success:true,configured:configured(),events:data.events.map(e=>({eventId:hash(e._id),amount:e.amount}))});

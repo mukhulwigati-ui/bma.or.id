@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react'
 import {useClient} from 'sanity'
 import {computeBalances,uniqueDonations,creditedDonations,normalizePhone,resolveCommissionRate,SUCCESS_STATUSES,DONATION_TYPES,type CommissionRow,type WithdrawalRow} from '../../lib/fundraiser/core'
 
-type Fund={_id:string;name?:string;phone?:string;supabaseUserId?:string;commissionRate?:number;feePercentage?:number;fundraiserType?:string;feePaid?:number;totalFee?:number;sisaSaldoFee?:number}
+type Fund={_id:string;bmaLegacyId?:string;name?:string;phone?:string;supabaseUserId?:string;commissionRate?:number;feePercentage?:number;fundraiserType?:string;feePaid?:number;totalFee?:number;sisaSaldoFee?:number}
 type Donation=CommissionRow & {_id:string;_createdAt?:string;fundraiserPhone?:string}
 type Payment=WithdrawalRow & {_id:string;userId?:string;phone?:string;fundraiserPhone?:string;owner?:string;ownerPhone?:string}
 const money=(n?:number)=>n==null?'—':'Rp'+n.toLocaleString('id-ID')
@@ -12,9 +12,11 @@ export function compare(funds:Fund[],docs:Donation[],payments:Payment[]){
   const phones=normalizePhone(f.phone).variants
   const matches=(v?:string)=>!!v&&phones.includes(v)
   const old=uniqueDonations(docs.filter(d=>matches(d.fundraiserPhone)))
-  const valid=creditedDonations(docs,f._id)
-  const withdrawals=payments.filter(p=>p.owner===f._id|| (!!f.supabaseUserId&&p.userId===f.supabaseUserId)||matches(p.phone)||matches(p.ownerPhone)||matches(p.fundraiserPhone))
-  const b=computeBalances({donations:valid,withdrawals,feePaid:f.feePaid,commissionRate:resolveCommissionRate(f),fundraiserId:f._id})
+  const logical=f.bmaLegacyId||f._id
+  const aliases=new Set([f._id,logical])
+  const valid=creditedDonations(docs.filter(d=>!!d.fundraiserId&&aliases.has(d.fundraiserId)).map(d=>({...d,fundraiserId:logical})),logical)
+  const withdrawals=payments.filter(p=>(!!p.owner&&aliases.has(p.owner))|| (!!f.supabaseUserId&&p.userId===f.supabaseUserId)||matches(p.phone)||matches(p.ownerPhone)||matches(p.fundraiserPhone))
+  const b=computeBalances({donations:valid,withdrawals,feePaid:f.feePaid,commissionRate:resolveCommissionRate(f),fundraiserId:logical})
   const oldRate=String(f.fundraiserType||'').trim().toLowerCase()==='bma'?0.2:resolveCommissionRate({commissionRate:f.commissionRate})
   const before=Math.round(old.reduce((a,d)=>a+Math.max(0,Number(d.amount)||0),0)*oldRate)
   const previous=Math.max(0,before-b.totalWithdrawn-b.pendingWithdrawal)
@@ -26,7 +28,7 @@ export function compare(funds:Fund[],docs:Donation[],payments:Payment[]){
     (f.sisaSaldoFee!=null&&f.sisaSaldoFee!==b.availableCommission))
   return {id:f._id,name:f.name||f._id,before,previous,delta,stored:f.totalFee,remaining:f.sisaSaldoFee,missing,review,gap,...b}
  }).sort((a,b)=>Number(b.review)-Number(a.review))
- const ids=new Set(funds.map(f=>f._id))
+ const ids=new Set(funds.flatMap(f=>[f._id,f.bmaLegacyId||f._id]))
  const unmatched=docs.filter(d=>!d.fundraiserId||!ids.has(d.fundraiserId)).length
  return {rows,unmatched,transactions:docs.length,withdrawals:payments.length,time:new Date().toLocaleString('id-ID',{timeZone:'Asia/Jakarta'})}
 }
@@ -43,7 +45,7 @@ export default function CommissionAudit(){
    const rows:T[]=[]
    let cursor=''
    while(active){
-    const page:T[]=await api.fetch<T[]>('*[!(_id in path("drafts.**")) && _id > $cursor && ('+filter+')] | order(_id asc)[0...500]{_id,'+fields+'}',{cursor,types:DONATION_TYPES,success:SUCCESS_STATUSES})
+    const page:T[]=await api.fetch<T[]>('*[!coalesce(bmaStorageArchived,false) && !(_id in path("drafts.**")) && !(_id in path("versions.**")) && _id > $cursor && ('+filter+')] | order(_id asc)[0...500]{_id,'+fields+'}',{cursor,types:DONATION_TYPES,success:SUCCESS_STATUSES})
     rows.push(...page)
     if(page.length<500)break
     cursor=page[page.length-1]._id
@@ -52,8 +54,8 @@ export default function CommissionAudit(){
   }
   setReport(null);setError(false)
   Promise.all([
-   read<Fund>('_type=="fundraiser"','name,phone,supabaseUserId,commissionRate,feePercentage,fundraiserType,feePaid,totalFee,sisaSaldoFee'),
-   read<Donation>('_type in $types && status in $success && (length(fundraiserPhone)>0 || defined(fundraiserId))','amount,status,fundraiserPhone,fundraiserId,paymentVerified,fundraiserCreditedAt,fundraiserFeeAmount,fundraiserFeePercentage,_createdAt,"key":coalesce(orderId,order_id,_id)'),
+   read<Fund>('_type=="fundraiser"','bmaLegacyId,name,phone,supabaseUserId,commissionRate,feePercentage,fundraiserType,feePaid,totalFee,sisaSaldoFee'),
+   read<Donation>('_type in $types && status in $success && (length(fundraiserPhone)>0 || defined(fundraiserId))','amount,status,fundraiserPhone,fundraiserId,paymentVerified,fundraiserCreditedAt,fundraiserFeeAmount,fundraiserFeePercentage,"_createdAt":coalesce(bmaLegacyCreatedAt,_createdAt),"key":coalesce(orderId,order_id,bmaLegacyId,_id)'),
    read<Payment>('_type=="fundraiserWithdrawal"','amount,status,phone,fundraiserPhone,userId,"owner":fundraiser._ref,"ownerPhone":fundraiser->phone')
   ]).then(([f,d,w])=>{if(active)setReport(compare(f,d.sort((a,b)=>String(b._createdAt).localeCompare(String(a._createdAt))),w))}).catch(()=>{if(active)setError(true)})
   return ()=>{active=false}

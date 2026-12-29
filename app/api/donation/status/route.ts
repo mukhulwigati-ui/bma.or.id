@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import {authorizePaymentMutation} from "@/lib/payment-authority";
 import {
   getDonationByOrderId,
   verifyAndSyncCasakuTransaction,
@@ -34,6 +35,9 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    // Legacy order IDs were previously public. Without verified owner or
+    // separate guest capability, return only stored status; no provider sync.
+    if(!await authorizePaymentMutation(orderId)) return statusJson({success:true,status:transaction.status,transaction:{status:transaction.status}});
     const currentStatus = String(transaction.status || "").toLowerCase();
     const isAlreadySuccess = ["success", "paid", "settlement", "completed", "capture"].includes(currentStatus);
 

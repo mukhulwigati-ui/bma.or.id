@@ -1,5 +1,8 @@
 
 import { NextResponse } from 'next/server';
+import { canonicalFilter } from '@/lib/sanity-storage-compat';
+import { privateStorageEnabled } from '@/lib/private-storage-stage2';
+import { appendPrivateProgramCredit,hasProgramCredit,loadProgramCreditState } from '@/lib/private-program-ledger';
 import { createClient } from '@sanity/client';
 import {
   createHmac,
@@ -560,9 +563,9 @@ export async function POST(request: Request) {
 
     const transactionQuery = `
       *[
-        _type == "donationTransaction" &&
+        _type == "donationTransaction" && (${canonicalFilter}) &&
         casakuTransactionId == $transactionId
-      ][0] {
+      ][0...2] {
         _id,
         _rev,
         orderId,
@@ -579,13 +582,9 @@ export async function POST(request: Request) {
       }
     `;
 
-    const pendingTransaction =
-      await sanityClient.fetch<DonationTransaction | null>(
-        transactionQuery,
-        {
-          transactionId: casakuTransactionId,
-        }
-      );
+    const candidates=await sanityClient.fetch<DonationTransaction[]>(transactionQuery,{transactionId:casakuTransactionId});
+    if(candidates.length>1) return jsonResponse({success:false,message:'Transaction identity conflict.'},409);
+    const pendingTransaction=candidates[0]||null;
 
     if (!pendingTransaction) {
       console.error(
@@ -800,7 +799,7 @@ export async function POST(request: Request) {
       fundraiser = await sanityClient.fetch<Fundraiser | null>(
         `
           *[
-            _type == "fundraiser" &&
+            _type == "fundraiser" && (${canonicalFilter}) &&
             (
               phone == $phone ||
               phone == $alternative
@@ -853,26 +852,18 @@ export async function POST(request: Request) {
       );
 
       // B. Update total perolehan program dan daftar donatur.
-      sanityTransaction.patch(
-        finalProgram._id,
-        (patch) =>
-          patch
-            .setIfMissing({
-              collectedRaw: 0,
-              donors: [],
-            })
-            .inc({
-              collectedRaw: donationAmount,
-            })
-            .append('donors', [
-              {
-                _key: donorKey,
-                orderId,
-                name: donorName,
-                amount: donationAmount,
-                date: currentDate,
-              },
-            ])
+      if(privateStorageEnabled()){
+        const state=await loadProgramCreditState(sanityClient,finalProgram._id);
+        // A different transaction with the same historical payment identity needs
+        // review; never credit fundraiser or program again on this path.
+        if(hasProgramCredit(state,orderId,casakuTransactionId)) return jsonResponse({success:false,message:'Payment credit identity conflict.'},409);
+        appendPrivateProgramCredit(sanityTransaction,state,{
+          _key:donorKey,orderId,transactionId:casakuTransactionId,name:donorName,amount:donationAmount,date:currentDate,
+        },{collectedRaw:donationAmount});
+      } else sanityTransaction.patch(finalProgram._id,patch=>
+        patch.setIfMissing({collectedRaw:0,donors:[]}).inc({collectedRaw:donationAmount}).append('donors',[
+          {_key:donorKey,orderId,name:donorName,amount:donationAmount,date:currentDate},
+        ])
       );
 
       // C. Update saldo fundraiser jika referral ditemukan.

@@ -7,6 +7,8 @@ import { createServerClient } from "@supabase/ssr";
 import { resolveReferral } from "@/lib/fundraiser/server";
 import { cookies } from "next/headers";
 import { randomUUID } from "node:crypto";
+import { newDonationStorageFields } from "@/lib/private-storage-stage2";
+import {issuePaymentCapability} from "@/lib/payment-authority";
 
 // ============================================================================
 // NEXT CONFIG
@@ -617,6 +619,7 @@ export async function POST(request: Request) {
   let createdSanityId: string | null = null;
 
   try {
+    const storageFields=newDonationStorageFields();
     const {
       licenseKey,
       qrisId,
@@ -744,6 +747,7 @@ export async function POST(request: Request) {
     }
 
     const orderId = generateOrderId();
+    const capability=storageFields._id?await issuePaymentCapability(orderId):{};
 
     const {
       userId,
@@ -762,6 +766,7 @@ export async function POST(request: Request) {
     const paymentAmount = casaku.totalAmount;
 
     const sanityTransaction = await sanityClient.create({
+      ...storageFields,...capability,
       _type: "donationTransaction",
       orderId,
       transactionId: casaku.transactionId,

@@ -2,7 +2,8 @@ import 'server-only';
 import { NextResponse } from 'next/server';
 // clientServer = useCdn: false, sehingga donasi baru langsung terbaca.
 // (clientPublik memakai CDN dan bisa menunda data beberapa menit.)
-import { readRealtime as client } from '@/lib/sanity-read';
+import { storageReader } from '@/lib/private-storage-stage2';
+import { canonicalFilter, canonicalCreatedAt } from '@/lib/sanity-storage-compat';
 
 // ============================================================
 // NEXT.JS
@@ -200,8 +201,8 @@ function formatDate(value: unknown): string {
 
 /**
  * Menyeragamkan nomor telepon Indonesia:
- * "+62 812-3456-7890", "6281234567890" dan "081234567890"
- * semuanya menjadi "081234567890".
+ * Berbagai format nomor dinormalisasi ke format internasional.
+ * Hasil memakai format internasional yang sama.
  */
 function canonicalPhone(value: unknown): string {
   let digits = String(value ?? '').replace(/[^0-9]/g, '');
@@ -403,7 +404,7 @@ export async function loadProgramsResponse() {
       {
         "programs":
           *[
-            _type in ["program", "campaign"] && !(_id in path("drafts.**")) && coalesce(active,true) != false && defined(slug.current)
+            _type in ["program", "campaign"] && _id in path("*") && coalesce(active,true) != false && defined(slug.current)
           ]
           | order(_createdAt desc)
           {
@@ -440,7 +441,7 @@ export async function loadProgramsResponse() {
 
             description,
 
-            "donors": donors[]{_key,id,orderId,transactionId,casakuTransactionId,name,donorName,amount,date},
+            "donors": donors[]{_key,id,orderId,transactionId,casakuTransactionId,amount,date},
 
             reports[]{_id,_key,title,date,content}
           },
@@ -448,11 +449,11 @@ export async function loadProgramsResponse() {
         "transactions":
           *[
             _type == "donationTransaction" &&
-            status == "success" && !(_id in path("drafts.**"))
+            status == "success" && (${canonicalFilter})
           ]
-          | order(_createdAt desc)
+          | order(${canonicalCreatedAt} desc)
           {
-            _id,
+            "_id": coalesce(bmaLegacyId,_id),
 
             orderId,
             transactionId,
@@ -460,11 +461,9 @@ export async function loadProgramsResponse() {
 
             amount,
 
-            donorName,
-
             fundraiserPhone,
 
-            _createdAt,
+            "_createdAt": ${canonicalCreatedAt},
 
             paidAt,
 
@@ -479,13 +478,17 @@ export async function loadProgramsResponse() {
             status
           },
 
+        "privateLedgers": *[_type=="bmaPrivateProgramDonorLedger" && _id in path("bmaPrivate.programLedger.**")]{
+          "programId":coalesce(programId,bmaLegacyId),
+          donors[]{_key,id,orderId,transactionId,casakuTransactionId,amount,date}
+        },
+
         "fundraiserDocs":
           *[
             _type == "fundraiser" &&
-            !(_id in path("drafts.**"))
+            (${canonicalFilter})
           ]
           {
-            name,
             phone,
             status
           }
@@ -496,7 +499,7 @@ export async function loadProgramsResponse() {
     // FETCH SANITY
     // ========================================================
 
-    const result = await client.fetch(
+    const result = await storageReader().fetch(
       query,
       {},
       {
@@ -538,6 +541,12 @@ export async function loadProgramsResponse() {
         name: normalizeString(doc?.name),
         status: normalizeString(doc?.status).toLowerCase(),
       });
+    }
+
+    const privateLedgers=new Map<string,ProgramDonor[]>();
+    for(const ledger of (Array.isArray(result?.privateLedgers)?result.privateLedgers:[])){
+      if(typeof ledger?.programId!=='string'||!Array.isArray(ledger?.donors)||privateLedgers.has(ledger.programId)) throw new Error('Invalid canonical program ledger');
+      privateLedgers.set(ledger.programId,ledger.donors);
     }
 
     // ========================================================
@@ -610,12 +619,10 @@ export async function loadProgramsResponse() {
         // DONATUR MANUAL DARI SANITY
         // ====================================================
 
-        const manualDonors: ProgramDonor[] =
-          Array.isArray(program?.donors)
-            ? program.donors.map(
-                normalizeManualDonor
-              )
-            : [];
+        const manualDonors: ProgramDonor[] = [
+          ...(Array.isArray(program?.donors)?program.donors:[]),
+          ...(privateLedgers.get(programId)||[]),
+        ].map(normalizeManualDonor);
 
         // ====================================================
         // DEDUPLIKASI BERDASARKAN ORDER ID

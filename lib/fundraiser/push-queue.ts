@@ -66,6 +66,16 @@ export function matchesPushOwner(job: PushJob, owners: PushOwner[]): boolean {
     !owner.waRevoked && (owner.waVersion || "") === job.waVersion;
 }
 
+// Migration can preserve the old fundraiser ID while changing the storage ID.
+// Do not weaken the existing user, active status or WhatsApp-version checks.
+export function matchesCanonicalPushOwner(job:PushJob,paymentFundraiserId:string|undefined,owners:(PushOwner & {bmaLegacyId?:string})[]) {
+  if(owners.length!==1 || !paymentFundraiserId) return false;
+  const owner=owners[0];
+  const aliases=new Set([owner._id,owner.bmaLegacyId||owner._id]);
+  return aliases.has(job.fundraiserId) && aliases.has(paymentFundraiserId) &&
+    matchesPushOwner(job,[{...owner,_id:job.fundraiserId}]);
+}
+
 // Persist receipts individually so a failure on one phone does not resend a
 // donation to the other phones that already received it.
 export async function deliverDevices<T extends {_id: string}>(

@@ -4,8 +4,11 @@ export default defineType({
   name: 'donationTransaction',
   title: 'Transaksi Donasi (Casaku)',
   type: 'document',
+  readOnly: ({document})=>document?.bmaStorageArchived===true,
 
   fields: [
+    defineField({name:'bmaStorageArchived',title:'Arsip privat',type:'boolean',hidden:true,readOnly:true}),
+    defineField({name:'bmaLegacyId',title:'ID riwayat',type:'string',hidden:true,readOnly:true}),
     // =========================================================
     // IDENTITAS TRANSAKSI
     // =========================================================

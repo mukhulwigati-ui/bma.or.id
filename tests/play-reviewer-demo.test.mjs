@@ -44,6 +44,7 @@ test("server auth gate, ordinary referral entry, and preview remain isolated",()
 test("actual route/session entry points run against isolated mocked auth and deny real Mitra access", async()=>{
   const ts = (await import("typescript")).default;
   const identity = await import("../lib/play-reviewer-identity.ts");
+  const compatibility=await import("../lib/sanity-storage-compat.ts");
   function moduleFrom(path, mocks) {
     const src=fs.readFileSync(new URL("../"+path,import.meta.url),"utf8");
     const js=ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;
@@ -84,6 +85,7 @@ test("actual route/session entry points run against isolated mocked auth and den
       "@sanity/client":{createClient:()=>({fetch:()=>{sanityOps++;throw Error("Unexpected Sanity access")}})},
       "./core":{},
       "../referral":{},
+      "../sanity-storage-compat":compatibility,
     });
     assert.equal(await session.getReviewAccess(),"allowed");
     assert.equal((await route.GET()).headers.get("cache-control"),"private, no-store");

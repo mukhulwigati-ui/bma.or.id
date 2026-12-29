@@ -1,4 +1,5 @@
 // lib/member.ts — logika bersama halaman akun (aman dipakai di client).
+import {ownsDonationRow} from "./donation-ownership";
 
 export const SUCCESSFUL_STATUSES = ["success", "paid", "completed", "settlement", "settled", "capture"];
 export const PENDING_STATUSES = ["pending", "unpaid", "waiting", "processing"];
@@ -84,13 +85,13 @@ export async function fetchMyDonations(supabase: any, user: any): Promise<any[]>
   // Cocokkan email hanya jika email sudah terverifikasi.
   if (user.email && user.email_confirmed_at) {
     const email = String(user.email).replace(/["\\]/g, "\\$&");
-    const result = await fetchAll(() => base().or(`user_id.eq.${user.id},donor_email.eq."${email}"`));
-    if (!result.error) return result.data;
+    const result = await fetchAll(() => base().or(`user_id.eq.${user.id},and(user_id.is.null,donor_email.eq."${email}")`));
+    if (!result.error) return result.data.filter(row=>ownsDonationRow(row,user));
     console.warn("Pencarian lewat email gagal, memakai user_id saja:", result.error);
   }
 
   const { data, error } = await fetchAll(() => base().eq("user_id", user.id));
   if (error) throw error;
-  return data;
+  return data.filter(row=>ownsDonationRow(row,user));
 }
 

@@ -1,17 +1,31 @@
 import 'server-only';
-import { readRealtime } from '@/lib/sanity-read';
+import { storageReader,privateStorageEnabled } from '@/lib/private-storage-stage2';
+import { canonicalFilter } from '@/lib/sanity-storage-compat';
+import {canViewPayment} from '@/lib/payment-authority';
 import type { PaymentTransaction } from '@/lib/payment-view';
 
-export type PublicPaymentTransaction = Omit<PaymentTransaction, 'prayer' | 'donorName'>;
+export type PublicPaymentTransaction = Omit<PaymentTransaction, 'prayer' | 'donorName'> & {access?:'authorized'|'status-only'};
 
 // Select only the payment fields required by the existing pages.
-export async function loadPublicPayment(orderId: unknown) {
+export async function loadPublicPayment(orderId: unknown):Promise<PublicPaymentTransaction|null> {
   if(typeof orderId!=='string'||!orderId.trim()||orderId.length>200) return null;
-  return readRealtime.fetch<PublicPaymentTransaction|null>(
-    `*[_type=="donationTransaction" && orderId==$orderId][0]{
+  const reader=storageReader();
+  const id=orderId.trim();
+  if(privateStorageEnabled()){
+    const matches=await reader.fetch<{status?:string;bmaGuestCapabilityHash?:string}[]>(
+      `*[_type=="donationTransaction" && (${canonicalFilter}) && orderId==$orderId][0...2]{status,bmaGuestCapabilityHash}`,
+      {orderId:id},{cache:'no-store'});
+    if(matches.length!==1)return null;
+    if(!await canViewPayment(id,matches[0].bmaGuestCapabilityHash)) {
+      return {orderId:id,status:matches[0].status,access:'status-only'};
+    }
+  }
+  const rows=await reader.fetch<PublicPaymentTransaction[]>(
+    `*[_type=="donationTransaction" && (${canonicalFilter}) && orderId==$orderId][0...2]{
       orderId, status, amount, totalAmount, paymentMethod, gatewayPaymentMethod,
       accountId, paymentAccountId, bankName, accountName, accountNumber, paidAt, expiresAt, expiredAt,
       casakuTransactionId, qrString, "provider":coalesce(paymentProvider,gateway),
       "programTitle":programName->title, "programSlug":coalesce(programName->slug.current,programSlug)
     }`,{orderId:orderId.trim()},{cache:'no-store'});
+  return rows.length===1?{...rows[0],access:'authorized'}:null; // fail closed on collisions
 }

@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { canonicalFilter, logicalRecordId } from "../sanity-storage-compat";
+import { privateStorageEnabled } from "../private-storage-stage2";
+import { appendPrivateProgramCredit, hasProgramCredit, loadProgramCreditState } from "../private-program-ledger";
 import { buildPushJob } from "../fundraiser/push-queue";
 import { resolveCommissionRate, normalizePhone as normalizeFundraiserPhone } from "../fundraiser/core";
 import { createClient } from "@sanity/client";
@@ -62,6 +65,7 @@ export type CasakuStatus =
 
 export interface DonationTransaction {
   _id: string;
+  bmaLegacyId?: string;
   _rev?: string;
 
   orderId?: string;
@@ -118,6 +122,7 @@ interface ProgramDocument {
 
 interface FundraiserDocument {
   _id: string;
+  bmaLegacyId?: string;
   _rev?: string;
 
   phone?: string;
@@ -416,6 +421,7 @@ function assertCasakuProvider(
 
 const DONATION_PROJECTION = `
   _id,
+  bmaLegacyId,
   _rev,
 
   orderId,
@@ -465,87 +471,27 @@ const DONATION_PROJECTION = `
 // GETTERS
 // ============================================================================
 
-export async function getDonationByOrderId(
-  orderId: string
-): Promise<DonationTransaction | null> {
-  const normalizedOrderId = cleanText(orderId, 250);
-
-  if (!normalizedOrderId) {
-    return null;
-  }
-
-  return paymentSanityClient.fetch<DonationTransaction | null>(
-    `*[
-      _type == "donationTransaction" &&
-      orderId == $orderId
-    ][0]{
-      ${DONATION_PROJECTION}
-    }`,
-    {
-      orderId: normalizedOrderId,
-    }
+async function getUniqueDonation(condition: string, params: Record<string, string>): Promise<DonationTransaction|null> {
+  // Whitelisted conditions are internal constants only, and all user input is parameterized.
+  const rows=await paymentSanityClient.fetch<DonationTransaction[]>(
+    `*[_type=="donationTransaction" && (${canonicalFilter}) && (${condition})][0...2]{${DONATION_PROJECTION}}`,
+    params,{cache:"no-store"}
   );
+  if(rows.length>1) throw new Error("Canonical donation lookup conflict");
+  return rows[0]||null;
 }
 
-export async function getDonationByTransactionId(
-  transactionId: string
-): Promise<DonationTransaction | null> {
-  const normalizedId = cleanText(transactionId, 250);
-
-  if (!normalizedId) {
-    return null;
-  }
-
-  const byCasakuId =
-    await paymentSanityClient.fetch<DonationTransaction | null>(
-      `*[
-        _type == "donationTransaction" &&
-        casakuTransactionId == $transactionId
-      ][0]{
-        ${DONATION_PROJECTION}
-      }`,
-      {
-        transactionId: normalizedId,
-      }
-    );
-
-  if (byCasakuId) {
-    return byCasakuId;
-  }
-
-  return paymentSanityClient.fetch<DonationTransaction | null>(
-    `*[
-      _type == "donationTransaction" &&
-      transactionId == $transactionId
-    ][0]{
-      ${DONATION_PROJECTION}
-    }`,
-    {
-      transactionId: normalizedId,
-    }
-  );
+export async function getDonationByOrderId(orderId:string):Promise<DonationTransaction|null> {
+  const id=cleanText(orderId,250);
+  return id?getUniqueDonation("orderId == $id",{id}):null;
 }
-
-export async function getDonationById(
-  id: string
-): Promise<DonationTransaction | null> {
-  const normalizedId = cleanText(id, 250);
-
-  if (!normalizedId) {
-    return null;
-  }
-
-  return paymentSanityClient.fetch<DonationTransaction | null>(
-    `*[
-      _type == "donationTransaction" &&
-      _id == $id
-    ][0]{
-      ${DONATION_PROJECTION}
-    }`,
-    {
-      id: normalizedId,
-    }
-  );
+export async function getDonationByTransactionId(transactionId:string):Promise<DonationTransaction|null> {
+  const id=cleanText(transactionId,250);
+  return id?getUniqueDonation("casakuTransactionId == $id || transactionId == $id",{id}):null;
+}
+export async function getDonationById(id:string):Promise<DonationTransaction|null> {
+  const value=cleanText(id,250);
+  return value?getUniqueDonation("_id == $id || bmaLegacyId == $id",{id:value}):null;
 }
 
 async function getProgramBySlug(
@@ -1286,10 +1232,11 @@ async function creditProgram(
   const transactionId =
     getCasakuTransactionId(current);
 
-  const donorExists = await programDonorAlreadyExists(
-    current.programId,
-    current
-  );
+  const privateState=privateStorageEnabled()
+    ? await loadProgramCreditState(paymentSanityClient,current.programId) : null;
+  const donorExists = privateState
+    ? hasProgramCredit(privateState,current.orderId,transactionId)
+    : await programDonorAlreadyExists(current.programId,current);
 
   if (donorExists) {
     try {
@@ -1339,22 +1286,12 @@ async function creditProgram(
   const creditedAt = new Date().toISOString();
 
   try {
-    await paymentSanityClient
-      .transaction()
-      .patch(current.programId, (patch) =>
-        patch
-          .setIfMissing({
-            collectedAmount: 0,
-            collectedRaw: 0,
-            donors: [],
-          })
-          .inc({
-            collectedAmount: amount,
-            collectedRaw: amount,
-          })
-          .append("donors", [donor])
-      )
-      .patch(current._id, (patch) =>
+    const creditTx=paymentSanityClient.transaction();
+    if(privateState) appendPrivateProgramCredit(creditTx,privateState,donor,{collectedAmount:amount,collectedRaw:amount});
+    else creditTx.patch(current.programId, (patch) =>
+      patch.setIfMissing({collectedAmount:0,collectedRaw:0,donors:[]})
+        .inc({collectedAmount:amount,collectedRaw:amount}).append("donors",[donor]));
+    await creditTx.patch(current._id, (patch) =>
         patch
           .ifRevisionId(requireRevision(current))
           .set({
@@ -1435,7 +1372,7 @@ async function creditFundraiser(
   const fundraiser =
     await paymentSanityClient.fetch<FundraiserDocument | null>(
       `*[
-        _type == "fundraiser" && !(_id in path("drafts.**")) &&
+        _type == "fundraiser" && (${canonicalFilter}) &&
         (
           phone == $phone0 ||
           phone == $phone62 ||
@@ -1443,6 +1380,7 @@ async function creditFundraiser(
         )
       ][0]{
         _id,
+        bmaLegacyId,
         _rev,
 
         phone,
@@ -1535,7 +1473,7 @@ async function creditFundraiser(
       fundraiser.supabaseUserId && fundraiser.status === "active" &&
       !fundraiser.waRevoked && !fundraiser._id.startsWith("drafts.")) {
     creditTransaction.createIfNotExists(buildPushJob({
-      donationId: current._id, fundraiserId: fundraiser._id,
+      donationId: logicalRecordId(current), fundraiserId: logicalRecordId(fundraiser),
       userId: fundraiser.supabaseUserId, phone: phone.international,
       waVersion: fundraiser.waVersion || "", amount: donationAmount, creditedAt,
     }));
@@ -1567,7 +1505,7 @@ async function creditFundraiser(
           .ifRevisionId(requireRevision(current))
           .set({
             fundraiserCreditedAt: creditedAt,
-            fundraiserId: fundraiser._id,
+            fundraiserId: logicalRecordId(fundraiser),
             fundraiserType: fundraiserType || "freelance",
             fundraiserFeePercentage: feePercentage,
             fundraiserFeeAmount: feeAmount,
@@ -1643,7 +1581,7 @@ export async function ensureDonationCredits(
   if (fundraiserResult.credited && current.paymentVerified && current.fundraiserPhone) {
     try {
       const { notifyFundraiser } = await import("../fundraiser/push");
-      await notifyFundraiser(current._id);
+      await notifyFundraiser(logicalRecordId(current));
     } catch {
       console.warn("[FCM] Immediate notification failed; queue will retry");
     }
@@ -1847,7 +1785,7 @@ export async function reconcilePendingCasakuDonations(
         ) &&
         status == "pending" &&
         (length(casakuTransactionId)>0 || length(transactionId)>0) &&
-        !(_id in path("drafts.**"))
+        (${canonicalFilter})
       ] | order(coalesce(lastCasakuCheckAt, _createdAt) asc, _id asc)[0...$limit]{
         ${DONATION_PROJECTION}
       }`,

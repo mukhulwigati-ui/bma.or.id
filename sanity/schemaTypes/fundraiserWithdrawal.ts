@@ -6,8 +6,11 @@ export default defineType({
   name: 'fundraiserWithdrawal',
   title: 'Penarikan Komisi Fundraiser',
   type: 'document',
+  readOnly: ({document})=>document?.bmaStorageArchived===true,
 
   fields: [
+    defineField({name:'bmaStorageArchived',title:'Arsip privat',type:'boolean',hidden:true,readOnly:true}),
+    defineField({name:'bmaLegacyId',title:'ID riwayat',type:'string',hidden:true,readOnly:true}),
     defineField({
       name: 'userId',
       title: 'Supabase User ID',
