@@ -75,23 +75,17 @@ async function fetchAll(query: () => any): Promise<{ data: any[]; error: any }> 
   }
 }
 
-/** Donasi MILIK user saja. Tidak ada fallback tanpa filter. */
+/** Donasi MILIK user saja. RLS, exact user_id filter, and row check. */
 export async function fetchMyDonations(supabase: any, user: any): Promise<any[]> {
-  const base = () =>
-    supabase.from("donations").select("*")
+  if(typeof user?.id!=='string'||!user.id)throw new Error("Identitas akun belum terverifikasi.");
+  const query = () =>
+    supabase.from("donations").select("*").eq("user_id",user.id)
       .order("created_at", { ascending: false })
       .order("id", { ascending: false });
 
-  // Cocokkan email hanya jika email sudah terverifikasi.
-  if (user.email && user.email_confirmed_at) {
-    const email = String(user.email).replace(/["\\]/g, "\\$&");
-    const result = await fetchAll(() => base().or(`user_id.eq.${user.id},and(user_id.is.null,donor_email.eq."${email}")`));
-    if (!result.error) return result.data.filter(row=>ownsDonationRow(row,user));
-    console.warn("Pencarian lewat email gagal, memakai user_id saja:", result.error);
-  }
-
-  const { data, error } = await fetchAll(() => base().eq("user_id", user.id));
-  if (error) throw error;
+  // Unassigned history is retained in the database for authorized review,
+  // never inferred from an email or relinked by a client.
+  const {data,error}=await fetchAll(query);
+  if(error)throw error;
   return data.filter(row=>ownsDonationRow(row,user));
 }
-

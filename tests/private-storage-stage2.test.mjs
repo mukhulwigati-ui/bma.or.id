@@ -142,7 +142,7 @@ test('guest token is separate, high-entropy, not stored in raw form and exact ow
  const user={id:'user-a',email:'a@example.invalid',email_confirmed_at:'mock'};
  assert(ownsDonationRow({user_id:'user-a',donor_email:'other@example.invalid'},user));
  assert(!ownsDonationRow({user_id:'user-b',donor_email:'a@example.invalid'},user));
- assert(ownsDonationRow({user_id:null,donor_email:'a@example.invalid'},user));
+ assert(!ownsDonationRow({user_id:null,donor_email:'a@example.invalid'},user));
  assert(!ownsDonationRow({user_id:null,donor_email:'a@example.invalid'},{...user,email_confirmed_at:null}));
 });
 test('enabled legacy guest receives status only with no detail query; verified capability permits detail',async()=>{

@@ -23,17 +23,27 @@ async function authenticatedOwner(orderId:string) {
     const db=createServerClient(url,key,{cookies:{getAll:()=>jar.getAll(),setAll:()=>{/* read-only owner check */}}});
     const result=await db.auth.getUser();
     const user=result.data.user;
-    if(result.error||!user)return false;
-    // Caller-supplied email or order ID alone is never authority. RLS and
-    // explicit verified ownership both must permit the row. Old invoice
-    // column variants are tried independently, never an unfiltered lookup.
-    for(const field of ['invoice_id','order_id']){
-      const owned=await db.from('donations').select('user_id,donor_email').eq(field,orderId).eq('user_id',user.id).limit(2);
-      if(!owned.error&&owned.data?.some(row=>ownsDonationRow(row,user)))return true;
-      if(user.email&&user.email_confirmed_at){
-        const legacy=await db.from('donations').select('user_id,donor_email').eq(field,orderId).is('user_id',null).eq('donor_email',user.email).limit(2);
-        if(!legacy.error&&legacy.data?.some(row=>ownsDonationRow(row,user)))return true;
-      }
+    if(result.error||!user||typeof user.id!=='string'||!user.id)return false;
+    // Production RLS is auth.uid() = user_id and donations has no
+    // donor_email column. Verified identity plus an explicitly assigned row
+    // and exact order link are both required. Never infer orphan ownership.
+    const id=orderId.trim();
+    if(!id)return false;
+    const checkoutPath='/payment?order_id='+encodeURIComponent(id);
+    const exactKeys:[string,string][]=[
+      ['invoice_id',id],
+      ['order_id',id],
+      // Checkout's documented base payload stores this exact payment URL
+      // even when both invoice columns are absent. Legacy donate stores
+      // a provider ID instead; that is deliberately NOT used as authority.
+      ['payment_url','https://www.bma.or.id'+checkoutPath],
+      ['payment_url','https://bma.or.id'+checkoutPath],
+    ];
+    for(const [field,value] of exactKeys){
+      try{
+        const owned=await db.from('donations').select('user_id').eq(field,value).eq('user_id',user.id).limit(2);
+        if(!owned.error&&Array.isArray(owned.data)&&owned.data.length>0&&owned.data.every(row=>ownsDonationRow(row,user)))return true;
+      }catch{/* an absent/failed key never broadens the next exact query */}
     }
   }catch{/* deny on auth/network errors without exposing provider detail */}
   return false;
