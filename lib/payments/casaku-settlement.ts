@@ -107,6 +107,7 @@ export interface DonationTransaction {
   programId?: string;
   programTitle?: string;
 
+  webhookReceivedAt?: string;
   programCreditedAt?: string;
   fundraiserCreditedAt?: string;
 
@@ -458,6 +459,7 @@ const DONATION_PROJECTION = `
   programSlug,
   slug,
 
+  webhookReceivedAt,
   programCreditedAt,
   fundraiserCreditedAt,
 
@@ -1541,6 +1543,15 @@ async function creditFundraiser(
 // ENSURE DONATION CREDITS
 // ============================================================================
 
+// The legacy /api/callback writes this marker in the same atomic commit as
+// its original program and fundraiser increments. Do not re-credit or re-send
+// via the modern path: historical legacy side effects have no modern locks.
+// No historical marker is inferred or backfilled. The flag-off flow is unchanged.
+export function legacySettlementOwnsEffects(transaction: DonationTransaction): boolean {
+  return privateStorageEnabled() && isPaymentSuccess(transaction) &&
+    typeof transaction.webhookReceivedAt === "string" && transaction.webhookReceivedAt.trim().length > 0;
+}
+
 export async function ensureDonationCredits(
   transaction: DonationTransaction
 ): Promise<{
@@ -1565,6 +1576,13 @@ export async function ensureDonationCredits(
     throw new Error(
       "Transaksi belum berstatus sukses. Kredit tidak dapat diproses."
     );
+  }
+
+  if (legacySettlementOwnsEffects(current)) {
+    return {
+      program: { credited: false, reason: "legacy_settlement_already_committed" },
+      fundraiser: { credited: false, reason: "legacy_settlement_already_committed" },
+    };
   }
 
   const programResult = await creditProgram(current);
@@ -1680,6 +1698,10 @@ export async function verifyAndSyncCasakuTransaction(
     const credits = await ensureDonationCredits(
       updatedTransaction
     );
+
+    if (legacySettlementOwnsEffects(updatedTransaction)) {
+      return { status: "success", casakuStatus: checkResult.status, updated: true, credits };
+    }
 
     // Notifikasi WhatsApp otomatis. Best-effort dan idempoten
     // (tidak terkirim dua kali meskipun webhook juga mengirim).

@@ -27,3 +27,7 @@
 `npx tsc --noEmit --incremental false`
 
 Build OpenNext with inert placeholders for required env only; this verifies code bundle, not actual deployed permissions or payment provider operations. No real secrets, real payments or FCM/WhatsApp notifications. Do not represent mocks as end-to-end production proof.
+
+### Cross-handler replay gate
+
+The legacy callback's `webhookReceivedAt` is written in its atomic success/program/fundraiser transaction. In stage-enabled mode, the modern webhook and a racing status poller treat successful rows with this explicit marker as legacy-owned for credit and external delivery. Do not infer or backfill it for other rows. This preserves legacy floor(10%) and modern configured rounded commissions and avoids cross-handler re-sends; a legacy external delivery that failed remains an owner-reviewed historical exception, not an automatic modern retry. Signed synthetic requests test both handler orders, invalid signature, mismatched amount and a preverified pending row without touching payment providers. The actual provider-configured callback URL and downstream delivery permissions still require owner verification; the flag remains off.

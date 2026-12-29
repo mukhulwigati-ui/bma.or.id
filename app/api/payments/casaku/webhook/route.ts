@@ -6,6 +6,7 @@ import {
 import {
   getDonationByTransactionId,
   settleCasakuWebhook,
+  legacySettlementOwnsEffects,
 } from '@/lib/payments/casaku-settlement';
 import { notifyDonationSuccess } from '@/lib/payments/casaku-whatsapp';
 import { syncDonationToSheets } from '@/lib/payments/casaku-sheets';
@@ -371,13 +372,14 @@ export async function POST(request: Request) {
     // Kegagalan salah satunya tidak membatalkan pembayaran.
     // ========================================================
 
-    const [sheet, whatsapp] = await Promise.all([
-      syncDonationToSheets(settled._id),
-      notifyDonationSuccess(settled._id),
-    ]);
-
-    console.log('CASAKU SHEETS:', sheet);
-    console.log('CASAKU WHATSAPP:', whatsapp);
+    if (!legacySettlementOwnsEffects(settled)) {
+      const [sheet, whatsapp] = await Promise.all([
+        syncDonationToSheets(settled._id),
+        notifyDonationSuccess(settled._id),
+      ]);
+      console.log('CASAKU SHEETS:', sheet);
+      console.log('CASAKU WHATSAPP:', whatsapp);
+    }
 
     // ========================================================
     // 8. SELESAI
