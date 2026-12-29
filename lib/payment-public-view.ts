@@ -12,11 +12,11 @@ export async function loadPublicPayment(orderId: unknown):Promise<PublicPaymentT
   const reader=storageReader();
   const id=orderId.trim();
   if(privateStorageEnabled()){
-    const matches=await reader.fetch<{status?:string;bmaGuestCapabilityHash?:string}[]>(
-      `*[_type=="donationTransaction" && (${canonicalFilter}) && orderId==$orderId][0...2]{status,bmaGuestCapabilityHash}`,
+    const matches=await reader.fetch<{status?:string;bmaGuestCapabilityHash?:string;bmaGuestCapabilityExpiresAt?:string}[]>(
+      `*[_type=="donationTransaction" && (${canonicalFilter}) && orderId==$orderId][0...2]{status,bmaGuestCapabilityHash,bmaGuestCapabilityExpiresAt}`,
       {orderId:id},{cache:'no-store'});
     if(matches.length!==1)return null;
-    if(!await canViewPayment(id,matches[0].bmaGuestCapabilityHash)) {
+    if(!await canViewPayment(id,matches[0].bmaGuestCapabilityHash,matches[0].bmaGuestCapabilityExpiresAt)) {
       return {orderId:id,status:matches[0].status,access:'status-only'};
     }
   }

@@ -138,7 +138,7 @@ test('guest token is separate, high-entropy, not stored in raw form and exact ow
  const a=capability.createPaymentCapability('old-order'),b=capability.createPaymentCapability('old-order');
  assert.equal(a.token.length,43);assert.notEqual(a.token,b.token);assert.notEqual(a.token,'old-order');
  assert.equal(a.name,b.name);assert(!a.name.includes('old-order'));assert(capability.matchesPaymentCapability(a.token,a.hash));assert(!capability.matchesPaymentCapability(b.token,a.hash));
- assert(!capability.matchesPaymentCapability('old-order',a.hash));assert(!capability.matchesPaymentCapability(a.token,'invalid'));
+ assert(!capability.matchesPaymentCapability('old-order',a.hash));assert(capability.validGuestCapability(a.token,a.hash,a.expiresAt));assert(!capability.validGuestCapability(a.token,a.hash,a.expiresAt,Date.parse(a.expiresAt)));assert(!capability.validGuestCapability(a.token,a.hash,undefined));assert(!capability.matchesPaymentCapability(a.token,'invalid'));
  const user={id:'user-a',email:'a@example.invalid',email_confirmed_at:'mock'};
  assert(ownsDonationRow({user_id:'user-a',donor_email:'other@example.invalid'},user));
  assert(!ownsDonationRow({user_id:'user-b',donor_email:'a@example.invalid'},user));

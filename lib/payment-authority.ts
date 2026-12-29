@@ -1,7 +1,7 @@
 import 'server-only';
 import {cookies} from 'next/headers';
 import {createServerClient} from '@supabase/ssr';
-import {createPaymentCapability,matchesPaymentCapability,paymentCookieName} from './payment-capability';
+import {createPaymentCapability,validGuestCapability,paymentCookieName} from './payment-capability';
 import {storageReader,privateStorageEnabled} from './private-storage-stage2';
 import {canonicalFilter} from './sanity-storage-compat';
 import {ownsDonationRow} from './donation-ownership';
@@ -12,7 +12,7 @@ export async function issuePaymentCapability(orderId:string) {
   const capability=createPaymentCapability(orderId);
   const jar=await cookies();
   jar.set(capability.name,capability.token,{httpOnly:true,secure:true,sameSite:'lax',path:'/',maxAge:24*60*60});
-  return {bmaGuestCapabilityHash:capability.hash};
+  return {bmaGuestCapabilityHash:capability.hash,bmaGuestCapabilityExpiresAt:capability.expiresAt};
 }
 
 async function authenticatedOwner(orderId:string) {
@@ -38,11 +38,11 @@ async function authenticatedOwner(orderId:string) {
   }catch{/* deny on auth/network errors without exposing provider detail */}
   return false;
 }
-export async function canViewPayment(orderId:string,hash:unknown) {
+export async function canViewPayment(orderId:string,hash:unknown,expiresAt:unknown) {
   if(!orderId||orderId.length>250)return false;
   try{
     const jar=await cookies();
-    if(matchesPaymentCapability(jar.get(paymentCookieName(orderId))?.value,hash))return true;
+    if(validGuestCapability(jar.get(paymentCookieName(orderId))?.value,hash,expiresAt))return true;
   }catch{/* no valid cookie */}
   return authenticatedOwner(orderId);
 }
@@ -52,9 +52,9 @@ export async function authorizePaymentMutation(orderId:string) {
   if(!privateStorageEnabled())return true;
   if(typeof orderId!=='string'||!orderId.trim()||orderId.length>250)return false;
   try{
-    const rows=await storageReader().fetch<{bmaGuestCapabilityHash?:string}[]>(
-      `*[_type=="donationTransaction" && (${canonicalFilter}) && orderId==$id][0...2]{bmaGuestCapabilityHash}`,
+    const rows=await storageReader().fetch<{bmaGuestCapabilityHash?:string;bmaGuestCapabilityExpiresAt?:string}[]>(
+      `*[_type=="donationTransaction" && (${canonicalFilter}) && orderId==$id][0...2]{bmaGuestCapabilityHash,bmaGuestCapabilityExpiresAt}`,
       {id:orderId.trim()},{cache:'no-store'});
-    return rows.length===1&&await canViewPayment(orderId.trim(),rows[0].bmaGuestCapabilityHash);
+    return rows.length===1&&await canViewPayment(orderId.trim(),rows[0].bmaGuestCapabilityHash,rows[0].bmaGuestCapabilityExpiresAt);
   }catch{return false;}
 }
