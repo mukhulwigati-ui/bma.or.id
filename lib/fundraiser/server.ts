@@ -12,6 +12,7 @@ import {
   creditedDonations, type CommissionRow, isBlockedStatus,
 } from "./core";
 import { isReferralCode, readReferral, referralBase } from "../referral";
+import { canonicalFilter, canonicalCreatedAt, logicalRecordId } from "../sanity-storage-compat";
 
 const SANITY_TOKEN = process.env.SANITY_API_WRITE_TOKEN || process.env.SANITY_API_TOKEN;
 
@@ -114,6 +115,8 @@ export type Account = Awaited<ReturnType<typeof getAccount>>;
 
 export type Fundraiser = {
   _id: string;
+  _rev?: string;
+  bmaLegacyId?: string;
   supabaseUserId?: string;
   name?: string;
   phone?: string;
@@ -142,9 +145,9 @@ export async function resolveOwnership(account: Account) {
   const used = new ApiError(409, "Nomor WhatsApp ini sudah digunakan akun lain. Hubungi admin.");
 
   const docs = await sanity.fetch<Fundraiser[]>(
-    `*[_type == "fundraiser" && !(_id in path("drafts.**")) &&
-       (supabaseUserId == $userId || phone in $phones)] | order(_createdAt asc) {
-      _id, supabaseUserId, name, phone, status, feePaid, commissionRate, feePercentage, fundraiserType,
+    `*[_type == "fundraiser" && (${canonicalFilter}) &&
+       (supabaseUserId == $userId || phone in $phones)] | order(${canonicalCreatedAt} asc) {
+      _id, _rev, bmaLegacyId, supabaseUserId, name, phone, status, feePaid, commissionRate, feePercentage, fundraiserType,
       bankName, accountName, accountNumber, verifiedPhone, waRevoked, waVersion, referralCode
     }`,
     { userId: account.user.id, phones: account.phone.variants }
@@ -220,7 +223,7 @@ export async function resolveReferral(request: Request, fallback?: unknown, dono
     const owner = (await sanity.getDocument(`referralCode.${ref}`)) as { userId?: string } | undefined;
     if (!owner?.userId) return "";
     const fundraiser = await sanity.fetch<Fundraiser | null>(
-      `*[_type == "fundraiser" && !(_id in path("drafts.**")) && supabaseUserId == $userId][0] { phone, status }`,
+      `*[_type == "fundraiser" && (${canonicalFilter}) && supabaseUserId == $userId][0] { phone, status }`,
       { userId: owner.userId }
     );
     if (!fundraiser || isBlockedStatus(fundraiser.status)) return "";
@@ -264,7 +267,8 @@ export async function syncFundraiser(account: Account) {
     await sanity.createIfNotExists({ _id: fundraiserId, _type: "fundraiser", ...defaults, ...data, referralCode });
   } else {
     // status tidak ditimpa: keputusan admin (suspended dll.) tetap berlaku.
-    const patch=sanity.patch(fundraiserId).setIfMissing(defaults).set({ ...data, referralCode });
+    if(!fundraiser._rev) throw new ApiError(409,"Data fundraiser berubah. Muat ulang dan coba lagi.");
+    const patch=sanity.patch(fundraiserId).ifRevisionId(fundraiser._rev).setIfMissing(defaults).set({ ...data, referralCode });
     if(normalizePhone(fundraiser.phone).international!==account.phone.international || fundraiser.supabaseUserId!==account.user.id){
       patch.unset(["verifiedPhone"]).set({waVersion:crypto.randomUUID()});
     }
@@ -288,16 +292,19 @@ type Withdrawal = {
 
 /** Sumber tunggal data keuangan: dipakai stats DAN withdraw. */
 export async function getFinance(account: Account, ownership: Ownership) {
+  const owner=ownership.fundraiser;
+  const logicalId=owner?logicalRecordId(owner):"-";
+  const fundraiserIds=owner?[...new Set([owner._id,logicalId])]:["-"];
   const data = await sanity.fetch<{ donations: Donation[]; withdrawals: Withdrawal[] }>(
     `{
-      "donations": *[_type in $types && !(_id in path("drafts.**")) &&
-        status in $success && fundraiserId == $fundraiserId && paymentVerified == true && defined(fundraiserCreditedAt)] | order(_createdAt desc) {
-        _id, amount, status, fundraiserId, paymentVerified, fundraiserCreditedAt,
-        fundraiserFeeAmount, fundraiserFeePercentage, "key": coalesce(orderId, order_id, _id)
+      "donations": *[_type in $types && (${canonicalFilter}) &&
+        status in $success && fundraiserId in $fundraiserIds && paymentVerified == true && defined(fundraiserCreditedAt)] | order(${canonicalCreatedAt} desc) {
+        _id, amount, status, "fundraiserId": $logicalId, paymentVerified, fundraiserCreditedAt,
+        fundraiserFeeAmount, fundraiserFeePercentage, "key": coalesce(orderId, order_id, bmaLegacyId, _id)
       },
-      "withdrawals": *[_type == "fundraiserWithdrawal" && !(_id in path("drafts.**")) && (
+      "withdrawals": *[_type == "fundraiserWithdrawal" && (${canonicalFilter}) && (
         userId == $userId || fundraiserPhone in $phones || phone in $phones ||
-        fundraiser->phone in $phones || fundraiser._ref == $fundraiserId
+        fundraiser->phone in $phones || fundraiser._ref in $fundraiserIds
       )] | order(coalesce(requestedAt, _createdAt) desc) {
         _id, amount, status, "requestedAt": coalesce(requestedAt, _createdAt),
         processedAt, paidAt, bankName, accountName, accountNumber,
@@ -309,11 +316,11 @@ export async function getFinance(account: Account, ownership: Ownership) {
       success: SUCCESS_STATUSES,
       phones: account.phone.variants,
       userId: account.user.id,
-      fundraiserId: ownership.fundraiser?._id ?? "-",
+      fundraiserIds,logicalId,
     }
   );
 
-  const donations = creditedDonations(data.donations ?? [], ownership.fundraiser?._id);
+  const donations = creditedDonations(data.donations ?? [], owner?logicalId:undefined);
   const withdrawals = data.withdrawals ?? [];
 
   // Tarif hanya dari dokumen yang dikelola admin, bukan dari profil pengguna.
@@ -322,6 +329,6 @@ export async function getFinance(account: Account, ownership: Ownership) {
   return {
     donations,
     withdrawals,
-    balances: computeBalances({ fundraiserId: ownership.fundraiser?._id, donations, withdrawals, commissionRate, feePaid: ownership.feePaid }),
+    balances: computeBalances({ fundraiserId: owner?logicalId:undefined, donations, withdrawals, commissionRate, feePaid: ownership.feePaid }),
   };
 }

@@ -20,6 +20,19 @@ export default async function ThankYouPage({searchParams}:{searchParams:Promise<
   const params=await searchParams;
   const tx=await loadPublicPayment(params.order_id||params.invoice||params.id);
   if(!tx?.orderId) return <MissingPayment/>;
+  if(tx.access==='status-only'){
+    const raw=String(tx.status||'').toLowerCase();
+    const label=['success','paid','completed','settlement','settled','capture'].includes(raw)?'Donasi berhasil':
+      ['pending','unpaid','waiting','processing'].includes(raw)?'Menunggu pembayaran':
+      ['expired','expire'].includes(raw)?'Waktu pembayaran habis':
+      ['cancel','cancelled','canceled','failed','failure'].includes(raw)?'Pembayaran tidak selesai':
+      ['refund','refunded'].includes(raw)?'Dana dikembalikan':'Status perlu diperiksa';
+    return <main className="mx-auto max-w-[480px] space-y-5 bg-white p-5 text-slate-900">
+      <h1 className="text-[22px] font-bold">{label}</h1><p>Rincian pembayaran hanya dapat dilihat oleh pemilik akun atau perangkat yang membuat transaksi.</p>
+      <Link href="/login" className="block rounded-xl bg-emerald-700 p-3 text-center font-semibold text-white">Masuk ke akun saya</Link>
+      <Link href="/bantuan" className="block text-center text-emerald-800">Bantuan BMA</Link>
+    </main>;
+  }
   const total=tx.totalAmount||tx.amount||0;
   const status=paymentState(tx);
   const state=status==='pending'&&(!Number.isSafeInteger(total)||total<=0)?'unknown':status;

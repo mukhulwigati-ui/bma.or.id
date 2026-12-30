@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import {authorizePaymentMutation} from "@/lib/payment-authority";
 
 import {
   getDonationByTransactionId,
@@ -187,6 +188,10 @@ export async function POST(request: Request) {
     // 4. VERIFY AND SYNC TRANSACTION (DARI SETTLEMENT MODULE)
     // --------------------------------------------------------
 
+    if(!await authorizePaymentMutation(String(transaction.orderId||''))) {
+      const status=getPaymentStatus(transaction.status);
+      return jsonResponse({success:true,status,paymentStatus:status});
+    }
     const result = await verifyAndSyncCasakuTransaction(transaction);
 
     // --------------------------------------------------------

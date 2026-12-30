@@ -15,6 +15,7 @@ export const metadata={title:'Pembayaran | BMA',robots:{index:false,follow:false
 export default async function PaymentPage({searchParams}:{searchParams:Promise<{order_id?:string}>}){
   const tx=await loadPublicPayment((await searchParams).order_id);
   if(!tx?.orderId) return <MissingPayment/>;
+  if(tx.access==='status-only') redirect('/thank-you?order_id='+encodeURIComponent(tx.orderId));
   const now=Date.now();
   const id=encodeURIComponent(tx.orderId);
   const total=tx.totalAmount||tx.amount||0;

@@ -10,7 +10,7 @@ function helper() {
   const js=ts.transpileModule(read('lib/private-donor-prayer.ts'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
   const mod={exports:{}};
   let id=0;
-  const mocks={'server-only':{},'./donor-prayer':donorPrayer,'node:crypto':{randomUUID:()=>('test-'+(++id))}};
+  const mocks={'server-only':{},'./donor-prayer':donorPrayer,'./private-storage-stage2':{privateStorageEnabled:()=>false,newDonationStorageFields:()=>({})},'./payment-authority':{issuePaymentCapability:()=>{throw Error('unexpected private capability in legacy mode')}},'node:crypto':{randomUUID:()=>('test-'+(++id))}};
   new Function('require','module','exports',js)(key=>{assert.ok(Object.hasOwn(mocks,key),key);return mocks[key]},mod,mod.exports);
   return mod.exports;
 }
@@ -52,7 +52,7 @@ test('normal payment document unchanged; optional prayer written atomically to a
   await assert.rejects(saveDonationWithPrivatePrayer(client,donation,'Semoga damai.'),/offline/);
 });
 test('campaign, receipt, payment projection, checkout and cache have no public prayer surface',()=>{
-  const campaign=read('components/CampaignDetailClient.tsx'),receipt=read('app/thank-you/page.tsx'),projection=read('lib/payment-public-view.ts'),checkout=read('app/api/checkout/route.ts');
+  const campaign=read('components/CampaignDetailClient.tsx'),receipt=read('app/thank-you/page.tsx'),projection=read('lib/payment-public-view.ts'),checkout=read('lib/internal/payment-checkout.ts');
   assert.doesNotMatch(campaign,/PrayerWall|#doa|prayerPublic\s*:\s*true/);
   assert.match(campaign,/prayerPrivate:true/);assert.match(campaign,/secara pribadi kepada BMA/);
   assert.doesNotMatch(receipt,/prayerText|tx\.prayer|#doa|Doa donatur/);

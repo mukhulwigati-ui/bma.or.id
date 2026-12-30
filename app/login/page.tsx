@@ -175,6 +175,7 @@ function AuthForm() {
       </div> : <>
         <h1 className="text-[24px] font-bold leading-tight tracking-tight">{title}</h1>
         <p className="mb-6 mt-2 text-[15px] leading-relaxed text-slate-600">{description}</p>
+        {mode==='login' && params.get('reason')==='canonical-payment' && <p role="status" className="mb-4 rounded-xl bg-emerald-50 p-3 text-[14px] leading-relaxed text-emerald-900">Untuk menjaga riwayat donasi, masuk dengan akun BMA yang sama sebelum melanjutkan pembayaran. Sesi lama di alamat tanpa www tidak dipindahkan.</p>}
         <form onSubmit={submit}>
           <fieldset disabled={busy} className="min-w-0 space-y-4" key={mode}>
             {register && <div><label htmlFor="full-name" className="text-[15px] font-semibold">Nama lengkap</label>

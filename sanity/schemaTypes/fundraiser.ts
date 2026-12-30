@@ -14,6 +14,7 @@ export default defineType({
   title: "Fundraiser / Relawan",
 
   type: "document",
+  readOnly: ({document})=>document?.bmaStorageArchived===true,
 
   // =========================================================================
   // GROUP / TAB
@@ -52,6 +53,8 @@ export default defineType({
   // =========================================================================
 
   fields: [
+    defineField({name:'bmaStorageArchived',title:'Arsip privat',type:'boolean',hidden:true,readOnly:true}),
+    defineField({name:'bmaLegacyId',title:'ID riwayat',type:'string',hidden:true,readOnly:true}),
     // =========================================================================
     // IDENTITAS DARI SUPABASE
     // =========================================================================

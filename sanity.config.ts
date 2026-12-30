@@ -4,6 +4,7 @@ import CommissionAudit from './sanity/components/CommissionAudit';
 import PushMonitor from './sanity/components/PushMonitor';
 import React from 'react';
 import {auditPhoneClaim} from './sanity/actions/auditPhoneClaim';
+import {guardSensitiveStudioActions} from './lib/sanity-studio-publish-guard';
 
 import {
   defineConfig,
@@ -91,9 +92,7 @@ export default defineConfig([
 
           const defaultItems =
             S.documentTypeListItems().filter(
-              (item) =>
-                item.getId() !==
-                'fundraiserWithdrawal'
+              item=>!['donationTransaction','fundraiser','fundraiserWithdrawal'].includes(item.getId()||'')
             );
 
           return S.list()
@@ -106,6 +105,11 @@ export default defineConfig([
               // ==============================================
 
               ...defaultItems,
+              ...([
+                ['donationTransaction','Transaksi Donasi'],
+                ['fundraiser','Fundraiser'],
+              ] as const).map(([type,title])=>S.listItem().id(type).title(title)
+                .child(S.documentTypeList(type).title(title).filter(`_type == "${type}" && !coalesce(bmaStorageArchived,false)`))),
               S.listItem().id('commission-audit').title('Audit komisi')
                 .child(S.component(CommissionAudit).id('commission-audit-panel').title('Audit komisi')),
               S.listItem().id('fundraiser-notifications').title('Notifikasi Fundraiser')
@@ -304,7 +308,7 @@ export default defineConfig([
                               'fundraiserWithdrawal'
                             )
                             .filter(
-                              `_type == "fundraiserWithdrawal"`
+                              `_type == "fundraiserWithdrawal" && !coalesce(bmaStorageArchived,false)`
                             )
                             .defaultOrdering([
                               {
@@ -328,8 +332,11 @@ export default defineConfig([
     // ========================================================
 
     document: {
-      actions: (actions, context) => context.schemaType === 'fundraiserPhoneClaim' ? [auditPhoneClaim] : actions,
-      newDocumentOptions: (options) => options.filter(option => option.templateId !== 'fundraiserPhoneClaim'),
+      actions: (actions, context) => context.schemaType === 'fundraiserPhoneClaim' ? [auditPhoneClaim] :
+        guardSensitiveStudioActions(actions,context),
+      // Sensitive records must originate from controlled server paths, not
+      // Studio's root-ID generator or duplicate action.
+      newDocumentOptions: options => options.filter(option=>!['fundraiserPhoneClaim','donationTransaction','fundraiser','fundraiserWithdrawal'].includes(option.templateId)),
     },
     schema: {
       types:

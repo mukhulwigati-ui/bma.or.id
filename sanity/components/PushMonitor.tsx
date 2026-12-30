@@ -21,7 +21,7 @@ const date = new Intl.DateTimeFormat('id-ID',{timeZone:'Asia/Jakarta',day:'numer
 const query = `*[_type=="fundraiserPushJob" && _id in path("fundraiserPushJob.**")]
   | order(creditedAt desc)[0...50]{
     _id,state,creditedAt,attempts,accepted,invalid,unknown,
-    "order": *[_type=="donationTransaction" && _id==^.donationId][0].orderId
+    "order": *[_type=="donationTransaction" && !coalesce(bmaStorageArchived,false) && !(_id in path("drafts.**")) && !(_id in path("versions.**")) && (_id==^.donationId || bmaLegacyId==^.donationId)][0].orderId
   }`
 
 export default function PushMonitor() {

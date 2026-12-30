@@ -1,8 +1,9 @@
 import { createSign } from "node:crypto";
-import { deliveryReport, hash, pushJobId, pushDeliveryId, runPushJob, matchesPushOwner, deliverDevices, type PushOwner, type PushJob, type PushJobStore, type PushResult } from "./push-queue";
+import { deliveryReport, hash, pushJobId, pushDeliveryId, runPushJob, matchesCanonicalPushOwner, deliverDevices, type PushOwner, type PushJob, type PushJobStore, type PushResult } from "./push-queue";
 export { hash } from "./push-queue";
 import { sanity } from "./server";
 import { normalizePhone } from "./core";
+import { canonicalFilter } from "../sanity-storage-compat";
 export function configured(){
  try{
   const cfg=JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON||'{}');
@@ -26,18 +27,22 @@ const store: PushJobStore = {
 };
 
 type Device = {_id: string; token: string; binding?: string};
-type SettledDonation = {status?: string; paymentVerified?: boolean; fundraiserCreditedAt?: string; fundraiserId?: string; fundraiserPhone?: string; amount?: number};
+type SettledDonation = {_id:string;bmaLegacyId?:string;status?: string; paymentVerified?: boolean; fundraiserCreditedAt?: string; fundraiserId?: string; fundraiserPhone?: string; amount?: number};
 class UnregisteredDevice extends Error {}
 
 async function deliverJob(job: PushJob): Promise<ReturnType<typeof deliveryReport> | "skipped"> {
  // Recheck every attempt. Never send to a new owner of a recycled phone or
  // a device belonging to a revoked WhatsApp verification.
- const payment = await queueClient.getDocument<SettledDonation>(job.donationId);
+ const payments=await queueClient.fetch<SettledDonation[]>(
+   `*[_type=="donationTransaction" && (${canonicalFilter}) && (_id==$id || bmaLegacyId==$id)][0...2]{_id,bmaLegacyId,status,paymentVerified,fundraiserCreditedAt,fundraiserId,fundraiserPhone,amount}`,
+   {id:job.donationId},{cache:"no-store"});
+ if(payments.length!==1) return "skipped";
+ const payment=payments[0];
  if (!payment || payment.status !== "success" || payment.paymentVerified !== true ||
-     payment.fundraiserCreditedAt !== job.creditedAt || payment.fundraiserId !== job.fundraiserId ||
+     payment.fundraiserCreditedAt !== job.creditedAt ||
      normalizePhone(payment.fundraiserPhone).international !== job.phone || Number(payment.amount) !== job.amount) return "skipped";
- const owners = await queueClient.fetch<PushOwner[]>(`*[_type=="fundraiser" && !(_id in path("drafts.**")) && phone in $phones][0...2]{_id,supabaseUserId,status,waRevoked,waVersion}`, {phones: normalizePhone(job.phone).variants}, {cache:"no-store"});
- if (!matchesPushOwner(job, owners)) return "skipped";
+ const ownerRows = await queueClient.fetch<(PushOwner & {bmaLegacyId?:string})[]>(`*[_type=="fundraiser" && (${canonicalFilter}) && phone in $phones][0...2]{_id,bmaLegacyId,supabaseUserId,status,waRevoked,waVersion}`, {phones: normalizePhone(job.phone).variants}, {cache:"no-store"});
+ if(!matchesCanonicalPushOwner(job,payment.fundraiserId,ownerRows)) return "skipped";
  const devices = await queueClient.fetch<Device[]>(`*[_type=="fundraiserPushDevice" && _id in path("pushDevice.**") &&
    userId==$uid && phone==$phone && coalesce(waVersion,"")==$version &&
    dateTime(_createdAt)<=dateTime($creditedAt) && (automatic==true || expiresAt > now())] |
