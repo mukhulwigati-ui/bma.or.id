@@ -39,3 +39,15 @@ test('download navigation and APK bypass service worker cache', () => {
     assert.equal(intercepted, false, path);
   }
 });
+
+test('download guide uses short practical steps and keeps technical details optional', () => {
+  const page = read('app/download/page.tsx');
+  for (const phrase of ['Unduh aplikasi.', 'Buka hasil unduhan.', 'Pasang aplikasi.', 'Buka BMA Mobile.', 'Tidak bisa memasang aplikasi?', 'jangan hapus aplikasi atau datanya', 'jangan abaikan peringatan atau matikan Google Play Protect']) {
+    assert.ok(page.includes(phrase), phrase);
+  }
+  assert.ok(page.includes('href="/bantuan#hubungi"'));
+  assert.match(page, /<details className=[^>]+>\s*<summary[^>]+>Informasi teknis \(opsional\)<\/summary>/);
+  assert.ok(page.indexOf(digest) < page.indexOf('export default function'));
+  assert.ok(page.indexOf('{apk.sha256}') > page.indexOf('<details'));
+  assert.ok(!/<details[^>]*\sopen(?:\s|=|>)/.test(page));
+});
