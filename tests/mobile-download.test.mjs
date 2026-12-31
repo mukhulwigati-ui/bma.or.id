@@ -51,3 +51,17 @@ test('download guide uses short practical steps and keeps technical details opti
   assert.ok(page.indexOf('{apk.sha256}') > page.indexOf('<details'));
   assert.ok(!/<details[^>]*\sopen(?:\s|=|>)/.test(page));
 });
+
+test('download page has its own social preview and no generic homepage image', () => {
+  const page = read('app/download/page.tsx');
+  const img = fs.readFileSync(new URL('public/images/og-bma-mobile-v1.jpg', root));
+  assert.ok(img.length < 300 * 1024);
+  assert.deepEqual([...img.subarray(0, 2)], [0xff, 0xd8]);
+  assert.ok(page.includes('https://www.bma.or.id/download'));
+  assert.ok(page.includes('https://www.bma.or.id/images/og-bma-mobile-v1.jpg'));
+  assert.ok(page.includes('Unduh Aplikasi BMA Mobile'));
+  assert.ok(page.includes('openGraph:'));
+  assert.ok(page.includes('twitter:'));
+  assert.ok(page.includes("other: { 'og:image': shareImage, 'og:image:secure_url': shareImage }"));
+  assert.ok(!page.includes('og-home.jpg'));
+});

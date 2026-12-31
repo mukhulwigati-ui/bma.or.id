@@ -3,10 +3,33 @@ import Link from 'next/link';
 import Image from 'next/image';
 
 export const dynamic = 'force-dynamic';
+const downloadUrl = 'https://www.bma.or.id/download';
+const shareImage = 'https://www.bma.or.id/images/og-bma-mobile-v1.jpg';
+const shareTitle = 'Unduh Aplikasi BMA Mobile';
+const shareDescription = 'Unduh BMA Mobile gratis untuk HP Android dari situs resmi BMA. Ikuti petunjuk pemasangan yang mudah.';
+const shareAlt = 'Unduh aplikasi BMA Mobile gratis untuk Android';
+
 export const metadata: Metadata = {
-  title: 'Unduh BMA Mobile',
-  description: 'Unduh aplikasi Android BMA Mobile melalui situs resmi Baitul Maal Al Muttaqin.',
+  title: shareTitle,
+  description: shareDescription,
   alternates: { canonical: '/download' },
+  openGraph: {
+    type: 'website',
+    locale: 'id_ID',
+    siteName: 'Baitul Maal Al Muttaqin',
+    url: downloadUrl,
+    title: shareTitle,
+    description: shareDescription,
+    images: [{ url: shareImage, secureUrl: shareImage, width: 1200, height: 630, type: 'image/jpeg', alt: shareAlt }],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: shareTitle,
+    description: shareDescription,
+    images: [{ url: shareImage, width: 1200, height: 630, alt: shareAlt }],
+  },
+  // Also override the root layout's compatibility tags for social crawlers.
+  other: { 'og:image': shareImage, 'og:image:secure_url': shareImage },
 };
 
 const apk = {
