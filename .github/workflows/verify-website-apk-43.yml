@@ -17,7 +17,7 @@ jobs:
         run: |
           set -euo pipefail
           apk=public/downloads/BMA-Mobile-0.12.8-43-Website.apk
-          echo 'b1ea022ed044a115303f369cb0c3e3c97fd0b660fddd9867bccc12d040b13ed2  ' "$apk" | sha256sum --check
+          printf '%s  %s\n' 'b1ea022ed044a115303f369cb0c3e3c97fd0b660fddd9867bccc12d040b13ed2' "$apk" | sha256sum --check
           test "$(stat -c %s "$apk")" -eq 7825028
           sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           sdkmanager="$(find "$sdk/cmdline-tools" -name sdkmanager -type f -print -quit)"
@@ -55,7 +55,8 @@ jobs:
           sleep 30
           adb install "$apk"
           adb shell pm path id.or.bma.mobile
-          adb shell dumpsys package id.or.bma.mobile | grep -q 'versionCode=43 '
+          adb shell dumpsys package id.or.bma.mobile > "$RUNNER_TEMP/package.txt"
+          grep -q 'versionCode=43 ' "$RUNNER_TEMP/package.txt"
           adb shell am start -W -n id.or.bma.mobile/.MainActivity | tee "$RUNNER_TEMP/launch.txt"
           grep -q 'Status: ok' "$RUNNER_TEMP/launch.txt"
           sleep 6
