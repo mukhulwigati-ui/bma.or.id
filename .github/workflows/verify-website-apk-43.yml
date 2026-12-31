@@ -1,0 +1,65 @@
+name: Verify published BMA Mobile website APK
+on:
+  push:
+    branches: [verify-website-apk-43]
+    paths: ['.github/workflows/verify-website-apk-43.yml']
+permissions:
+  contents: read
+jobs:
+  test-exact-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact original file and signature
+        run: |
+          set -euo pipefail
+          apk=public/downloads/BMA-Mobile-0.12.8-43-Website.apk
+          echo 'b1ea022ed044a115303f369cb0c3e3c97fd0b660fddd9867bccc12d040b13ed2  ' "$apk" | sha256sum --check
+          test "$(stat -c %s "$apk")" -eq 7825028
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          sdkmanager="$(find "$sdk/cmdline-tools" -name sdkmanager -type f -print -quit)"
+          "$sdkmanager" "build-tools;36.0.0" "emulator" "system-images;android-36;google_apis;x86_64"
+          "$sdk/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/apk-signature.txt"
+          grep -q 'Verified using v2 scheme.*true' "$RUNNER_TEMP/apk-signature.txt"
+          grep -q 'Verified using v3 scheme.*true' "$RUNNER_TEMP/apk-signature.txt"
+          grep -q 'e523d110507de9612fe73e1412fd7cff10e524df790a3a85b0fa6409a1443d2b' "$RUNNER_TEMP/apk-signature.txt"
+          "$sdk/build-tools/36.0.0/aapt" dump badging "$apk" | grep -E "^package: name='id.or.bma.mobile' versionCode='43' versionName='0.12.8'"
+          printf '%s\n' "$(dirname "$sdkmanager")" "$sdk/emulator" "$sdk/platform-tools" >> "$GITHUB_PATH"
+      - name: Install exact signed APK and open on Android 16
+        run: |
+          set -euo pipefail
+          apk=public/downloads/BMA-Mobile-0.12.8-43-Website.apk
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --name bmawebsite --device pixel --path "$ANDROID_AVD_HOME/bmawebsite.avd" --package "system-images;android-36;google_apis;x86_64" --force
+          if ! test -f "$ANDROID_AVD_HOME/bmawebsite.ini"; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-36\n' "$ANDROID_AVD_HOME/bmawebsite.avd" > "$ANDROID_AVD_HOME/bmawebsite.ini"
+          fi
+          sudo chown "$(id -u)" /dev/kvm
+          emulator -avd bmawebsite -no-window -no-audio -no-snapshot -gpu swiftshader -no-boot-anim -camera-back none > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emupid=$!
+          trap 'adb emu kill || true' EXIT
+          for i in {1..100}; do
+            kill -0 "$emupid" || { tail -50 "$RUNNER_TEMP/emulator.log"; exit 1; }
+            if adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
+            sleep 3
+          done
+          adb shell getprop sys.boot_completed | grep -q 1
+          adb shell input keyevent 82
+          timeout 45s adb shell am wait-for-broadcast-idle || true
+          sleep 30
+          adb install "$apk"
+          adb shell pm path id.or.bma.mobile
+          adb shell dumpsys package id.or.bma.mobile | grep -q 'versionCode=43 '
+          adb shell am start -W -n id.or.bma.mobile/.MainActivity | tee "$RUNNER_TEMP/launch.txt"
+          grep -q 'Status: ok' "$RUNNER_TEMP/launch.txt"
+          sleep 6
+          adb shell pidof id.or.bma.mobile
+          adb shell cmd package resolve-activity --brief -a android.intent.action.VIEW -d 'bmamitra://login/selesai' | tee "$RUNNER_TEMP/callback.txt"
+          grep -q 'id.or.bma.mobile/' "$RUNNER_TEMP/callback.txt"
+          echo 'PASS: exact signed APK installs, launches, stays running, and Mitra callback URI resolves. No login, device registration, real donation, or push sent.'
