@@ -126,6 +126,19 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      {
+        source: "/download",
+        headers: [{ key: "Cache-Control", value: "no-store" }],
+      },
+      {
+        source: "/downloads/BMA-Mobile-0.12.8-43-Website.apk",
+        headers: [
+          { key: "Content-Type", value: "application/vnd.android.package-archive" },
+          { key: "Content-Disposition", value: 'attachment; filename="BMA-Mobile-0.12.8-43-Website.apk"' },
+          { key: "Cache-Control", value: "public, max-age=31536000, immutable" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+        ],
+      },
     ];
   },
 };

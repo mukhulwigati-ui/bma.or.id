@@ -7,8 +7,8 @@
 const CACHE_PREFIX = 'bma-pwa-cache';
 
 // WAJIB dinaikkan setiap ada perubahan penting PWA
-// Invalidate cached HTML from before the public prayer pause and GA removal.
-const CACHE_VERSION = 'v9';
+// Invalidate the older cache before distributing versioned Android downloads.
+const CACHE_VERSION = 'v10';
 
 const CACHE_NAME = `${CACHE_PREFIX}-${CACHE_VERSION}`;
 
@@ -45,6 +45,10 @@ const BYPASS_HOSTS = [
 function shouldBypassRequest(url) {
   // API dan halaman dinamis sensitif
   if (
+    url.pathname === '/download' ||
+    url.pathname.startsWith('/download/') ||
+    url.pathname === '/downloads' ||
+    url.pathname.startsWith('/downloads/') ||
     url.pathname.startsWith('/studio') ||
     url.pathname === '/api' ||
     url.pathname.startsWith('/api/') ||

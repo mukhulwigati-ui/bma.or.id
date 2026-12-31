@@ -16,6 +16,9 @@ export default function Footer() {
         <Link href="/hapus-akun" className="hover:text-sky-600 transition-colors">
           Hapus akun
         </Link>
+        <a href="/download" className="font-semibold text-[#087b65] hover:underline">
+          Unduh BMA Mobile
+        </a>
         <Link href="/bantuan" className="hover:text-sky-600 transition-colors">
           Bantuan
         </Link>

@@ -60,6 +60,6 @@ test('campaign, receipt, payment projection, checkout and cache have no public p
   for(const p of [receipt,read('app/payment/page.tsx')]) {assert.match(p,/await loadPublicPayment\(/);assert.doesNotMatch(p,/await loadPayment\(/);}
   assert.match(checkout,/readPrayerSubmission\(body\)/);assert.match(checkout,/saveDonationWithPrivatePrayer\(sanityClient,/);
   assert.doesNotMatch(checkout,/prayerPublic\s*:\s*true/);
-  assert.match(read('public/sw.js'),/CACHE_VERSION = 'v9'/);
+  assert.ok(Number(read('public/sw.js').match(/CACHE_VERSION = 'v([0-9]+)'/)?.[1]) >= 9);
   assert.match(read('public/sw.js'),/'\/thank-you'/);
 });
