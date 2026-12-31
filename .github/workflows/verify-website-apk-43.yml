@@ -13,6 +13,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Free unrelated toolchains on disposable hosted runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h "$HOME"
       - name: Verify exact original file and signature
         run: |
           set -euo pipefail
@@ -21,13 +25,25 @@ jobs:
           test "$(stat -c %s "$apk")" -eq 7825028
           sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           sdkmanager="$(find "$sdk/cmdline-tools" -name sdkmanager -type f -print -quit)"
-          "$sdkmanager" "build-tools;36.0.0" "emulator" "system-images;android-36;google_apis;x86_64"
+          "$sdkmanager" "build-tools;36.0.0"
           "$sdk/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/apk-signature.txt"
           grep -q 'Verified using v2 scheme.*true' "$RUNNER_TEMP/apk-signature.txt"
           grep -q 'Verified using v3 scheme.*true' "$RUNNER_TEMP/apk-signature.txt"
           grep -q 'e523d110507de9612fe73e1412fd7cff10e524df790a3a85b0fa6409a1443d2b' "$RUNNER_TEMP/apk-signature.txt"
           "$sdk/build-tools/36.0.0/aapt" dump badging "$apk" | grep -E "^package: name='id.or.bma.mobile' versionCode='43' versionName='0.12.8'"
           printf '%s\n' "$(dirname "$sdkmanager")" "$sdk/emulator" "$sdk/platform-tools" >> "$GITHUB_PATH"
+      - name: Prepare Android 16 emulator with bounded SDK download retry
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          sdkmanager="$(find "$sdk/cmdline-tools" -name sdkmanager -type f -print -quit)"
+          for attempt in 1 2; do
+            if "$sdkmanager" "emulator" "system-images;android-36;google_apis;x86_64"; then break; fi
+            if [ "$attempt" -eq 2 ]; then exit 1; fi
+            sleep 10
+          done
+          test -f "$sdk/system-images/android-36/google_apis/x86_64/system.img"
+          df -h "$HOME"
       - name: Install exact signed APK and open on Android 16
         run: |
           set -euo pipefail
