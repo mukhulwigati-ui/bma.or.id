@@ -12,7 +12,8 @@ export function middleware(request: NextRequest) {
     // Do not forward referral codes (possibly phone numbers), or any other query,
     // from the donation host to the editorial subdomain.
     const canonicalPath = news[1] ? `/news/${news[1].toLowerCase()}` : "/news";
-    const apexWithRef = request.nextUrl.hostname === "bma.or.id" && !!ref;
+    const requestHost = (request.headers.get("host") || request.nextUrl.hostname).split(":")[0].toLowerCase();
+    const apexWithRef = requestHost === "bma.or.id" && !!ref;
     const target = new URL(apexWithRef ? canonicalPath : (news[1] ? canonicalPath : "/"),
       apexWithRef ? "https://www.bma.or.id" : "https://info.bma.or.id");
     if (apexWithRef) target.searchParams.set("ref", ref);
