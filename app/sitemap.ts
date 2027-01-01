@@ -42,15 +42,8 @@ interface ProgramSitemapItem {
   _updatedAt?: string;
 }
 
-interface NewsSitemapItem {
-  slug: string;
-  publishedAt?: string;
-  _updatedAt?: string;
-}
-
 interface SitemapSanityData {
   programs?: ProgramSitemapItem[];
-  news?: NewsSitemapItem[];
 }
 
 // ============================================================
@@ -97,11 +90,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       url: `${BASE_URL}/program`,
       changeFrequency: 'daily',
       priority: 0.9,
-    },
-    {
-      url: `${BASE_URL}/news`,
-      changeFrequency: 'daily',
-      priority: 0.8,
     },
 
     {
@@ -162,8 +150,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   let campaignRoutes: MetadataRoute.Sitemap =
     [];
 
-  let newsRoutes: MetadataRoute.Sitemap =
-    [];
 
   try {
     // ========================================================
@@ -177,22 +163,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         ]
         | order(_updatedAt desc) {
           "slug": slug.current,
-          _updatedAt
-        },
-
-      "news":
-        *[
-          _type == "news" &&
-          defined(slug.current)
-        ]
-        | order(
-          coalesce(
-            publishedAt,
-            _updatedAt
-          ) desc
-        ) {
-          "slug": slug.current,
-          publishedAt,
           _updatedAt
         }
     }`;
@@ -238,42 +208,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
           );
     }
 
-    // ========================================================
-    // NEWS ROUTES
-    // ========================================================
-    if (
-      Array.isArray(
-        data?.news
-      )
-    ) {
-      newsRoutes =
-        data.news
-          .filter(
-            (article) =>
-              Boolean(
-                article?.slug
-              )
-          )
-          .map(
-            (
-              article
-            ): MetadataRoute.Sitemap[number] => ({
-              url:
-                `${BASE_URL}/news/${encodeURIComponent(article.slug)}`,
-
-              lastModified:
-                safeDate(
-                  article._updatedAt ||
-                    article.publishedAt
-                ),
-
-              changeFrequency:
-                'weekly',
-
-              priority: 0.7,
-            })
-          );
-    }
   } catch (error) {
     console.error(
       `Gagal mengambil data sitemap ${SITE_NAME} (${SITE_DOMAIN}) dari Sanity:`,
@@ -287,6 +221,5 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   return Array.from(new Map([
     ...staticRoutes,
     ...campaignRoutes,
-    ...newsRoutes,
   ].map((entry) => [entry.url, entry])).values());
 }

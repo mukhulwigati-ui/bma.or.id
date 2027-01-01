@@ -169,7 +169,7 @@ export default function News() {
         </div>
 
         <Link
-          href="/news"
+          href="https://info.bma.or.id/"
           className="flex shrink-0 items-center gap-1 text-[9px] font-bold text-[#777777] transition hover:text-[#444444]"
         >
           Lihat Semua
@@ -285,7 +285,7 @@ export default function News() {
                     news._id ||
                     news.slug
                   }
-                  href={`/news/${news.slug}`}
+                  href={`https://info.bma.or.id/news/${encodeURIComponent(news.slug)}`}
                   className="group flex items-center gap-3.5 border border-[#dddddd] bg-white p-3 shadow-[0_3px_10px_rgba(0,0,0,0.025)] transition-all duration-300 hover:border-[#c8c8c8] hover:bg-[#fafafa]"
                 >
 
@@ -360,7 +360,7 @@ export default function News() {
           <div className="pt-1 text-center">
 
             <Link
-              href="/news"
+              href="https://info.bma.or.id/"
               className="inline-flex items-center justify-center gap-1.5 text-[9px] font-bold text-[#666666] transition hover:text-[#333333]"
             >
               Lihat Berita Lainnya

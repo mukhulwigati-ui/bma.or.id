@@ -11,7 +11,7 @@ const services = [
   { href: '/referral', label: 'Fundraiser', icon: HeartHandshake },
   { href: '/favorit', label: 'Favorit', icon: Bookmark },
   { href: '/relawan', label: 'Relawan', icon: Users },
-  { href: '/news', label: 'Berita', icon: Newspaper },
+  { href: 'https://info.bma.or.id/', label: 'Berita', icon: Newspaper },
 ];
 
 export default function BmaServices() {
