@@ -11,7 +11,7 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const path=a=>'/news/'+encodeURIComponent(a.slug);
 const date=v=>{if(!v)return '';let d=new Date(v);return Number.isNaN(+d)?'':new Intl.DateTimeFormat('id-ID',{day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Jakarta'}).format(d)+' WIB'};
 const day=v=>{if(!v)return '';const d=new Date(v);return Number.isNaN(+d)?'':d.toISOString()};
-const plain=v=>typeof v==='string'?v.replace(/\s+/g,' ').trim().slice(0,240):'';
+const plain=v=>{if(typeof v!=='string')return '';const text=v.replace(/\s+/g,' ').trim();if(text.length<=240)return text;const cut=text.slice(0,237);const end=cut.lastIndexOf(' ');return (end>180?cut.slice(0,end):cut).trimEnd()+'…'};
 const safeURL=v=>{try{const u=new URL(v);return ['https:','http:'].includes(u.protocol)&&!u.username&&!u.password?u.href:null}catch{return null}};
 const imageURL=(a,w=600)=>{try{const u=new URL(a.image);if(u.protocol==='https:'&&u.hostname==='cdn.sanity.io'&&u.pathname.startsWith('/images/im4qx3kd/production/')){u.searchParams.set('w',String(w));if(w===1200){u.searchParams.delete('auto');u.searchParams.set('fm','jpg')}else u.searchParams.set('auto','format');return u.href}}catch{}return DEFAULT_IMAGE};
 function cleanArticles(items){if(!Array.isArray(items))throw Error('invalid response');return items.filter(a=>a&&SLUG.test(a.slug)&&typeof a.title==='string'&&a.title.trim()).map(a=>({...a,category:plain(a.category)||'Informasi',categorySlug:SLUG.test(a.categorySlug)?a.categorySlug:'informasi'}))}
