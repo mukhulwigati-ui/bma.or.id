@@ -50,7 +50,7 @@ function Results({q}: {q:string}) {
         <p role="status" className="text-[14px] text-stone-600">{visible?.length ? visible.length + ' hasil ditemukan' : 'Tidak ada hasil. Coba kata kunci atau filter lain.'}</p>
         {visible?.map(item => {
           const Icon = item.type === 'news' ? Newspaper : HeartHandshake;
-          return <Link key={item.id} prefetch={false} href={(item.type === 'news' ? '/news/' : '/campaign/') + item.slug}
+          return <Link key={item.id} prefetch={false} href={item.type === 'news' ? 'https://info.bma.or.id/news/' + encodeURIComponent(item.slug) : '/campaign/' + item.slug}
             className="flex items-center gap-3 border-b border-stone-100 py-4 hover:bg-[#f7faf8]">
             <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#edf5f0] text-[#087b65]"><Icon size={21}/></span>
             <span className="min-w-0 flex-1">

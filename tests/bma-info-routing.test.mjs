@@ -1,0 +1,10 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import ts from 'typescript';
+const source=readFileSync('middleware.ts','utf8');const out=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+const exported={}; const referralCalls=[];
+new Function('require','exports',out)(n=>n==='next/server'?{NextResponse:{redirect:(target,status)=>({target:String(target),status}),next:()=>({next:true})}}:{attachReferralCookie:(req,res)=>{referralCalls.push(req.nextUrl.search);return res}},exported);
+const call=p=>exported.middleware({nextUrl:new URL('https://www.bma.or.id'+p)});
+test('only news routes permanently redirect to official info portal with original query',()=>{assert.deepEqual(call('/news'),{target:'https://info.bma.or.id/',status:308});assert.deepEqual(call('/news/Article-1?ref=contoh'),{target:'https://info.bma.or.id/news/article-1?ref=contoh',status:308});assert.equal(referralCalls.at(-1),'?ref=contoh');for(const p of ['/','/campaign/one','/payment','/download','/api/news','/akun','/studio','/news/invalid/path'])assert.deepEqual(call(p),{next:true})});
+test('dedicated portal sitemap, donation site excludes duplicate news paths',()=>{const sitemap=readFileSync('app/sitemap.ts','utf8');assert.doesNotMatch(sitemap,/BASE_URL\}\/news/);assert.match(sitemap,/BASE_URL\}\/campaign/);assert.match(readFileSync('components/News.tsx','utf8'),/https:\/\/info\.bma\.or\.id/)});

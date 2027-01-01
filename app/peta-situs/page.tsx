@@ -548,7 +548,7 @@ export default async function PetaSitusPage() {
                 (item) => (
                   <Link
                     key={item.slug}
-                    href={`/news/${item.slug}`}
+                    href={`https://info.bma.or.id/news/${encodeURIComponent(item.slug)}`}
                     className="group block px-5 py-4 hover:bg-[#fafaf8] transition"
                   >
 
@@ -561,7 +561,7 @@ export default async function PetaSitusPage() {
                         </h3>
 
                         <p className="mt-1.5 text-[7px] font-mono text-slate-300 truncate">
-                          {`${SITE_URL}/news/${item.slug}`}
+                          {`https://info.bma.or.id/news/${encodeURIComponent(item.slug)}`}
                         </p>
 
                       </div>
