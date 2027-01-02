@@ -9,7 +9,7 @@ import React, {
 
 import Link from 'next/link';
 import { bannerLink } from '@/lib/banner-link';
-import Image from 'next/image';
+import { responsiveBmaImage } from '@/lib/public-image.mjs';
 
 import {
   X,
@@ -170,7 +170,7 @@ export default function Hero({
     {
       name: 'Zakat',
       icon:
-        '/images/zakat.jpg',
+        '/images/optimized/zakat-192-v1.webp',
       href:
         '/campaign/zakat-maal',
       glowing: true,
@@ -179,7 +179,7 @@ export default function Hero({
     {
       name: 'Infaq',
       icon:
-        '/images/infaq.jpg',
+        '/images/optimized/infaq-192-v1.webp',
       href:
         '/campaign/infaq-syiar-dakwah',
       glowing: false,
@@ -189,7 +189,7 @@ export default function Hero({
       name:
         'Sedekah Subuh',
       icon:
-        '/images/sedekah-subuh.jpg',
+        '/images/optimized/sedekah-subuh-192-v1.webp',
       href:
         '/campaign/sedekah-subuh',
       glowing: false,
@@ -198,7 +198,7 @@ export default function Hero({
     {
       name: 'Bencana',
       icon:
-        '/images/bencana.webp',
+        '/images/optimized/bencana-192-v1.webp',
       href:
         '/program?cat=bencana',
       glowing: false,
@@ -207,7 +207,7 @@ export default function Hero({
     {
       name: 'Fidyah',
       icon:
-        '/images/fidyah.jpg',
+        '/images/optimized/fidyah-192-v1.webp',
       href:
         '/campaign/bayar-fidyah-untuk-dhuafa-pelosok',
       glowing: true,
@@ -216,7 +216,7 @@ export default function Hero({
     {
       name: 'Wakaf',
       icon:
-        '/images/wakaf.jpg',
+        '/images/optimized/wakaf-192-v1.webp',
       href:
         '/campaign/wakaf',
       glowing: false,
@@ -225,7 +225,7 @@ export default function Hero({
     {
       name: 'ORTA',
       icon:
-        '/images/orta.png',
+        '/images/optimized/orta-192-v1.webp',
       href:
         '/campaign/jadi-orang-tua-asuh-selamatkan-masa-depan-ribuan-yatim',
       glowing: false,
@@ -235,7 +235,7 @@ export default function Hero({
       name:
         'Sedekah Jumat',
       icon:
-        '/images/sedekah-jumat.png',
+        '/images/optimized/sedekah-jumat-192-v1.webp',
       href:
         '/program?cat=sedekah-jumat',
       glowing: false,
@@ -244,7 +244,7 @@ export default function Hero({
     {
       name: 'Kifarat',
       icon:
-        '/images/kifarat.jpeg',
+        '/images/optimized/kifarat-192-v1.webp',
       href:
         '/program?cat=kifarat',
       glowing: false,
@@ -254,7 +254,7 @@ export default function Hero({
       name:
         'Donasi Dari Bunga Bank',
       icon:
-        '/images/bunga.jpg',
+        '/images/optimized/bunga-192-v1.webp',
       href:
         '/program?cat=bunga-bank',
       glowing: false,
@@ -264,7 +264,7 @@ export default function Hero({
       name:
         'Gabung Member',
       icon:
-        '/images/fundraiser.png',
+        '/images/optimized/fundraiser-192-v1.webp',
       href: '#',
       isAuthBtn: true,
       glowing: false,
@@ -693,28 +693,18 @@ export default function Hero({
                       w-full
                     "
                   >
-                    <Image
-                      src={
-                        banner.imageUrl
-                      }
-                      alt={
-                        banner.title ||
-                        'Banner BMA'
-                      }
-                      fill
-                      sizes="(max-width: 480px) calc(100vw - 32px), 448px"
-                      className="
-                        object-cover
-                        object-center
-                      "
-                      priority={
-                        isFirst
-                      }
-                      fetchPriority={
-                        isFirst
-                          ? 'high'
-                          : 'auto'
-                      }
+                    <img
+                      {...responsiveBmaImage(
+                        banner.imageUrl,
+                        [320, 480, 640, 768, 960, 1200],
+                        '(max-width: 480px) calc(100vw - 32px), 448px',
+                        768
+                      )}
+                      alt={banner.title || 'Banner BMA'}
+                      className="absolute inset-0 h-full w-full object-cover object-center"
+                      loading={isFirst ? 'eager' : 'lazy'}
+                      fetchPriority={isFirst ? 'high' : 'low'}
+                      decoding="async"
                     />
                   </Link>
                 </div>
@@ -853,7 +843,7 @@ export default function Hero({
                         sm:w-16
                       "
                     >
-                      <Image
+                      <img
                         src={
                           cat.icon
                         }
@@ -862,7 +852,8 @@ export default function Hero({
                         }
                         width={64}
                         height={64}
-                        sizes="64px"
+                        loading="lazy"
+                        decoding="async"
                         className="
                           h-full
                           w-full
@@ -923,14 +914,15 @@ export default function Hero({
                       sm:w-16
                     "
                   >
-                    <Image
+                    <img
                       src={
                         cat.icon
                       }
                       alt=""
                       width={64}
                       height={64}
-                      sizes="64px"
+                      loading="lazy"
+                      decoding="async"
                       className="
                         h-full
                         w-full

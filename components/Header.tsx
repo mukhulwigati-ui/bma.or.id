@@ -57,7 +57,7 @@ export default function Header() {
             <ArrowLeft size={22} />
           </button>
           <span className="flex-1 font-bold text-[#183e32]">{title}</span>
-          <Link href="/" aria-label="Beranda BMA"><img src="/images/logo-bma.png" alt="BMA" className="h-7 w-auto max-w-20 object-contain" /></Link>
+          <Link href="/" aria-label="Beranda BMA"><img src="/images/optimized/logo-bma-400-v1.webp" width={400} height={110} decoding="async" alt="BMA" className="h-7 w-auto max-w-20 object-contain" /></Link>
         </> : pathname === '/search' ? <>
           <button aria-label="Kembali" className="grid size-11 place-items-center text-[#144b3d]"
             onClick={() => window.history.length > 1 ? router.back() : router.replace('/')}>
@@ -66,7 +66,7 @@ export default function Header() {
           <Suspense fallback={<div className="h-10 flex-1 rounded-full bg-stone-100" />}><SearchField /></Suspense>
         </> : <>
           <Link href="/" aria-label="Beranda Baitul Maal Al Muttaqin" className="bma-header-logo shrink-0">
-            <img src="/images/logo-bma.png" alt="Baitul Maal Al Muttaqin" className="h-8 w-auto object-contain" />
+            <img src="/images/optimized/logo-bma-400-v1.webp" width={400} height={110} decoding="async" alt="Baitul Maal Al Muttaqin" className="h-8 w-auto object-contain" />
           </Link>
           <Link href="/search" aria-label="Cari program atau berita"
             className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-full bg-[#f1f5f3] px-3 text-[14px] text-[#546861]">

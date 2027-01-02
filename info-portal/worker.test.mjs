@@ -7,10 +7,23 @@ const detail={...articles[0],content:[{_type:'block',style:'h1',children:[{text:
 const calls=[];
 const worker=createHandler(async url=>{const u=new URL(url);calls.push(u);assert.equal(u.hostname,'im4qx3kd.apicdn.sanity.io');assert.equal(u.searchParams.get('perspective'),'published');const q=u.searchParams.get('query');assert.match(q,/_type == "news"/);assert.match(q,/drafts/);assert.match(q,/versions/);const slug=u.searchParams.get('$slug');return Response.json({result:slug?(JSON.parse(slug)==='kegiatan-bma'?detail:null):articles});});
 const get=async path=>{const r=await worker(new Request(origin+path));return [r,await r.text()]};
-test('homepage renders real projected articles, brand, responsive UI, canonical',async()=>{const [r,h]=await get('/');assert.equal(r.status,200);assert.match(h,/Kegiatan BMA &amp; alumni/);assert.match(h,/Nasihat kebaikan/);assert.match(h,/rel="canonical" href="https:\/\/info\.bma\.or\.id"/);assert.match(h,/logo-bma\.png/);assert.match(h,/\/kategori\/berita/);assert.doesNotMatch(h,/javascript:alert/)});
+test('homepage renders real projected articles, brand, responsive UI, canonical',async()=>{const [r,h]=await get('/');assert.equal(r.status,200);assert.match(h,/Kegiatan BMA &amp; alumni/);assert.match(h,/Nasihat kebaikan/);assert.match(h,/rel="canonical" href="https:\/\/info\.bma\.or\.id"/);assert.match(h,/logo-bma-400-v1\.webp/);assert.match(h,/\/kategori\/berita/);assert.doesNotMatch(h,/javascript:alert/)});
 test('article route escapes text, rejects script links, retains real content and SEO',async()=>{const [r,h]=await get('/news/kegiatan-bma');assert.equal(r.status,200);assert.match(h,/rel="canonical" href="https:\/\/info\.bma\.or\.id\/news\/kegiatan-bma"/);assert.match(h,/og:type" content="article"/);assert.match(h,/NewsArticle/);assert.match(h,/&lt;script&gt;unsafe/);assert.doesNotMatch(h,/javascript:alert/);assert.match(h,/<ul><li>Satu<\/li><li>Dua<\/li><\/ul>/);assert.match(h,/wa.me/)});
 test('category and search are real, query text safely escaped',async()=>{let [r,h]=await get('/kategori/nasehat');assert.equal(r.status,200);assert.match(h,/1 artikel ditemukan/);[r,h]=await get('/search?q=nasihat');assert.match(h,/1 artikel ditemukan/);assert.match(h,/noindex, follow/);[r,h]=await get('/search?q=%3Cscript%3E');assert.match(h,/&lt;script&gt;/);assert.doesNotMatch(h,/value="<script>"/)});
 test('sitemap only portal canonical URLs, robots and CSS',async()=>{let [r,h]=await get('/sitemap.xml');assert.match(h,/<loc>https:\/\/info\.bma\.or\.id\/news\/kegiatan-bma<\/loc>/);assert.doesNotMatch(h,/www\.bma\.or\.id/);[r,h]=await get('/robots.txt');assert.match(h,/Sitemap: https:\/\/info\.bma\.or\.id\/sitemap.xml/);[r,h]=await get('/style.css');assert.match(h,/position:sticky/);assert.match(h,/@media\(max-width:700px\)/)});
 test('private routes, methods and missing article are denied',async()=>{for(const p of ['/api/donations','/studio','/akun','/news/missing','/kategori/missing']){const [r,h]=await get(p);assert.equal(r.status,404,p);assert.match(h,/noindex/)}const r=await worker(new Request(origin+'/',{method:'POST'}));assert.equal(r.status,405)});
 test('long excerpt ends at word boundary with ellipsis',async()=>{const item={...articles[0],description:'Kabar kebaikan '.repeat(30)};const r=await createHandler(async()=>Response.json({result:[item]}))(new Request(origin));const h=await r.text();assert.match(h,/(?:Kabar|kebaikan)…<\/p>/);});
 test('upstream failure is not misreported as no news',async()=>{const r=await createHandler(async()=>new Response('Down',{status:502}))(new Request(origin));assert.equal(r.status,503);assert.equal(r.headers.get('cache-control'),'no-store')});
+test('listing uses responsive derivatives, article preserves native aspect and original social image',async()=>{
+ const [r,h]=await get('/');
+ assert.equal(r.status,200);
+ assert.match(h,/rel="preconnect" href="https:\/\/cdn\.sanity\.io"/);
+ assert.match(h,/srcset="https:\/\/cdn\.sanity\.io\/images\/im4qx3kd\/production\/example-1200x630\.jpg\?w=480&amp;fit=max&amp;auto=format&amp;q=80 480w/);
+ assert.match(h,/sizes="\(max-width: 700px\) calc\(100vw - 28px\)/);
+ assert.match(h,/fetchpriority="high" decoding="async" width="800" height="450"/);
+ const [a,d]=await get('/news/kegiatan-bma');
+ assert.equal(a.status,200);
+ assert.match(d,/fetchpriority="high" decoding="async" width="1200" height="630"/);
+ assert.match(d,/og:image" content="https:\/\/cdn\.sanity\.io\/images\/im4qx3kd\/production\/example-1200x630\.jpg\?w=1200&amp;fm=jpg"/);
+ assert.doesNotMatch(d,/script-src 'unsafe-inline'/);
+});

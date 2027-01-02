@@ -17,6 +17,7 @@ import Hero, {
 } from '@/components/Hero';
 
 import TotalAccumulationWidget from '@/components/TotalAccumulationWidget';
+import { calculateProgramTotals, type ProgramTotals } from '@/lib/home-program-totals';
 import Campaign from '@/components/Campaign';
 import News from '@/components/News';
 import Footer from '@/components/Footer';
@@ -360,14 +361,6 @@ interface HomeSanityData {
   heroBanners?:
     SanityHeroItem[];
 
-  mendesak?:
-    ProgramItem[];
-
-  unggulan?:
-    ProgramItem[];
-
-  pilihan?:
-    ProgramItem[];
 }
 
 // ============================================================
@@ -442,7 +435,7 @@ function normalizePrograms(
           'string' &&
         item.image.trim()
           ? item.image
-          : '/images/banner.png',
+          : '/images/optimized/banner-card-480-v1.webp',
 
       category:
         typeof item.category ===
@@ -509,450 +502,52 @@ export default async function HomePage() {
   let pilihanPrograms:
     ProgramItem[] = [];
 
-  try {
-    // ========================================================
-    // QUERY SANITY BMA
-    //
-    // STRICT:
-    // mendesak = hanya mendesak
-    // unggulan = hanya unggulan
-    // pilihan  = hanya pilihan
-    //
-    // Tidak ada !defined(sectionType)
-    // ========================================================
-
-    const query = `
-      {
-        "heroBanners":
-          *[
-            _type in [
-              "heroBanner",
-              "banner"
-            ] &&
-            active != false
-          ]
-          | order(
-              order asc,
-              _createdAt desc
-            )
-          [0...10]
-          {
-            "id":
-              _id,
-
-            "title":
-              coalesce(
-                title,
-                name,
-                "Banner BMA"
-              ),
-
-            "imageUrl":
-              coalesce(
-                image.asset->url,
-                banner.asset->url
-              ),
-
-            "linkUrl":
-              coalesce(
-                link,
-                linkUrl,
-                url
-              )
-          },
-
-
-        "mendesak":
-          *[
-            _type == "program" &&
-            sectionType == "mendesak" && coalesce(active,true) != false &&
-            defined(slug.current)
-          ]
-          | order(
-              _createdAt desc
-            )
-          [0...6]
-          {
-            "id":
-              _id,
-
-            title,
-
-            "slug":
-              slug.current,
-
-            "image":
-              coalesce(
-                image.asset->url,
-                mainImage.asset->url,
-                thumbnail.asset->url
-              ),
-
-            "category":
-              coalesce(
-                category->title,
-                category,
-                "Program"
-              ),
-
-            sectionType,
-
-            "collectedAmount":
-              coalesce(
-                collectedAmount,
-                collectedRaw,
-                collected,
-                0
-              ),
-
-            "collectedRaw":
-              coalesce(
-                collectedAmount,
-                collectedRaw,
-                collected,
-                0
-              ),
-
-            "targetAmount":
-              coalesce(
-                targetAmount,
-                targetRaw,
-                0
-              ),
-
-            daysLeft,
-
-            "legacyDonorsCount": coalesce(count(donors), 0),
-
-            "donorsCount":
-              count(
-                *[
-                  _type == "donationTransaction" &&
-                  status == "success" &&
-                  (
-                    slug == ^.slug.current ||
-                    programSlug == ^.slug.current ||
-                    programId == ^._id
-                  )
-                ]
-              )
-          },
-
-
-        "unggulan":
-          *[
-            _type == "program" &&
-            sectionType == "unggulan" && coalesce(active,true) != false &&
-            defined(slug.current)
-          ]
-          | order(
-              _createdAt desc
-            )
-          [0...6]
-          {
-            "id":
-              _id,
-
-            title,
-
-            "slug":
-              slug.current,
-
-            "image":
-              coalesce(
-                image.asset->url,
-                mainImage.asset->url,
-                thumbnail.asset->url
-              ),
-
-            "category":
-              coalesce(
-                category->title,
-                category,
-                "Program"
-              ),
-
-            sectionType,
-
-            "collectedAmount":
-              coalesce(
-                collectedAmount,
-                collectedRaw,
-                collected,
-                0
-              ),
-
-            "collectedRaw":
-              coalesce(
-                collectedAmount,
-                collectedRaw,
-                collected,
-                0
-              ),
-
-            "targetAmount":
-              coalesce(
-                targetAmount,
-                targetRaw,
-                0
-              ),
-
-            daysLeft,
-
-            "legacyDonorsCount": coalesce(count(donors), 0),
-
-            "donorsCount":
-              count(
-                *[
-                  _type == "donationTransaction" &&
-                  status == "success" &&
-                  (
-                    slug == ^.slug.current ||
-                    programSlug == ^.slug.current ||
-                    programId == ^._id
-                  )
-                ]
-              )
-          },
-
-
-        "pilihan":
-          *[
-            _type == "program" &&
-            sectionType == "pilihan" && coalesce(active,true) != false &&
-            defined(slug.current)
-          ]
-          | order(
-              _createdAt desc
-            )
-          [0...8]
-          {
-            "id":
-              _id,
-
-            title,
-
-            "slug":
-              slug.current,
-
-            "image":
-              coalesce(
-                image.asset->url,
-                mainImage.asset->url,
-                thumbnail.asset->url
-              ),
-
-            "category":
-              coalesce(
-                category->title,
-                category,
-                "Program"
-              ),
-
-            sectionType,
-
-            "collectedAmount":
-              coalesce(
-                collectedAmount,
-                collectedRaw,
-                collected,
-                0
-              ),
-
-            "collectedRaw":
-              coalesce(
-                collectedAmount,
-                collectedRaw,
-                collected,
-                0
-              ),
-
-            "targetAmount":
-              coalesce(
-                targetAmount,
-                targetRaw,
-                0
-              ),
-
-            daysLeft,
-
-            "legacyDonorsCount": coalesce(count(donors), 0),
-
-            "donorsCount":
-              count(
-                *[
-                  _type == "donationTransaction" &&
-                  status == "success" &&
-                  (
-                    slug == ^.slug.current ||
-                    programSlug == ^.slug.current ||
-                    programId == ^._id
-                  )
-                ]
-              )
-          }
-      }
-    `;
-
-    // ========================================================
-    // FETCH LANGSUNG KE SANITY BMA
-    // ========================================================
-
-    const data =
-      await serverClient.fetch<HomeSanityData>(
-        query,
-        {},
-        {
-          cache:
-            'no-store',
+  let totals: ProgramTotals | undefined;
+  // The authoritative program aggregate below already contains the program
+  // sections. Query only hero fields here (no redundant transaction counts),
+  // and read both public sources in parallel without caching financial totals.
+  const bannerQuery = `
+    {
+      "heroBanners": *[_type in ["heroBanner", "banner"] && active != false]
+        | order(order asc, _createdAt desc)[0...10] {
+          "id": _id,
+          "title": coalesce(title, name, "Banner BMA"),
+          "imageUrl": coalesce(image.asset->url, banner.asset->url),
+          "linkUrl": coalesce(link, linkUrl, url)
         }
-      );
-
-    // ========================================================
-    // DEBUG
-    //
-    // Saat deploy, log ini akan memastikan sumbernya BMA.
-    // ========================================================
-
-    console.log(
-      '=============================================='
-    );
-
-    console.log(
-      '✅ HOMEPAGE BMA SANITY'
-    );
-
-    console.log(
-      'PROJECT ID:',
-      SANITY_PROJECT_ID
-    );
-
-    console.log(
-      'DATASET:',
-      SANITY_DATASET
-    );
-
-    console.log(
-      'MENDESAK:',
-      Array.isArray(
-        data?.mendesak
-      )
-        ? data.mendesak
-            .length
-        : 0
-    );
-
-    console.log(
-      'UNGGULAN:',
-      Array.isArray(
-        data?.unggulan
-      )
-        ? data.unggulan
-            .length
-        : 0
-    );
-
-    console.log(
-      'PILIHAN:',
-      Array.isArray(
-        data?.pilihan
-      )
-        ? data.pilihan
-            .length
-        : 0
-    );
-
-    console.log(
-      '=============================================='
-    );
-
-    // ========================================================
-    // HERO
-    // ========================================================
-
-    if (
-      Array.isArray(
-        data?.heroBanners
-      )
-    ) {
-      const result:
-        HeroBanner[] = [];
-
-      for (
-        const item of
-          data.heroBanners
-      ) {
-        if (
-          !item?.id ||
-          !item?.imageUrl
-        ) {
-          continue;
-        }
-
-        result.push({
-          _id:
-            String(
-              item.id
-            ),
-
-          title:
-            item.title ||
-            'Banner BMA',
-
-          imageUrl:
-            String(
-              item.imageUrl
-            ),
-
-          linkUrl:
-            item.linkUrl ||
-            undefined,
-        });
-      }
-
-      heroBanners =
-        result;
     }
-
-    // ========================================================
-    // CAMPAIGN
-    // ========================================================
-
-    const programsResponse = await loadProgramsResponse();
-    if (!programsResponse.ok) throw new Error('Program statistics unavailable');
-    const programsPayload = await programsResponse.json();
+  `;
+  const [bannerResult, programsResult] = await Promise.allSettled([
+    serverClient.fetch<HomeSanityData>(bannerQuery, {}, { cache: 'no-store' }),
+    loadProgramsResponse(),
+  ]);
+  if (bannerResult.status === 'fulfilled') {
+    const data = bannerResult.value;
+    if (Array.isArray(data?.heroBanners)) {
+      heroBanners = data.heroBanners.filter(item => item?.id && item?.imageUrl).map(item => ({
+        _id: String(item.id),
+        title: item.title || 'Banner BMA',
+        imageUrl: String(item.imageUrl),
+        linkUrl: item.linkUrl || undefined,
+      }));
+    }
+  } else {
+    console.error('Gagal memuat banner BMA', bannerResult.reason);
+  }
+  try {
+    if (programsResult.status !== 'fulfilled' || !programsResult.value.ok) {
+      throw new Error('Program statistics unavailable');
+    }
+    const programsPayload = await programsResult.value.json();
     if (!Array.isArray(programsPayload.data)) throw new Error('Invalid program data');
     const programs: ProgramItem[] = programsPayload.data;
     mendesakPrograms = normalizePrograms(programs.filter(p => p.sectionType === 'mendesak'));
     unggulanPrograms = normalizePrograms(programs.filter(p => p.sectionType === 'unggulan'));
     pilihanPrograms = normalizePrograms(programs.filter(p => p.sectionType === 'pilihan'));
-
+    // Only the three public totals are passed to the browser, never ledger rows.
+    totals = calculateProgramTotals(programs);
   } catch (error) {
-    console.error(
-      '=============================================='
-    );
-
-    console.error(
-      '🔥 GAGAL MENGAMBIL HOMEPAGE SANITY BMA'
-    );
-
-    console.error(
-      'PROJECT:',
-      SANITY_PROJECT_ID
-    );
-
-    console.error(
-      'DATASET:',
-      SANITY_DATASET
-    );
-
-    console.error(
-      error
-    );
-
-    console.error(
-      '=============================================='
-    );
+    console.error('Gagal memuat program BMA', error);
   }
 
   // ==========================================================
@@ -1052,6 +647,7 @@ export default async function HomePage() {
         }}
       />
 
+      <link rel="preconnect" href="https://cdn.sanity.io" />
       <main
       className="
         min-h-screen
@@ -1118,7 +714,7 @@ export default async function HomePage() {
             NEWS
         ===================================================== */}
 
-        <TotalAccumulationWidget />
+        <TotalAccumulationWidget initialStats={totals} />
         <News />
 
         {/* ====================================================
