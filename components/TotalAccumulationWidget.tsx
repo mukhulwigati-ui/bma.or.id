@@ -2,52 +2,46 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { calculateProgramTotals, type ProgramTotals } from '@/lib/home-program-totals';
 
-export default function TotalAccumulationWidget() {
-  const [stats, setStats] = useState({
-    totalCollected: 0,
-    totalDonors: 0,
-    totalPrograms: 0,
+export default function TotalAccumulationWidget({initialStats}: {initialStats?: ProgramTotals}) {
+  const [stats, setStats] = useState<ProgramTotals>(initialStats ?? {
+    totalCollected: 0, totalDonors: 0, totalPrograms: 0,
   });
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(initialStats === undefined);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    if (initialStats !== undefined) {
+      setStats(initialStats);
+      setFailed(false);
+      setLoading(false);
+      return;
+    }
+    // Preserve the original retry path if the initial server snapshot failed.
+    const controller = new AbortController();
+    setLoading(true);
+    setFailed(false);
     fetch('/api/programs?v=' + Date.now(), {
       cache: 'no-store',
+      signal: controller.signal,
     })
       .then((res) => { if (!res.ok) throw new Error('Statistics unavailable'); return res.json(); })
       .then((json) => {
+        if (controller.signal.aborted) return;
         if (json.success && Array.isArray(json.data)) {
-          const calculated = json.data.reduce(
-            (acc: any, program: any) => {
-              const collected = Number(program.collectedRaw || program.collectedAmount || 0);
-              
-              // 🚀 Murni mengambil persis dari donorsCount API agar sinkron dengan card campaign di bawah
-              const donorCount = Number(program.donorsCount || 0);
-              
-              return {
-                totalCollected: acc.totalCollected + collected,
-                totalDonors: acc.totalDonors + donorCount,
-              };
-            },
-            { totalCollected: 0, totalDonors: 0 }
-          );
-
-          setStats({
-            totalCollected: calculated.totalCollected,
-            totalDonors: calculated.totalDonors,
-            totalPrograms: json.data.length,
-          });
+          setStats(calculateProgramTotals(json.data));
         } else { setFailed(true); }
         setLoading(false);
       })
       .catch((err) => {
+        if (controller.signal.aborted) return;
         console.error('Fetch accumulation statistics error:', err);
         setFailed(true);
         setLoading(false);
       });
-  }, []);
+    return () => controller.abort();
+  }, [initialStats]);
 
   if (loading) {
     return (

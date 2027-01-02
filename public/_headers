@@ -3,3 +3,8 @@
   Content-Disposition: attachment; filename="BMA-Mobile-0.12.8-43-Website.apk"
   Cache-Control: public, max-age=31536000, immutable
   X-Content-Type-Options: nosniff
+
+# Generated, versioned display derivatives only. Never overwrite an existing v1 file.
+/images/optimized/*
+  Cache-Control: public, max-age=31536000, immutable
+  X-Content-Type-Options: nosniff

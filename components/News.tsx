@@ -5,6 +5,7 @@ import React, {
   useState,
 } from 'react';
 import Link from 'next/link';
+import { responsiveBmaImage } from '@/lib/public-image.mjs';
 import {
   ArrowRight,
   Newspaper,
@@ -276,7 +277,7 @@ export default function News() {
               const image =
                 news.image ||
                 news.imageUrl ||
-                '/images/placeholder.jpg';
+                '/images/og-home.jpg';
 
               return (
                 <Link
@@ -296,7 +297,7 @@ export default function News() {
                   <div className="relative aspect-[16/10] w-28 shrink-0 overflow-hidden bg-[#dedede] sm:w-32">
 
                     <img
-                      src={image}
+                      {...responsiveBmaImage(image, [192, 256, 360, 480], '(min-width: 640px) 128px, 112px', 256)}
                       alt={
                         news.title ||
                         'Berita BMA'

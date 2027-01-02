@@ -1,9 +1,8 @@
 // components/Campaign.tsx
 
-'use client';
-
 import React from 'react';
 import Link from 'next/link';
+import { responsiveBmaImage } from '@/lib/public-image.mjs';
 
 import {
   ArrowRight,
@@ -128,10 +127,10 @@ function getImage(
       'string' &&
     image.trim()
   ) {
-    return image;
+    return image === '/images/banner.png' ? '/images/optimized/banner-card-480-v1.webp' : image;
   }
 
-  return '/images/banner.png';
+  return '/images/optimized/banner-card-480-v1.webp';
 }
 
 // ============================================================
@@ -233,9 +232,7 @@ function GeneralCampaignCard({
         "
       >
         <img
-          src={getImage(
-            item.image
-          )}
+          {...responsiveBmaImage(getImage(item.image), [192, 256, 360, 480, 640], '(max-width: 480px) 32vw, 148px', 360)}
           alt={item.title}
           loading="lazy"
           decoding="async"
@@ -374,9 +371,7 @@ function UrgentCampaignCard({
         "
       >
         <img
-          src={getImage(
-            item.image
-          )}
+          {...responsiveBmaImage(getImage(item.image), [192, 256, 360, 480, 640], '(max-width: 480px) 40vw, 180px', 360)}
           alt={item.title}
           loading="lazy"
           decoding="async"
@@ -554,9 +549,7 @@ function FeaturedCampaignCard({
         "
       >
         <img
-          src={getImage(
-            item.image
-          )}
+          {...responsiveBmaImage(getImage(item.image), [192, 256, 360, 480, 640], '(max-width: 480px) 40vw, 180px', 360)}
           alt={item.title}
           loading="lazy"
           decoding="async"
@@ -738,9 +731,7 @@ function CompactCampaignCard({
         "
       >
         <img
-          src={getImage(
-            item.image
-          )}
+          {...responsiveBmaImage(getImage(item.image), [192, 256, 360, 480, 640], '(max-width: 480px) 32vw, 148px', 360)}
           alt={item.title}
           loading="lazy"
           decoding="async"
